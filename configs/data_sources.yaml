@@ -1,0 +1,57 @@
+default_source: market_history
+
+sources:
+  market_history:
+    type: api_history
+    provider: yahoo_finance
+    interval: 1d
+    mode: snapshot
+    timeout: 20
+    max_retries: 2
+    backoff_seconds: 2
+
+  market_quotes:
+    type: api_quote
+    provider: yahoo_finance
+    symbols: AAPL,MSFT,SPY
+    mode: snapshot
+    timeout: 20
+    max_retries: 2
+    backoff_seconds: 2
+    converter:
+      type: yahoo_quote_ohlcv
+    materialize:
+      format: sqlite
+      table: market_quotes
+
+  market_stream:
+    type: api_websocket
+    provider: yahoo_finance
+    url: wss://streamer.finance.yahoo.com/?version=2
+    symbols: ORCL
+    max_messages: 5
+
+  vendor_prices:
+    type: api
+    mode: snapshot
+    request:
+      url: https://example.test/prices
+      method: GET
+      timeout: 20
+      params:
+        asset_class: equity
+    response:
+      records_path: data.bars
+    converter:
+      type: field_map
+      fields:
+        symbol: ticker
+        timestamp: date
+        open: o
+        high: h
+        low: l
+        close: c
+        volume: v
+    materialize:
+      format: sqlite
+      table: ohlcv
