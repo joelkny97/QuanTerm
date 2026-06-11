@@ -1,4 +1,4 @@
-from .api import ApiAuthorizationError, ApiDataFeed, ApiRateLimitError, QuoteApiDataFeed, HistoricalApiDataFeed, WebSocketApiDataFeed
+from .api import ApiAuthorizationError, ApiDataFeed, ApiRateLimitError, QuoteApiDataFeed, HistoricalApiDataFeed
 from .config import (
     ApiFeedBuilder,
     ConfigLoader,
@@ -26,6 +26,14 @@ from .converters import (
 )
 from .datafeed import DataFeed, DatabaseDataFeed, FileDataFeed, NetworkDataFeed
 from .datamanager import DataManager, DataQualityReport, DataRequest, MarketDataSet, StaticUniverseProvider
+from .sockets import (
+    WebSocketApiDataFeed,
+    build_websocket_decoder,
+    decode_base64_protobuf_debug_message,
+    decode_websocket_message,
+    decode_yahoo_pricing_message,
+    parse_protobuf_fields,
+)
 
 __all__ = [
     "ApiDataFeed",
@@ -61,7 +69,12 @@ __all__ = [
     "HistoricalApiFeedBuilder",
     "WebSocketApiDataFeed",
     "WebSocketApiDataFeedBuilder",
+    "build_websocket_decoder",
     "build_feed_from_source_config",
     "data_manager_from_config",
+    "decode_base64_protobuf_debug_message",
+    "decode_websocket_message",
+    "decode_yahoo_pricing_message",
     "materialize_source_from_config",
+    "parse_protobuf_fields",
 ]

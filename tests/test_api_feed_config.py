@@ -434,6 +434,8 @@ sources:
     url: wss://streamer.finance.yahoo.com/?version=2
     symbols: ORCL
     max_messages: 1
+    decoder:
+      type: yahoo_pricing
 """
     )
 
@@ -448,7 +450,7 @@ sources:
             self.message = message
 
         async def recv(self):
-            return '{"id":"ORCL"}'
+            return '{"type":"pricing","message":"CgRNU0ZUFT3qx0MY0Ljvz9ZnKgNOTVMwCDgERV4hHz9lgBQeQNgBBA=="}'
 
     def fake_connect(url, headers):
         assert url == "wss://streamer.finance.yahoo.com/?version=2"
@@ -466,7 +468,8 @@ sources:
     import asyncio
 
     asyncio.get_event_loop().run_until_complete(run())
-    assert rows == [{"id": "ORCL"}]
+    assert rows[0]["symbol"] == "MSFT"
+    assert rows[0]["price"] == 399.8299865722656
 
 
 def test_websocket_api_config_requires_url():

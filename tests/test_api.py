@@ -4,7 +4,8 @@ import pytest
 from urllib.error import HTTPError
 from urllib.request import Request
 
-from quanterm.feeds.api import ApiAuthorizationError, ApiDataFeed, ApiRateLimitError, QuoteApiDataFeed, WebSocketApiDataFeed
+from quanterm.feeds.api import ApiAuthorizationError, ApiDataFeed, ApiRateLimitError, QuoteApiDataFeed
+from quanterm.feeds.sockets import WebSocketApiDataFeed, decode_yahoo_pricing_message
 
 
 def test_api_feed_sync_snapshot():
@@ -140,3 +141,20 @@ def test_yahoo_websocket_feed_subscribes_and_yields_messages():
 
     assert socket.sent == ['{"subscribe": ["ORCL"]}']
     assert rows == [{"id": "ORCL", "price": 123.45}]
+
+
+def test_yahoo_websocket_pricing_decoder_parses_sample_payload():
+    row = decode_yahoo_pricing_message(
+        '{"type":"pricing","message":"CgRNU0ZUFT3qx0MY0Ljvz9ZnKgNOTVMwCDgERV4hHz9lgBQeQNgBBA=="}'
+    )
+
+    assert row["symbol"] == "MSFT"
+    assert row["price"] == pytest.approx(399.8299865722656)
+    assert row["timestamp"] == "2026-06-11T04:43:21+00:00"
+    assert row["exchange"] == "NMS"
+    assert row["quote_type"] == 8
+    assert row["market_hours"] == 4
+    assert row["change_percent"] == pytest.approx(0.6216028928756714)
+    assert row["change"] == pytest.approx(2.470001220703125)
+    assert row["price_hint"] == 4
+    assert row["protobuf"]["length"] == 40

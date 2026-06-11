@@ -6,10 +6,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, Mapping, MutableMapping, Optional, Protocol, Union
 
-from .api import ApiDataFeed, QuoteApiDataFeed, HistoricalApiDataFeed, WebSocketApiDataFeed
+from .api import ApiDataFeed, QuoteApiDataFeed, HistoricalApiDataFeed
 from .converters import ConvertedDataFeed, FeedMaterializer, build_converter
 from .datafeed import DataFeed, FileDataFeed
 from .datamanager import DataManager, DataRequest
+from .sockets import WebSocketApiDataFeed
 
 
 class ConfigParser(Protocol):

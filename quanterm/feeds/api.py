@@ -540,95 +540,10 @@ def _epoch_to_iso(value: Any) -> str:
     return datetime.fromtimestamp(float(value), tz=timezone.utc).replace(microsecond=0).isoformat()
 
 
-class WebSocketApiDataFeed(DataFeed):
-    """Async provider-backed websocket feed."""
-
-    def __init__(
-        self,
-        symbols: Union[str, Sequence[str]],
-        url: str,
-        provider: str = "yahoo_finance",
-        headers: Optional[Mapping[str, str]] = None,
-        connect: Optional[Callable[..., Any]] = None,
-        max_messages: Optional[int] = None,
-    ) -> None:
-        _ensure_provider(provider, {"yahoo_finance"})
-        self.provider = provider
-        self.symbols = _split_symbols(symbols) if isinstance(symbols, str) else [str(symbol) for symbol in symbols]
-        self.url = url
-        self.headers = {
-            "Origin": "https://finance.yahoo.com",
-            "User-Agent": DEFAULT_HTTP_HEADERS["User-Agent"],
-            **dict(headers or {}),
-        }
-        self.connect = connect
-        self.max_messages = max_messages
-        self._running = False
-
-    @classmethod
-    def from_config(
-        cls,
-        config: Mapping[str, Any],
-        connect: Optional[Callable[..., Any]] = None,
-    ) -> "WebSocketApiDataFeed":
-        symbols = config.get("symbols") or config.get("symbol")
-        if symbols is None:
-            raise ValueError("WebSocketApiDataFeed config requires symbols or symbol")
-        url = config.get("url")
-        if url is None:
-            raise ValueError("WebSocketApiDataFeed config requires url")
-        return cls(
-            symbols=symbols,
-            url=str(url),
-            provider=str(config.get("provider", "yahoo_finance")),
-            headers=config.get("headers"),
-            connect=connect,
-            max_messages=config.get("max_messages"),
-        )
-
-    def __iter__(self) -> Iterator[Dict[str, Any]]:
-        raise RuntimeError("WebSocketApiDataFeed is asynchronous; use `async for`")
-
-    async def __aiter__(self) -> AsyncIterator[Dict[str, Any]]:  # type: ignore[override]
-        connector = self.connect or _websocket_connect
-        count = 0
-        self._running = True
-        async with connector(self.url, headers=self.headers) as websocket:
-            await websocket.send(json.dumps({"subscribe": self.symbols}))
-            while self._running:
-                message = await websocket.recv()
-                yield _decode_websocket_message(message)
-                count += 1
-                if self.max_messages is not None and count >= self.max_messages:
-                    break
-        self._running = False
-
-    def close(self) -> None:
-        self._running = False
-
-
-def _websocket_connect(url: str, headers: Mapping[str, str]) -> Any:
-    try:
-        import websockets  # type: ignore
-    except Exception as exc:
-        raise RuntimeError("WebSocketApiDataFeed requires the 'websockets' package") from exc
-    return websockets.connect(url, additional_headers=dict(headers))
-
-
 def _ensure_provider(provider: str, supported: set[str]) -> None:
     if provider not in supported:
         choices = ", ".join(sorted(supported))
         raise ValueError(f"Unsupported provider '{provider}'. Supported providers: {choices}")
-
-
-def _decode_websocket_message(message: Any) -> Dict[str, Any]:
-    if isinstance(message, bytes):
-        return {"raw": message}
-    try:
-        decoded = json.loads(message)
-    except (TypeError, json.JSONDecodeError):
-        return {"raw": message}
-    return decoded if isinstance(decoded, dict) else {"data": decoded}
 
 
 __all__ = [
@@ -637,5 +552,4 @@ __all__ = [
     "ApiRateLimitError",
     "QuoteApiDataFeed",
     "HistoricalApiDataFeed",
-    "WebSocketApiDataFeed",
 ]

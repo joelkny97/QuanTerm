@@ -30,6 +30,10 @@ sources:
     url: wss://streamer.finance.yahoo.com/?version=2
     symbols: ORCL
     max_messages: 5
+    decoder:
+      type: yahoo_pricing
+      schema: configs/protobuf/yahoo_finance/pricing.proto
+      message: PricingData
 
   vendor_prices:
     type: api
