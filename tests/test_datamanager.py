@@ -84,6 +84,25 @@ def test_get_ohlcv_filters_unavailable_rows_as_of(tmp_path):
     assert [row["timestamp"].date().isoformat() for row in dataset] == ["2024-01-02"]
 
 
+def test_get_ohlcv_reports_when_all_rows_are_filtered_out(tmp_path):
+    prices = tmp_path / "prices.csv"
+    prices.write_text(
+        "symbol,timestamp,open,high,low,close,volume\n"
+        "MSFT,2026-06-01,100,110,99,105,1000\n"
+    )
+    manager = DataManager.from_files({"csv": prices}, default_source="csv")
+
+    dataset = manager.get_ohlcv(
+        symbols="MSFT",
+        start="2023-01-01",
+        end="2025-12-31",
+    )
+
+    assert dataset.rows == ()
+    assert dataset.report.passed
+    assert [issue.code for issue in dataset.report.issues] == ["filtered_out"]
+
+
 def test_get_ohlcv_reports_price_quality_issues(tmp_path):
     prices = tmp_path / "bad_prices.csv"
     prices.write_text(

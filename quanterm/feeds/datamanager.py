@@ -302,6 +302,8 @@ class DataManager:
         report = DataQualityReport()
         rows: List[Dict[str, Any]] = []
         seen: set[Tuple[str, datetime]] = set()
+        filtered_count = 0
+        first_filtered: Optional[Dict[str, Any]] = None
 
         for raw in raw_rows:
             try:
@@ -311,6 +313,9 @@ class DataManager:
                 continue
 
             if not self._matches_request(row, request):
+                filtered_count += 1
+                if first_filtered is None:
+                    first_filtered = row
                 continue
 
             key = (row["symbol"], row["timestamp"])
@@ -324,6 +329,13 @@ class DataManager:
 
         rows.sort(key=lambda item: (item["symbol"], item["timestamp"]))
         report.row_count = len(rows)
+        if not rows and filtered_count:
+            report.add(
+                "filtered_out",
+                f"All {filtered_count} normalized row(s) were filtered out by the request symbols/date/as_of constraints",
+                first_filtered,
+                severity="warning",
+            )
         self._validate_rows(rows, report)
         return rows, report
 

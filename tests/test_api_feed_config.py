@@ -111,9 +111,74 @@ def fake_yahoo_history_urlopen(request, timeout=20):
     return FakeResponse(json.dumps(payload))
 
 
+def fake_yahoo_options_urlopen(request, timeout=20):
+    assert request.full_url == "https://query1.finance.yahoo.com/v7/finance/options/AAPL?date=1782086400"
+    payload = {
+        "optionChain": {
+            "result": [
+                {
+                    "underlyingSymbol": "AAPL",
+                    "expirationDates": [1782086400],
+                    "options": [
+                        {
+                            "expirationDate": 1782086400,
+                            "calls": [
+                                {
+                                    "contractSymbol": "AAPL260622C00100000",
+                                    "strike": 100.0,
+                                    "bid": 12.3,
+                                    "ask": 12.5,
+                                }
+                            ],
+                            "puts": [
+                                {
+                                    "contractSymbol": "AAPL260622P00100000",
+                                    "strike": 100.0,
+                                    "bid": 2.3,
+                                    "ask": 2.5,
+                                }
+                            ],
+                        }
+                    ],
+                }
+            ],
+            "error": None,
+        }
+    }
+    return FakeResponse(json.dumps(payload))
+
+
+def fake_yahoo_options_auth_urlopen(request, timeout=20):
+    assert request.full_url == (
+        "https://query1.finance.yahoo.com/v7/finance/options/AAPL?"
+        "formatted=true&straddle=false&lang=en-US&region=US&date=1782086400&crumb=crumb-token"
+    )
+    assert request.get_header("Cookie") == "A1=session-token"
+    return FakeResponse(
+        json.dumps(
+            {
+                "optionChain": {
+                    "result": [
+                        {
+                            "options": [
+                                {
+                                    "expirationDate": 1782086400,
+                                    "calls": [{"contractSymbol": "AAPL260622C00100000", "strike": 100.0}],
+                                    "puts": [],
+                                }
+                            ]
+                        }
+                    ],
+                    "error": None,
+                }
+            }
+        )
+    )
+
+
 def fake_alpha_vantage_quote_urlopen(request, timeout=20):
     assert request.full_url == (
-        "https://www.alphavantage.co/query?function=GLOBAL_QUOTE&symbol=IBM&apikey=demo"
+        "https://www.alphavantage.co/query?function=GLOBAL_QUOTE&symbol=IBM&datatype=json&apikey=demo"
     )
     payload = {
         "Global Quote": {
@@ -129,9 +194,19 @@ def fake_alpha_vantage_quote_urlopen(request, timeout=20):
     return FakeResponse(json.dumps(payload))
 
 
+def fake_alpha_vantage_quote_csv_urlopen(request, timeout=20):
+    assert request.full_url == (
+        "https://www.alphavantage.co/query?function=GLOBAL_QUOTE&symbol=IBM&datatype=csv&apikey=demo&entitlement=delayed"
+    )
+    return FakeResponse(
+        "symbol,open,high,low,price,volume,latest trading day\n"
+        "IBM,181.00,183.00,180.00,182.50,123456,2024-01-02\n"
+    )
+
+
 def fake_alpha_vantage_history_urlopen(request, timeout=20):
     assert request.full_url == (
-        "https://www.alphavantage.co/query?function=TIME_SERIES_DAILY&symbol=IBM&outputsize=full&datatype=json&apikey=demo"
+        "https://www.alphavantage.co/query?function=TIME_SERIES_DAILY&symbol=IBM&outputsize=compact&datatype=json&apikey=demo"
     )
     payload = {
         "Time Series (Daily)": {
@@ -152,6 +227,50 @@ def fake_alpha_vantage_history_urlopen(request, timeout=20):
         }
     }
     return FakeResponse(json.dumps(payload))
+
+
+def fake_alpha_vantage_weekly_history_urlopen(request, timeout=20):
+    assert request.full_url == (
+        "https://www.alphavantage.co/query?function=TIME_SERIES_WEEKLY&symbol=IBM&datatype=json&apikey=demo"
+    )
+    payload = {
+        "Weekly Time Series": {
+            "2024-01-05": {
+                "1. open": "181.00",
+                "2. high": "183.00",
+                "3. low": "180.00",
+                "4. close": "182.50",
+                "5. volume": "123456",
+            }
+        }
+    }
+    return FakeResponse(json.dumps(payload))
+
+
+def fake_alpha_vantage_monthly_history_urlopen(request, timeout=20):
+    assert request.full_url == (
+        "https://www.alphavantage.co/query?function=TIME_SERIES_MONTHLY&symbol=IBM&datatype=json&apikey=demo"
+    )
+    payload = {
+        "Monthly Time Series": {
+            "2024-01-31": {
+                "1. open": "181.00",
+                "2. high": "183.00",
+                "3. low": "180.00",
+                "4. close": "182.50",
+                "5. volume": "123456",
+            }
+        }
+    }
+    return FakeResponse(json.dumps(payload))
+
+
+def fake_alpha_vantage_information_urlopen(request, timeout=20):
+    return FakeResponse(json.dumps({"Information": "This endpoint requires a premium API key."}))
+
+
+def fake_alpha_vantage_empty_payload_urlopen(request, timeout=20):
+    return FakeResponse(json.dumps({"Meta Data": {"1. Information": "Daily Prices"}}))
 
 
 def test_yaml_config_builds_api_data_feed(tmp_path):
@@ -302,6 +421,9 @@ def test_quote_api_config_supports_direct_data_manager_reads(tmp_path):
     config_path.write_text(
         """
 default_source: market_quotes
+providers:
+  yahoo_finance:
+    base_url: https://query1.finance.yahoo.com
 sources:
   market_quotes:
     type: api_quote
@@ -385,6 +507,7 @@ sources:
   alpha_quotes:
     type: api_quote
     provider: alpha_vantage
+    base_url: https://www.alphavantage.co/query
     api_key: demo
     symbols: IBM
     mode: snapshot
@@ -410,6 +533,42 @@ sources:
     assert dataset.rows[0]["close"] == 182.5
 
 
+def test_alpha_vantage_quote_provider_supports_csv_and_entitlement(tmp_path):
+    config_path = tmp_path / "feeds.yaml"
+    config_path.write_text(
+        """
+default_source: alpha_quotes
+sources:
+  alpha_quotes:
+    type: api_quote
+    provider: alpha_vantage
+    base_url: https://www.alphavantage.co/query
+    api_key: demo
+    symbols: IBM
+    datatype: csv
+    entitlement: delayed
+    mode: snapshot
+    converter:
+      type: field_map
+      fields:
+        symbol: symbol
+        timestamp: latest trading day
+        open: open
+        high: high
+        low: low
+        close: price
+        volume: volume
+"""
+    )
+
+    manager = DataFeedConfigurator().build_data_manager(config_path, urlopen=fake_alpha_vantage_quote_csv_urlopen)
+    dataset = manager.get_ohlcv(symbols="IBM")
+
+    assert dataset.report.passed
+    assert dataset.rows[0]["symbol"] == "IBM"
+    assert dataset.rows[0]["close"] == 182.5
+
+
 def test_quote_api_config_can_materialize_to_database_feed(tmp_path):
     config_path = tmp_path / "quote.yaml"
     output_path = tmp_path / "quotes.sqlite"
@@ -417,6 +576,7 @@ def test_quote_api_config_can_materialize_to_database_feed(tmp_path):
         """
 type: api_quote
 provider: yahoo_finance
+base_url: https://query1.finance.yahoo.com
 symbols: AAPL,MSFT
 mode: snapshot
 converter:
@@ -444,6 +604,9 @@ def test_history_api_config_supports_direct_data_manager_reads(tmp_path):
     config_path.write_text(
         """
 default_source: market_history
+providers:
+  yahoo_finance:
+    base_url: https://query1.finance.yahoo.com
 sources:
   market_history:
     type: api_history
@@ -475,6 +638,7 @@ def test_history_api_config_can_materialize_to_csv_feed(tmp_path):
         """
 type: api_history
 provider: yahoo_finance
+base_url: https://query1.finance.yahoo.com
 interval: 1d
 mode: snapshot
 request:
@@ -504,6 +668,9 @@ def test_history_api_source_can_fetch_any_requested_symbol(tmp_path):
     config_path.write_text(
         """
 default_source: market_history
+providers:
+  yahoo_finance:
+    base_url: https://query1.finance.yahoo.com
 sources:
   market_history:
     type: api_history
@@ -570,6 +737,130 @@ sources:
     assert dataset.rows[0]["close"] == 21.0
 
 
+def test_options_api_config_uses_registered_provider_strategy(tmp_path):
+    class ExampleOptionsProvider:
+        name = "example_options"
+        display_name = "Example Options"
+
+        def fetch_options(self, symbols, config, **kwargs):
+            yield {
+                "symbol": symbols[0],
+                "expiration": config["expiration"],
+                "option_type": config["option_type"],
+                "strike": 100,
+                "bid": 1.2,
+                "ask": 1.3,
+            }
+
+    config_path = tmp_path / "options_source.yaml"
+    config_path.write_text(
+        """
+default_source: options_chain
+sources:
+  options_chain:
+    type: api_options
+    provider: example_options
+    symbols: MSFT
+    expiration: "2026-01-16"
+    option_type: call
+    mode: snapshot
+"""
+    )
+
+    registry = ApiProviderRegistry([ExampleOptionsProvider()])
+    feed = DataFeedConfigurator(api_provider_registry=registry).build_feed(
+        DataFeedConfigurator().load_config(config_path)["sources"]["options_chain"]
+    )
+    rows = list(feed)
+
+    assert rows[0]["symbol"] == "MSFT"
+    assert rows[0]["expiration"] == "2026-01-16"
+    assert rows[0]["option_type"] == "call"
+
+
+def test_yahoo_options_api_config_fetches_chain_for_expiration(tmp_path):
+    config_path = tmp_path / "options_source.yaml"
+    config_path.write_text(
+        """
+default_source: yahoo_options
+providers:
+  yahoo_finance:
+    base_url: https://query1.finance.yahoo.com
+sources:
+  yahoo_options:
+    type: api_options
+    provider: yahoo_finance
+    symbols: AAPL
+    expiration: "2026-06-22"
+    mode: snapshot
+"""
+    )
+
+    feed = DataFeedConfigurator().build_data_manager(config_path, urlopen=fake_yahoo_options_urlopen)._resolve_feed("yahoo_options")
+    rows = list(feed)
+
+    assert len(rows) == 2
+    assert rows[0]["underlying_symbol"] == "AAPL"
+    assert rows[0]["option_type"] == "call"
+    assert rows[0]["expiration"] == 1782086400
+    assert rows[1]["option_type"] == "put"
+
+
+def test_yahoo_options_api_config_accepts_legacy_epoch_date(tmp_path):
+    config_path = tmp_path / "options_source.yaml"
+    config_path.write_text(
+        """
+default_source: yahoo_options
+providers:
+  yahoo_finance:
+    base_url: https://query1.finance.yahoo.com
+sources:
+  yahoo_options:
+    type: api_options
+    provider: yahoo_finance
+    symbols: AAPL
+    date: 1782086400
+    mode: snapshot
+"""
+    )
+
+    feed = DataFeedConfigurator().build_data_manager(config_path, urlopen=fake_yahoo_options_urlopen)._resolve_feed("yahoo_options")
+
+    assert list(feed)[0]["option_type"] == "call"
+
+
+def test_yahoo_options_api_config_sends_cookie_and_crumb(tmp_path):
+    config_path = tmp_path / "options_source.yaml"
+    config_path.write_text(
+        """
+default_source: yahoo_options
+providers:
+  yahoo_finance:
+    base_url: https://query1.finance.yahoo.com
+    auth:
+      type: static_cookie_crumb
+      cookie: A1=session-token
+      crumb: crumb-token
+    options_params:
+      formatted: true
+      straddle: false
+      lang: en-US
+      region: US
+sources:
+  yahoo_options:
+    type: api_options
+    provider: yahoo_finance
+    symbols: AAPL
+    expiration: "2026-06-22"
+    mode: snapshot
+"""
+    )
+
+    feed = DataFeedConfigurator().build_data_manager(config_path, urlopen=fake_yahoo_options_auth_urlopen)._resolve_feed("yahoo_options")
+
+    assert list(feed)[0]["contractSymbol"] == "AAPL260622C00100000"
+
+
 def test_alpha_vantage_history_provider_from_config(tmp_path):
     config_path = tmp_path / "history_source.yaml"
     config_path.write_text(
@@ -579,6 +870,7 @@ sources:
   alpha_history:
     type: api_history
     provider: alpha_vantage
+    base_url: https://www.alphavantage.co/query
     api_key: demo
     interval: 1d
     mode: snapshot
@@ -596,6 +888,118 @@ sources:
     assert dataset.report.passed
     assert dataset.rows[0]["symbol"] == "IBM"
     assert dataset.rows[0]["close"] == 182.5
+
+
+def test_alpha_vantage_history_provider_selects_weekly_function_from_timeframe(tmp_path):
+    config_path = tmp_path / "history_source.yaml"
+    config_path.write_text(
+        """
+default_source: alpha_history
+sources:
+  alpha_history:
+    type: api_history
+    provider: alpha_vantage
+    base_url: https://www.alphavantage.co/query
+    api_key: demo
+    interval: 1d
+    mode: snapshot
+"""
+    )
+
+    manager = DataFeedConfigurator().build_data_manager(config_path, urlopen=fake_alpha_vantage_weekly_history_urlopen)
+    dataset = manager.get_ohlcv(
+        symbols="IBM",
+        start="2024-01-01",
+        end="2024-02-01",
+        timeframe="1wk",
+        source="alpha_history",
+    )
+
+    assert dataset.report.passed
+    assert dataset.rows[0]["timestamp"].isoformat() == "2024-01-05T00:00:00"
+    assert dataset.rows[0]["close"] == 182.5
+
+
+def test_alpha_vantage_history_provider_selects_monthly_function_from_timeframe(tmp_path):
+    config_path = tmp_path / "history_source.yaml"
+    config_path.write_text(
+        """
+default_source: alpha_history
+sources:
+  alpha_history:
+    type: api_history
+    provider: alpha_vantage
+    base_url: https://www.alphavantage.co/query
+    api_key: demo
+    interval: 1d
+    mode: snapshot
+"""
+    )
+
+    manager = DataFeedConfigurator().build_data_manager(config_path, urlopen=fake_alpha_vantage_monthly_history_urlopen)
+    dataset = manager.get_ohlcv(
+        symbols="IBM",
+        start="2024-01-01",
+        end="2024-02-01",
+        timeframe="1mo",
+        source="alpha_history",
+    )
+
+    assert dataset.report.passed
+    assert dataset.rows[0]["timestamp"].isoformat() == "2024-01-31T00:00:00"
+    assert dataset.rows[0]["close"] == 182.5
+
+
+def test_alpha_vantage_history_provider_surfaces_information_payload(tmp_path):
+    config_path = tmp_path / "history_source.yaml"
+    config_path.write_text(
+        """
+default_source: alpha_history
+sources:
+  alpha_history:
+    type: api_history
+    provider: alpha_vantage
+    base_url: https://www.alphavantage.co/query
+    api_key: demo
+    interval: 1d
+    mode: snapshot
+"""
+    )
+
+    manager = DataFeedConfigurator().build_data_manager(config_path, urlopen=fake_alpha_vantage_information_urlopen)
+    with pytest.raises(RuntimeError, match="Alpha Vantage information"):
+        manager.get_ohlcv(
+            symbols="IBM",
+            start="2024-01-01",
+            end="2024-02-01",
+            source="alpha_history",
+        )
+
+
+def test_alpha_vantage_history_provider_rejects_unknown_payload(tmp_path):
+    config_path = tmp_path / "history_source.yaml"
+    config_path.write_text(
+        """
+default_source: alpha_history
+sources:
+  alpha_history:
+    type: api_history
+    provider: alpha_vantage
+    base_url: https://www.alphavantage.co/query
+    api_key: demo
+    interval: 1d
+    mode: snapshot
+"""
+    )
+
+    manager = DataFeedConfigurator().build_data_manager(config_path, urlopen=fake_alpha_vantage_empty_payload_urlopen)
+    with pytest.raises(RuntimeError, match="did not include a recognized time series"):
+        manager.get_ohlcv(
+            symbols="IBM",
+            start="2024-01-01",
+            end="2024-02-01",
+            source="alpha_history",
+        )
 
 
 def test_feed_factory_can_register_custom_source_builder():

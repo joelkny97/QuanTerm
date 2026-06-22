@@ -6,6 +6,7 @@ The feed classes are provider-agnostic. Config selects the provider, such as
 from __future__ import annotations
 
 import asyncio
+import csv
 import json
 import os
 import time
@@ -15,6 +16,7 @@ from urllib.parse import urlencode
 from urllib.error import HTTPError
 import urllib.request
 
+from .auth import AuthStrategy, NoAuthStrategy, StaticCookieCrumbAuthStrategy, YahooSessionAuthStrategy
 from .datafeed import DataFeed
 
 # Optional: prefer aiohttp for async fetches if available
@@ -29,6 +31,7 @@ AsyncFetchCallable = Callable[[], AsyncIterable[Dict[str, Any]]]
 DEFAULT_HTTP_HEADERS = {
     "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) QuanTerm/0.1",
     "Accept": "application/json,text/plain,*/*",
+    "Accept-Language": "en-US,en;q=0.9",
 }
 
 
@@ -61,6 +64,22 @@ class HistoricalProvider(Protocol):
         start: Union[str, datetime],
         end: Union[str, datetime],
         timeframe: str,
+        config: Mapping[str, Any],
+        urlopen: Optional[Callable[..., Any]] = None,
+        timeout: float = 20,
+        max_retries: int = 2,
+        backoff_seconds: float = 1.0,
+    ) -> Iterable[Dict[str, Any]]:
+        ...
+
+
+class OptionsProvider(Protocol):
+    name: str
+    display_name: str
+
+    def fetch_options(
+        self,
+        symbols: Sequence[str],
         config: Mapping[str, Any],
         urlopen: Optional[Callable[..., Any]] = None,
         timeout: float = 20,
@@ -206,6 +225,9 @@ class YahooFinanceProvider:
     name = "yahoo_finance"
     display_name = "Yahoo Finance"
 
+    def __init__(self) -> None:
+        self._auth_strategies: Dict[str, AuthStrategy] = {}
+
     def fetch_quotes(
         self,
         symbols: Sequence[str],
@@ -216,11 +238,9 @@ class YahooFinanceProvider:
         backoff_seconds: float = 1.0,
         sleep: Callable[[float], None] = time.sleep,
     ) -> Iterable[Dict[str, Any]]:
-        base = "https://query1.finance.yahoo.com/v7/finance/quote"
-        params = {"symbols": ",".join(symbols)}
-        url = f"{base}?{urlencode(params)}"
+        base = _provider_url(config, "quote_path", "/v7/finance/quote")
         opener = urlopen or urllib.request.urlopen
-        request = urllib.request.Request(url, headers=DEFAULT_HTTP_HEADERS, method="GET")
+        request, opener = self._request(base, {"symbols": ",".join(symbols)}, config, opener, timeout)
         with _open_with_retries(
             opener=opener,
             request=request,
@@ -243,11 +263,11 @@ class YahooFinanceProvider:
                 yield row
             return
 
-        base = "https://query1.finance.yahoo.com/v7/finance/quote"
-        params = {"symbols": ",".join(symbols)}
-        url = f"{base}?{urlencode(params)}"
+        base = _provider_url(config, "quote_path", "/v7/finance/quote")
+        params, headers = self._authenticated_parts({"symbols": ",".join(symbols)}, config, urllib.request.urlopen, 20)
+        url = _with_query(base, params)
         async with aiohttp.ClientSession() as session:
-            async with session.get(url, timeout=20) as resp:
+            async with session.get(url, headers=headers, timeout=20) as resp:
                 resp.raise_for_status()
                 data = await resp.json()
         result = data.get("quoteResponse", {}).get("result", [])
@@ -270,20 +290,26 @@ class YahooFinanceProvider:
         interval = _timeframe_to_yahoo_interval(timeframe, str(config.get("interval", "1d")))
         events = str(config.get("events", "history|div|split"))
         include_adjusted_close = bool(config.get("include_adjusted_close", True))
-        base = f"https://query1.finance.yahoo.com/v8/finance/chart/{symbol.upper()}"
-        params = {
-            "period1": _to_epoch_seconds(start),
-            "period2": _to_epoch_seconds(end, inclusive_date=True),
-            "interval": interval,
-            "events": events,
-            "includeAdjustedClose": str(include_adjusted_close).lower(),
-        }
-        request = urllib.request.Request(
-            f"{base}?{urlencode(params)}",
-            headers=DEFAULT_HTTP_HEADERS,
-            method="GET",
+        base = _provider_url(
+            config,
+            "history_path",
+            "/v8/finance/chart/{symbol}",
+            symbol=symbol.upper(),
         )
         opener = urlopen or urllib.request.urlopen
+        request, opener = self._request(
+            base,
+            {
+                "period1": _to_epoch_seconds(start),
+                "period2": _to_epoch_seconds(end, inclusive_date=True),
+                "interval": interval,
+                "events": events,
+                "includeAdjustedClose": include_adjusted_close,
+            },
+            config,
+            opener,
+            timeout,
+        )
         with _open_with_retries(
             opener=opener,
             request=request,
@@ -295,6 +321,75 @@ class YahooFinanceProvider:
         ) as resp:
             payload = json.load(resp)
         yield from _parse_yahoo_chart(symbol.upper(), payload)
+
+    def fetch_options(
+        self,
+        symbols: Sequence[str],
+        config: Mapping[str, Any],
+        urlopen: Optional[Callable[..., Any]] = None,
+        timeout: float = 20,
+        max_retries: int = 2,
+        backoff_seconds: float = 1.0,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> Iterable[Dict[str, Any]]:
+        opener = urlopen or urllib.request.urlopen
+        expiration_date = config.get("expiration", config.get("date"))
+        for symbol in symbols:
+            url = _provider_url(
+                config,
+                "options_path",
+                "/v7/finance/options/{symbol}",
+                symbol=symbol.upper(),
+            )
+            params: Dict[str, Any] = dict(config.get("options_params", {}))
+            if expiration_date is not None:
+                params["date"] = _option_expiration_epoch(expiration_date)
+            request, request_opener = self._request(url, params, config, opener, timeout)
+            with _open_with_retries(
+                opener=request_opener,
+                request=request,
+                timeout=timeout,
+                provider=self.display_name,
+                max_retries=max_retries,
+                backoff_seconds=backoff_seconds,
+                sleep=sleep,
+            ) as resp:
+                payload = json.load(resp)
+            yield from _parse_yahoo_options(symbol.upper(), payload)
+
+    def _request(
+        self,
+        url: str,
+        params: Mapping[str, Any],
+        config: Mapping[str, Any],
+        opener: Callable[..., Any],
+        timeout: float,
+    ) -> tuple[Any, Callable[..., Any]]:
+        strategy = self._auth_strategy(config)
+        prepared = strategy.prepare(params, _provider_headers(config), opener, timeout)
+        request = urllib.request.Request(
+            _with_query(url, prepared.params),
+            headers=prepared.headers,
+            method="GET",
+        )
+        return request, prepared.opener
+
+    def _authenticated_parts(
+        self,
+        params: Mapping[str, Any],
+        config: Mapping[str, Any],
+        opener: Callable[..., Any],
+        timeout: float,
+    ) -> tuple[Dict[str, Any], Dict[str, str]]:
+        strategy = self._auth_strategy(config)
+        prepared = strategy.prepare(params, _provider_headers(config), opener, timeout)
+        return prepared.params, prepared.headers
+
+    def _auth_strategy(self, config: Mapping[str, Any]) -> AuthStrategy:
+        cache_key = _auth_cache_key(config)
+        if cache_key not in self._auth_strategies:
+            self._auth_strategies[cache_key] = _auth_strategy_from_config(config)
+        return self._auth_strategies[cache_key]
 
 
 class AlphaVantageProvider:
@@ -312,14 +407,19 @@ class AlphaVantageProvider:
         sleep: Callable[[float], None] = time.sleep,
     ) -> Iterable[Dict[str, Any]]:
         opener = urlopen or urllib.request.urlopen
+        base_url = _required_config_value(config, "base_url", self.display_name)
         for symbol in symbols:
             params = {
                 "function": str(config.get("quote_function", "GLOBAL_QUOTE")),
                 "symbol": symbol,
+                "datatype": str(config.get("datatype", "json")),
                 "apikey": _api_key_from_config(config),
             }
+            entitlement = config.get("entitlement")
+            if entitlement:
+                params["entitlement"] = str(entitlement)
             request = urllib.request.Request(
-                _with_query(str(config.get("base_url", "https://www.alphavantage.co/query")), params),
+                _with_query(base_url, params),
                 headers=DEFAULT_HTTP_HEADERS,
                 method="GET",
             )
@@ -332,6 +432,9 @@ class AlphaVantageProvider:
                 backoff_seconds=backoff_seconds,
                 sleep=sleep,
             ) as response:
+                if params["datatype"] == "csv":
+                    yield from _parse_alpha_vantage_quote_csv(response)
+                    continue
                 payload = json.load(response)
             quote = payload.get("Global Quote") or payload
             yield _strip_numbered_keys(quote)
@@ -355,16 +458,24 @@ class AlphaVantageProvider:
         backoff_seconds: float = 1.0,
         sleep: Callable[[float], None] = time.sleep,
     ) -> Iterable[Dict[str, Any]]:
+        function, extra_params = _alpha_vantage_history_params(
+            timeframe=timeframe,
+            default_interval=str(config.get("interval", "1d")),
+            configured_function=config.get("history_function"),
+        )
+        base_url = _required_config_value(config, "base_url", self.display_name)
         params = {
-            "function": str(config.get("history_function", "TIME_SERIES_DAILY")),
+            "function": function,
             "symbol": symbol,
-            "outputsize": str(config.get("outputsize", "full")),
-            "datatype": "json",
-            "apikey": _api_key_from_config(config),
         }
+        params.update(extra_params)
+        if function in ("TIME_SERIES_DAILY", "TIME_SERIES_DAILY_ADJUSTED", "TIME_SERIES_INTRADAY"):
+            params["outputsize"] = str(config.get("outputsize", "compact"))
+        params["datatype"] = "json"
+        params["apikey"] = _api_key_from_config(config)
         opener = urlopen or urllib.request.urlopen
         request = urllib.request.Request(
-            _with_query(str(config.get("base_url", "https://www.alphavantage.co/query")), params),
+            _with_query(base_url, params),
             headers=DEFAULT_HTTP_HEADERS,
             method="GET",
         )
@@ -453,7 +564,72 @@ def _with_query(url: str, params: Optional[Mapping[str, Any]]) -> str:
     if not params:
         return url
     separator = "&" if "?" in url else "?"
-    return f"{url}{separator}{urlencode(params, doseq=True)}"
+    return f"{url}{separator}{urlencode(_normalize_query_params(params), doseq=True)}"
+
+
+def _normalize_query_params(params: Mapping[str, Any]) -> Dict[str, Any]:
+    normalized: Dict[str, Any] = {}
+    for key, value in params.items():
+        if isinstance(value, bool):
+            normalized[key] = str(value).lower()
+        else:
+            normalized[key] = value
+    return normalized
+
+
+def _provider_url(
+    config: Mapping[str, Any],
+    path_key: str,
+    default_path: str,
+    **path_values: Any,
+) -> str:
+    base_url = _required_config_value(config, "base_url", "provider")
+    path = str(config.get(path_key, default_path)).format(**path_values)
+    if path.startswith(("http://", "https://")):
+        return path
+    return f"{base_url.rstrip('/')}/{path.lstrip('/')}"
+
+
+def _provider_headers(config: Mapping[str, Any]) -> Dict[str, str]:
+    return {**DEFAULT_HTTP_HEADERS, **dict(config.get("headers", {}))}
+
+
+def _auth_strategy_from_config(config: Mapping[str, Any]) -> AuthStrategy:
+    auth_config = config.get("auth")
+    if isinstance(auth_config, Mapping):
+        auth_type = str(auth_config.get("type", "none")).strip().lower()
+        if auth_type in ("none", "no_auth"):
+            return NoAuthStrategy()
+        if auth_type in ("static", "static_cookie_crumb", "cookie_crumb"):
+            return StaticCookieCrumbAuthStrategy(
+                cookie=_config_value_or_env(auth_config, "cookie", "cookie_env"),
+                crumb=_config_value_or_env(auth_config, "crumb", "crumb_env"),
+            )
+        if auth_type in ("yahoo_session", "session"):
+            return YahooSessionAuthStrategy(
+                web_base_url=str(auth_config.get("web_base_url", config.get("web_base_url", "https://finance.yahoo.com"))),
+                crumb_url=str(auth_config.get("crumb_url", "https://query2.finance.yahoo.com/v1/test/getcrumb")),
+                seed_path=str(auth_config.get("seed_path", "/quote/AAPL/")),
+                ignore_seed_errors=bool(auth_config.get("ignore_seed_errors", True)),
+            )
+        raise ValueError(f"Unsupported auth strategy '{auth_type}'")
+
+    cookie = _config_value_or_env(config, "cookie", "cookie_env")
+    crumb = _config_value_or_env(config, "crumb", "crumb_env")
+    if cookie or crumb:
+        return StaticCookieCrumbAuthStrategy(cookie=cookie, crumb=crumb)
+    return NoAuthStrategy()
+
+
+def _auth_cache_key(config: Mapping[str, Any]) -> str:
+    auth_config = config.get("auth")
+    if isinstance(auth_config, Mapping):
+        return json.dumps(auth_config, sort_keys=True, default=str)
+    legacy_auth = {
+        "cookie": _config_value_or_env(config, "cookie", "cookie_env"),
+        "crumb": _config_value_or_env(config, "crumb", "crumb_env"),
+    }
+    return json.dumps(legacy_auth, sort_keys=True, default=str)
 
 
 def _extract_records(payload: Any, records_path: Optional[str]) -> Iterable[Mapping[str, Any]]:
@@ -647,6 +823,78 @@ class HistoricalApiDataFeed(ApiDataFeed):
         )
 
 
+class OptionsApiDataFeed(ApiDataFeed):
+    """Provider-backed options feed."""
+
+    def __init__(
+        self,
+        symbols: Union[str, List[str]],
+        provider: str,
+        mode: str = "snapshot",
+        poll_interval: float = 5.0,
+        urlopen: Optional[Callable[..., Any]] = None,
+        timeout: float = 20,
+        max_retries: int = 2,
+        backoff_seconds: float = 1.0,
+        provider_registry: Optional[ApiProviderRegistry] = None,
+        provider_config: Optional[Mapping[str, Any]] = None,
+    ) -> None:
+        self.provider = provider
+        self.provider_strategy = (provider_registry or DEFAULT_PROVIDER_REGISTRY).get(provider)
+        self.provider_config = dict(provider_config or {})
+        self.urlopen = urlopen
+        self.timeout = timeout
+        self.max_retries = max_retries
+        self.backoff_seconds = backoff_seconds
+        if isinstance(symbols, str):
+            symbols = _split_symbols(symbols)
+        self.symbols = tuple(symbols)
+        super().__init__(
+            sync_fetch=lambda: self.fetch_options(),
+            poll_interval=poll_interval,
+            mode=mode,
+        )
+
+    def fetch_options(self, symbols: Optional[Union[str, Sequence[str]]] = None) -> Iterable[Dict[str, Any]]:
+        fetch = getattr(self.provider_strategy, "fetch_options", None)
+        if not callable(fetch):
+            raise NotImplementedError(f"{self.provider} provider does not support options data")
+        request_symbols = self.symbols
+        if symbols is not None:
+            request_symbols = tuple(_split_symbols(symbols) if isinstance(symbols, str) else symbols)
+        yield from fetch(
+            request_symbols,
+            config=self.provider_config,
+            urlopen=self.urlopen,
+            timeout=self.timeout,
+            max_retries=self.max_retries,
+            backoff_seconds=self.backoff_seconds,
+        )
+
+    @classmethod
+    def from_config(
+        cls,
+        config: Mapping[str, Any],
+        urlopen: Optional[Callable[..., Any]] = None,
+        provider_registry: Optional[ApiProviderRegistry] = None,
+    ) -> "OptionsApiDataFeed":
+        symbols = config.get("symbols") or config.get("symbol")
+        if symbols is None:
+            raise ValueError("OptionsApiDataFeed config requires symbols or symbol")
+        return cls(
+            symbols=symbols,
+            provider=str(config["provider"]),
+            mode=str(config.get("mode", "snapshot")),
+            poll_interval=float(config.get("poll_interval", 5.0)),
+            urlopen=urlopen,
+            timeout=float(config.get("timeout", 20)),
+            max_retries=int(config.get("max_retries", 2)),
+            backoff_seconds=float(config.get("backoff_seconds", 1.0)),
+            provider_registry=provider_registry,
+            provider_config=config,
+        )
+
+
 def _parse_yahoo_chart(symbol: str, payload: Mapping[str, Any]) -> Iterable[Dict[str, Any]]:
     chart = payload.get("chart", {})
     error = chart.get("error")
@@ -680,14 +928,47 @@ def _parse_yahoo_chart(symbol: str, payload: Mapping[str, Any]) -> Iterable[Dict
         yield row
 
 
+def _parse_yahoo_options(symbol: str, payload: Mapping[str, Any]) -> Iterable[Dict[str, Any]]:
+    chain = payload.get("optionChain", {})
+    error = chain.get("error")
+    if error:
+        raise RuntimeError(f"Yahoo options error for {symbol}: {error}")
+
+    results = chain.get("result") or []
+    if not results:
+        return []
+
+    result = results[0]
+    options = result.get("options") or []
+    for option_set in options:
+        if not isinstance(option_set, Mapping):
+            continue
+        expiration = option_set.get("expirationDate")
+        for option_type in ("calls", "puts"):
+            contracts = option_set.get(option_type) or []
+            for contract in contracts:
+                if not isinstance(contract, Mapping):
+                    continue
+                row = dict(contract)
+                row["underlying_symbol"] = symbol
+                row["option_type"] = "call" if option_type == "calls" else "put"
+                if expiration is not None:
+                    row["expiration"] = expiration
+                yield row
+
+
 def _parse_alpha_vantage_daily(symbol: str, payload: Mapping[str, Any]) -> Iterable[Dict[str, Any]]:
     if "Error Message" in payload:
         raise RuntimeError(f"Alpha Vantage error for {symbol}: {payload['Error Message']}")
     if "Note" in payload:
         raise ApiRateLimitError("Alpha Vantage")
+    if "Information" in payload:
+        raise RuntimeError(f"Alpha Vantage information for {symbol}: {payload['Information']}")
 
     series = (
         payload.get("Time Series (Daily)")
+        or payload.get("Weekly Time Series")
+        or payload.get("Monthly Time Series")
         or payload.get("Time Series (5min)")
         or payload.get("Time Series (1min)")
         or payload.get("Time Series (15min)")
@@ -695,7 +976,8 @@ def _parse_alpha_vantage_daily(symbol: str, payload: Mapping[str, Any]) -> Itera
         or payload.get("Time Series (60min)")
     )
     if not isinstance(series, Mapping):
-        return []
+        keys = ", ".join(str(key) for key in payload.keys()) or "<empty>"
+        raise RuntimeError(f"Alpha Vantage response for {symbol} did not include a recognized time series. Keys: {keys}")
 
     for timestamp, values in sorted(series.items()):
         if not isinstance(values, Mapping):
@@ -713,6 +995,15 @@ def _parse_alpha_vantage_daily(symbol: str, payload: Mapping[str, Any]) -> Itera
         }
 
 
+def _parse_alpha_vantage_quote_csv(response: Any) -> Iterable[Dict[str, Any]]:
+    text = response.read()
+    if isinstance(text, bytes):
+        text = text.decode("utf-8")
+    rows = csv.DictReader(str(text).splitlines())
+    for row in rows:
+        yield dict(row)
+
+
 def _api_key_from_config(config: Mapping[str, Any]) -> str:
     value = config.get("api_key")
     if value:
@@ -724,6 +1015,23 @@ def _api_key_from_config(config: Mapping[str, Any]) -> str:
             return env_value
         raise ValueError(f"Missing API key environment variable: {env_name}")
     raise ValueError("Provider config requires api_key or api_key_env")
+
+
+def _config_value_or_env(config: Mapping[str, Any], value_key: str, env_key: str) -> Optional[str]:
+    value = config.get(value_key)
+    if value:
+        return str(value)
+    env_name = config.get(env_key)
+    if env_name:
+        return os.environ.get(str(env_name))
+    return None
+
+
+def _required_config_value(config: Mapping[str, Any], key: str, provider: str) -> str:
+    value = config.get(key)
+    if not value:
+        raise ValueError(f"{provider} provider config requires {key}")
+    return str(value)
 
 
 def _strip_numbered_keys(row: Mapping[str, Any]) -> Dict[str, Any]:
@@ -750,6 +1058,19 @@ def _alpha_vantage_timestamp_to_iso(value: str) -> str:
     return dt.replace(microsecond=0).isoformat()
 
 
+def _option_expiration_epoch(value: Any) -> int:
+    if isinstance(value, datetime):
+        dt = value
+    else:
+        text = str(value).strip()
+        if text.isdigit():
+            return int(text)
+        dt = datetime.fromisoformat(text)
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return int(dt.timestamp())
+
+
 def _timestamp_in_range(timestamp: str, start: Union[str, datetime], end: Union[str, datetime]) -> bool:
     epoch = _to_epoch_seconds(timestamp)
     return _to_epoch_seconds(start) <= epoch < _to_epoch_seconds(end, inclusive_date=True)
@@ -763,6 +1084,43 @@ def _timeframe_to_yahoo_interval(timeframe: str, default_interval: str) -> str:
     if timeframe in ("1d", "1wk", "1mo", "1h", "1m", "5m", "15m", "30m", "60m", "90m"):
         return timeframe
     return default_interval
+
+
+def _alpha_vantage_history_params(
+    timeframe: str,
+    default_interval: str,
+    configured_function: Optional[Any] = None,
+) -> tuple[str, Dict[str, str]]:
+    selected = (timeframe or default_interval or "1d").strip().lower()
+    interval_aliases = {
+        "1m": "1min",
+        "1min": "1min",
+        "5m": "5min",
+        "5min": "5min",
+        "15m": "15min",
+        "15min": "15min",
+        "30m": "30min",
+        "30min": "30min",
+        "1h": "60min",
+        "60m": "60min",
+        "60min": "60min",
+    }
+    if configured_function:
+        function = str(configured_function)
+        extra_params: Dict[str, str] = {}
+        if function == "TIME_SERIES_INTRADAY":
+            extra_params["interval"] = interval_aliases.get(selected, interval_aliases.get(default_interval.lower(), "5min"))
+        return function, extra_params
+
+    if selected in ("1d", "d", "day", "daily"):
+        return "TIME_SERIES_DAILY", {}
+    if selected in ("1wk", "1w", "w", "wk", "week", "weekly"):
+        return "TIME_SERIES_WEEKLY", {}
+    if selected in ("1mo", "mo", "mon", "month", "monthly"):
+        return "TIME_SERIES_MONTHLY", {}
+    if selected in interval_aliases:
+        return "TIME_SERIES_INTRADAY", {"interval": interval_aliases[selected]}
+    return "TIME_SERIES_DAILY", {}
 
 
 def _to_epoch_seconds(value: Union[str, datetime], inclusive_date: bool = False) -> int:
@@ -791,6 +1149,7 @@ __all__ = [
     "ApiRateLimitError",
     "AlphaVantageProvider",
     "DEFAULT_PROVIDER_REGISTRY",
+    "OptionsApiDataFeed",
     "QuoteApiDataFeed",
     "HistoricalApiDataFeed",
     "YahooFinanceProvider",

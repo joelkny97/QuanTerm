@@ -3,10 +3,11 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
+from copy import deepcopy
 from pathlib import Path
 from typing import Any, Dict, Mapping, MutableMapping, Optional, Protocol, Union
 
-from .api import ApiDataFeed, ApiProviderRegistry, DEFAULT_PROVIDER_REGISTRY, QuoteApiDataFeed, HistoricalApiDataFeed
+from .api import ApiDataFeed, ApiProviderRegistry, DEFAULT_PROVIDER_REGISTRY, OptionsApiDataFeed, QuoteApiDataFeed, HistoricalApiDataFeed
 from .converters import ConvertedDataFeed, FeedMaterializer, build_converter
 from .datafeed import DataFeed, FileDataFeed
 from .datamanager import DataManager, DataRequest
@@ -182,6 +183,17 @@ class HistoricalApiFeedBuilder:
         )
 
 
+class OptionsApiDataFeedBuilder:
+    source_type = "api_options"
+
+    def build(self, config: Mapping[str, Any], context: FeedBuildContext) -> DataFeed:
+        return OptionsApiDataFeed.from_config(
+            config,
+            urlopen=context.urlopen,
+            provider_registry=context.api_provider_registry,
+        )
+
+
 class WebSocketApiDataFeedBuilder:
     source_type = "api_websocket"
 
@@ -199,6 +211,7 @@ class FeedFactory:
             ApiFeedBuilder(),
             QuoteApiDataFeedBuilder(),
             HistoricalApiFeedBuilder(),
+            OptionsApiDataFeedBuilder(),
             WebSocketApiDataFeedBuilder(),
         ]:
             self.register(builder)
@@ -300,6 +313,19 @@ class DataFeedConfigurator:
     def load_config(self, path: Union[str, Path]) -> Dict[str, Any]:
         return self.loader.load(path)
 
+    def resolve_source_config(
+        self,
+        source_config: Mapping[str, Any],
+        provider_configs: Optional[Mapping[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        provider_name = source_config.get("provider")
+        if provider_name is None or not provider_configs:
+            return dict(source_config)
+        provider_config = provider_configs.get(str(provider_name), {})
+        if not isinstance(provider_config, Mapping):
+            raise ValueError(f"Provider config for '{provider_name}' must be a mapping")
+        return _merge_config(provider_config, source_config)
+
     def build_feed(
         self,
         config: Mapping[str, Any],
@@ -324,8 +350,13 @@ class DataFeedConfigurator:
         websocket_connect: Optional[Any] = None,
     ) -> DataManager:
         config = self.load_config(path)
+        provider_configs = config.get("providers", {})
         feeds = {
-            name: self.build_feed(source_config, urlopen=urlopen, websocket_connect=websocket_connect)
+            name: self.build_feed(
+                self.resolve_source_config(source_config, provider_configs),
+                urlopen=urlopen,
+                websocket_connect=websocket_connect,
+            )
             for name, source_config in config.get("sources", {}).items()
         }
         return DataManager(feeds=feeds, default_source=config.get("default_source"))
@@ -346,6 +377,16 @@ class DataFeedConfigurator:
         )
 
 
+def _merge_config(base: Mapping[str, Any], overrides: Mapping[str, Any]) -> Dict[str, Any]:
+    merged = deepcopy(dict(base))
+    for key, value in overrides.items():
+        if isinstance(value, Mapping) and isinstance(merged.get(key), Mapping):
+            merged[key] = _merge_config(merged[key], value)
+        else:
+            merged[key] = deepcopy(value)
+    return merged
+
+
 __all__ = [
     "ApiFeedBuilder",
     "ConfigLoader",
@@ -357,6 +398,7 @@ __all__ = [
     "FileFeedBuilder",
     "JsonConfigParser",
     "MinimalYamlConfigParser",
+    "OptionsApiDataFeedBuilder",
     "PyYamlConfigParser",
     "SourceMaterializer",
     "QuoteApiDataFeedBuilder",

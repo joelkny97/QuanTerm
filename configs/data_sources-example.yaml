@@ -1,25 +1,49 @@
 default_source: market_history
 
-sources:
-  market_history:
-    type: api_history
-    provider: yahoo_finance
+providers:
+  yahoo_finance:
+    base_url: https://query1.finance.yahoo.com
+    auth:
+      type: yahoo_session
+      crumb_url: https://query2.finance.yahoo.com/v1/test/getcrumb
+      seed_path: /quote/AAPL/
+      ignore_seed_errors: true
+    # For debugging with browser-captured values instead:
+    # auth:
+    #   type: static_cookie_crumb
+    #   cookie_env: YAHOO_FINANCE_COOKIE
+    #   crumb_env: YAHOO_FINANCE_CRUMB
+    options_params:
+      formatted: true
+      straddle: false
+      lang: en-US
+      region: US
     interval: 1d
-    mode: snapshot
+    events: history|div|split
+    include_adjusted_close: true
     timeout: 20
     max_retries: 2
     backoff_seconds: 2
 
-  alpha_vantage_history:
-    type: api_history
-    provider: alpha_vantage
+  alpha_vantage:
+    base_url: https://www.alphavantage.co/query
     api_key_env: ALPHAVANTAGE_API_KEY
     interval: 1d
-    outputsize: full
-    mode: snapshot
+    outputsize: compact
     timeout: 20
     max_retries: 2
     backoff_seconds: 2
+
+sources:
+  market_history:
+    type: api_history
+    provider: yahoo_finance
+    mode: snapshot
+
+  alpha_vantage_history:
+    type: api_history
+    provider: alpha_vantage
+    mode: snapshot
 
   market_quotes:
     type: api_quote
@@ -35,10 +59,16 @@ sources:
       format: sqlite
       table: market_quotes
 
+  yahoo_options:
+    type: api_options
+    provider: yahoo_finance
+    symbols: AAPL
+    expiration: 2026-06-22
+    mode: snapshot
+
   alpha_vantage_quotes:
     type: api_quote
     provider: alpha_vantage
-    api_key_env: ALPHAVANTAGE_API_KEY
     symbols: IBM
     mode: snapshot
     converter:
