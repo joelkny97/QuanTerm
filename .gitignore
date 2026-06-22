@@ -9,3 +9,6 @@ __pypackages__/
 .idea/
 .vscode/
 .DS_Store
+
+## Config
+configs/data_sources.yaml

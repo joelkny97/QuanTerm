@@ -378,7 +378,9 @@ class AlphaVantageProvider:
             sleep=sleep,
         ) as response:
             payload = json.load(response)
-        yield from _parse_alpha_vantage_daily(symbol, payload)
+        for row in _parse_alpha_vantage_daily(symbol, payload):
+            if _timestamp_in_range(str(row["timestamp"]), start, end):
+                yield row
 
 
 class ApiProviderRegistry:
@@ -746,6 +748,11 @@ def _alpha_vantage_timestamp_to_iso(value: str) -> str:
     else:
         dt = datetime.fromisoformat(value).replace(tzinfo=timezone.utc)
     return dt.replace(microsecond=0).isoformat()
+
+
+def _timestamp_in_range(timestamp: str, start: Union[str, datetime], end: Union[str, datetime]) -> bool:
+    epoch = _to_epoch_seconds(timestamp)
+    return _to_epoch_seconds(start) <= epoch < _to_epoch_seconds(end, inclusive_date=True)
 
 
 def _list_get(values: Sequence[Any], index: int) -> Any:

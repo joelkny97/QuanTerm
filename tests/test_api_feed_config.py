@@ -135,6 +135,13 @@ def fake_alpha_vantage_history_urlopen(request, timeout=20):
     )
     payload = {
         "Time Series (Daily)": {
+            "2024-01-04": {
+                "1. open": "191.00",
+                "2. high": "193.00",
+                "3. low": "190.00",
+                "4. close": "192.50",
+                "5. volume": "654321",
+            },
             "2024-01-02": {
                 "1. open": "181.00",
                 "2. high": "183.00",
@@ -398,6 +405,7 @@ sources:
     dataset = manager.get_ohlcv(symbols="IBM")
 
     assert dataset.report.passed
+    assert len(dataset.rows) == 1
     assert dataset.rows[0]["symbol"] == "IBM"
     assert dataset.rows[0]["close"] == 182.5
 

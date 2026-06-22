@@ -22,6 +22,7 @@ include = ["quanterm*"]
 
 [project.scripts]
 quanterm-download-yahoo-history = "quanterm.cli.download_yahoo_history:main"
+quanterm-download-alphavantage-history = "quanterm.cli.download_alphavantage_history:main"
 quanterm-yahoo-stream = "quanterm.cli.yahoo_stream:main"
 
 [tool.pytest.ini_options]
