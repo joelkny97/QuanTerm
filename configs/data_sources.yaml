@@ -10,6 +10,17 @@ sources:
     max_retries: 2
     backoff_seconds: 2
 
+  alpha_vantage_history:
+    type: api_history
+    provider: alpha_vantage
+    api_key_env: ALPHAVANTAGE_API_KEY
+    interval: 1d
+    outputsize: full
+    mode: snapshot
+    timeout: 20
+    max_retries: 2
+    backoff_seconds: 2
+
   market_quotes:
     type: api_quote
     provider: yahoo_finance
@@ -24,6 +35,23 @@ sources:
       format: sqlite
       table: market_quotes
 
+  alpha_vantage_quotes:
+    type: api_quote
+    provider: alpha_vantage
+    api_key_env: ALPHAVANTAGE_API_KEY
+    symbols: IBM
+    mode: snapshot
+    converter:
+      type: field_map
+      fields:
+        symbol: symbol
+        timestamp: latest trading day
+        open: open
+        high: high
+        low: low
+        close: price
+        volume: volume
+
   market_stream:
     type: api_websocket
     provider: yahoo_finance
@@ -34,6 +62,9 @@ sources:
       type: yahoo_pricing
       schema: configs/protobuf/yahoo_finance/pricing.proto
       message: PricingData
+    materialize:
+      format: sqlite
+      table: market_stream
 
   vendor_prices:
     type: api

@@ -5,11 +5,12 @@ import argparse
 import asyncio
 from pathlib import Path
 
-from quanterm.feeds.config import build_feed_from_source_config, load_feed_config
+from quanterm.feeds.config import DataFeedConfigurator
 
 
 async def run(config_path: str, source: str, symbols: str | None, count: int | None) -> None:
-    config = load_feed_config(config_path)
+    configurator = DataFeedConfigurator()
+    config = configurator.load_config(config_path)
     sources = config.get("sources", {})
     if source not in sources:
         choices = ", ".join(sorted(sources)) or "<none>"
@@ -21,7 +22,7 @@ async def run(config_path: str, source: str, symbols: str | None, count: int | N
     if count is not None:
         source_config["max_messages"] = count
 
-    feed = build_feed_from_source_config(source_config)
+    feed = configurator.build_feed(source_config)
     async for message in feed:
         print(message)
 

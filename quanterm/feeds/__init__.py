@@ -1,4 +1,14 @@
-from .api import ApiAuthorizationError, ApiDataFeed, ApiRateLimitError, QuoteApiDataFeed, HistoricalApiDataFeed
+from .api import (
+    ApiAuthorizationError,
+    ApiDataFeed,
+    ApiProviderRegistry,
+    ApiRateLimitError,
+    AlphaVantageProvider,
+    DEFAULT_PROVIDER_REGISTRY,
+    QuoteApiDataFeed,
+    HistoricalApiDataFeed,
+    YahooFinanceProvider,
+)
 from .config import (
     ApiFeedBuilder,
     ConfigLoader,
@@ -10,9 +20,6 @@ from .config import (
     QuoteApiDataFeedBuilder,
     HistoricalApiFeedBuilder,
     WebSocketApiDataFeedBuilder,
-    build_feed_from_source_config,
-    data_manager_from_config,
-    materialize_source_from_config,
 )
 from .converters import (
     ConvertedDataFeed,
@@ -26,20 +33,15 @@ from .converters import (
 )
 from .datafeed import DataFeed, DatabaseDataFeed, FileDataFeed, NetworkDataFeed
 from .datamanager import DataManager, DataQualityReport, DataRequest, MarketDataSet, StaticUniverseProvider
-from .sockets import (
-    WebSocketApiDataFeed,
-    build_websocket_decoder,
-    decode_base64_protobuf_debug_message,
-    decode_websocket_message,
-    decode_yahoo_pricing_message,
-    parse_protobuf_fields,
-)
+from .sockets import WebSocketApiDataFeed
 
 __all__ = [
     "ApiDataFeed",
     "ApiFeedBuilder",
     "ApiAuthorizationError",
+    "ApiProviderRegistry",
     "ApiRateLimitError",
+    "AlphaVantageProvider",
     "ConfigLoader",
     "ConvertedDataFeed",
     "CsvFeedWriter",
@@ -49,6 +51,7 @@ __all__ = [
     "DataManager",
     "DataQualityReport",
     "DataRequest",
+    "DEFAULT_PROVIDER_REGISTRY",
     "FeedBuildContext",
     "FeedFactory",
     "FeedMaterializer",
@@ -67,14 +70,7 @@ __all__ = [
     "QuoteApiDataFeedBuilder",
     "HistoricalApiDataFeed",
     "HistoricalApiFeedBuilder",
+    "YahooFinanceProvider",
     "WebSocketApiDataFeed",
     "WebSocketApiDataFeedBuilder",
-    "build_websocket_decoder",
-    "build_feed_from_source_config",
-    "data_manager_from_config",
-    "decode_base64_protobuf_debug_message",
-    "decode_websocket_message",
-    "decode_yahoo_pricing_message",
-    "materialize_source_from_config",
-    "parse_protobuf_fields",
 ]

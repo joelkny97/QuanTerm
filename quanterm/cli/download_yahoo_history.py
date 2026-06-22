@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import argparse
 
-from quanterm.feeds import materialize_source_from_config
+from quanterm.feeds import DataFeedConfigurator
 
 
 def main() -> None:
@@ -38,7 +38,7 @@ def main() -> None:
         "materialize": materialize,
     }
 
-    materialize_source_from_config(source_config, args.output)
+    DataFeedConfigurator().materialize_source(source_config, args.output)
     print(f"Wrote {args.symbol} Yahoo history to {args.output}")
 
 

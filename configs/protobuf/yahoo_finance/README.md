@@ -13,9 +13,8 @@ Example envelope:
 Current decoder path:
 
 - `decoder.type: yahoo_pricing` in `configs/data_sources.yaml`
-- runtime decoder: `quanterm.feeds.sockets.decode_yahoo_pricing_message`
+- runtime decoder strategy: `quanterm.feeds.sockets.YahooPricingDecoder`
 
 The runtime decoder does not yet compile or import this `.proto`; it uses a small
 wire-format parser so research can continue without generated code. This schema
 is the contract to validate before introducing generated protobuf classes.
-

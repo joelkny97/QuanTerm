@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, Mapping, MutableMapping, Optional, Protocol, Union
 
-from .api import ApiDataFeed, QuoteApiDataFeed, HistoricalApiDataFeed
+from .api import ApiDataFeed, ApiProviderRegistry, DEFAULT_PROVIDER_REGISTRY, QuoteApiDataFeed, HistoricalApiDataFeed
 from .converters import ConvertedDataFeed, FeedMaterializer, build_converter
 from .datafeed import DataFeed, FileDataFeed
 from .datamanager import DataManager, DataRequest
@@ -135,6 +135,7 @@ class ConfigLoader:
 class FeedBuildContext:
     urlopen: Optional[Any] = None
     websocket_connect: Optional[Any] = None
+    api_provider_registry: Optional[ApiProviderRegistry] = None
     apply_converter: bool = True
 
 
@@ -163,14 +164,22 @@ class QuoteApiDataFeedBuilder:
     source_type = "api_quote"
 
     def build(self, config: Mapping[str, Any], context: FeedBuildContext) -> DataFeed:
-        return QuoteApiDataFeed.from_config(config, urlopen=context.urlopen)
+        return QuoteApiDataFeed.from_config(
+            config,
+            urlopen=context.urlopen,
+            provider_registry=context.api_provider_registry,
+        )
 
 
 class HistoricalApiFeedBuilder:
     source_type = "api_history"
 
     def build(self, config: Mapping[str, Any], context: FeedBuildContext) -> DataFeed:
-        return HistoricalApiDataFeed.from_config(config, urlopen=context.urlopen)
+        return HistoricalApiDataFeed.from_config(
+            config,
+            urlopen=context.urlopen,
+            provider_registry=context.api_provider_registry,
+        )
 
 
 class WebSocketApiDataFeedBuilder:
@@ -223,10 +232,16 @@ class SourceMaterializer:
         output_path: Union[str, Path],
         urlopen: Optional[Any] = None,
         websocket_connect: Optional[Any] = None,
+        api_provider_registry: Optional[ApiProviderRegistry] = None,
     ) -> DataFeed:
         feed = self.feed_factory.build(
             config,
-            FeedBuildContext(urlopen=urlopen, websocket_connect=websocket_connect, apply_converter=False),
+            FeedBuildContext(
+                urlopen=urlopen,
+                websocket_connect=websocket_connect,
+                api_provider_registry=api_provider_registry,
+                apply_converter=False,
+            ),
         )
         converter = build_converter(config.get("converter"))
         materialize = config.get("materialize", {})
@@ -275,10 +290,12 @@ class DataFeedConfigurator:
         loader: Optional[ConfigLoader] = None,
         feed_factory: Optional[FeedFactory] = None,
         materializer: Optional[SourceMaterializer] = None,
+        api_provider_registry: Optional[ApiProviderRegistry] = None,
     ) -> None:
         self.loader = loader or ConfigLoader()
         self.feed_factory = feed_factory or FeedFactory()
         self.materializer = materializer or SourceMaterializer(self.feed_factory)
+        self.api_provider_registry = api_provider_registry or DEFAULT_PROVIDER_REGISTRY
 
     def load_config(self, path: Union[str, Path]) -> Dict[str, Any]:
         return self.loader.load(path)
@@ -292,7 +309,12 @@ class DataFeedConfigurator:
     ) -> DataFeed:
         return self.feed_factory.build(
             config,
-            FeedBuildContext(urlopen=urlopen, websocket_connect=websocket_connect, apply_converter=apply_converter),
+            FeedBuildContext(
+                urlopen=urlopen,
+                websocket_connect=websocket_connect,
+                api_provider_registry=self.api_provider_registry,
+                apply_converter=apply_converter,
+            ),
         )
 
     def build_data_manager(
@@ -315,45 +337,13 @@ class DataFeedConfigurator:
         urlopen: Optional[Any] = None,
         websocket_connect: Optional[Any] = None,
     ) -> DataFeed:
-        return self.materializer.materialize(config, output_path, urlopen=urlopen, websocket_connect=websocket_connect)
-
-
-DEFAULT_CONFIGURATOR = DataFeedConfigurator()
-
-
-def load_feed_config(path: Union[str, Path]) -> Dict[str, Any]:
-    return DEFAULT_CONFIGURATOR.load_config(path)
-
-
-def data_manager_from_config(
-    path: Union[str, Path],
-    urlopen: Optional[Any] = None,
-    websocket_connect: Optional[Any] = None,
-) -> DataManager:
-    return DEFAULT_CONFIGURATOR.build_data_manager(path, urlopen=urlopen, websocket_connect=websocket_connect)
-
-
-def build_feed_from_source_config(
-    config: Mapping[str, Any],
-    urlopen: Optional[Any] = None,
-    websocket_connect: Optional[Any] = None,
-    apply_converter: bool = True,
-) -> DataFeed:
-    return DEFAULT_CONFIGURATOR.build_feed(
-        config,
-        urlopen=urlopen,
-        websocket_connect=websocket_connect,
-        apply_converter=apply_converter,
-    )
-
-
-def materialize_source_from_config(
-    config: Mapping[str, Any],
-    output_path: Union[str, Path],
-    urlopen: Optional[Any] = None,
-    websocket_connect: Optional[Any] = None,
-) -> DataFeed:
-    return DEFAULT_CONFIGURATOR.materialize_source(config, output_path, urlopen=urlopen, websocket_connect=websocket_connect)
+        return self.materializer.materialize(
+            config,
+            output_path,
+            urlopen=urlopen,
+            websocket_connect=websocket_connect,
+            api_provider_registry=self.api_provider_registry,
+        )
 
 
 __all__ = [
@@ -361,7 +351,6 @@ __all__ = [
     "ConfigLoader",
     "ConfigParser",
     "DataFeedConfigurator",
-    "DEFAULT_CONFIGURATOR",
     "FeedBuildContext",
     "FeedBuilder",
     "FeedFactory",
@@ -373,8 +362,4 @@ __all__ = [
     "QuoteApiDataFeedBuilder",
     "HistoricalApiFeedBuilder",
     "WebSocketApiDataFeedBuilder",
-    "build_feed_from_source_config",
-    "data_manager_from_config",
-    "load_feed_config",
-    "materialize_source_from_config",
 ]

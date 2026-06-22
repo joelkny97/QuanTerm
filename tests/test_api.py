@@ -4,8 +4,8 @@ import pytest
 from urllib.error import HTTPError
 from urllib.request import Request
 
-from quanterm.feeds.api import ApiAuthorizationError, ApiDataFeed, ApiRateLimitError, QuoteApiDataFeed
-from quanterm.feeds.sockets import WebSocketApiDataFeed, decode_yahoo_pricing_message
+from quanterm.feeds.api import ApiAuthorizationError, ApiDataFeed, ApiProviderRegistry, ApiRateLimitError, QuoteApiDataFeed
+from quanterm.feeds.sockets import WebSocketApiDataFeed
 
 
 def test_api_feed_sync_snapshot():
@@ -35,13 +35,19 @@ def test_api_feed_async_snapshot():
     assert rows == [{"a": 1}, {"a": 2}]
 
 
-def test_yahoo_feed_monkeypatch(monkeypatch):
-    # patch the module-level yahoo fetcher before constructing the feed
-    def fake_yahoo(symbols, **kwargs):
-        yield {"symbol": symbols[0], "price": 123}
+def test_quote_feed_uses_configured_provider_registry():
+    class FakeQuoteProvider:
+        name = "fake_quotes"
+        display_name = "Fake Quotes"
 
-    monkeypatch.setattr("quanterm.feeds.api._yahoo_quote_sync", fake_yahoo)
-    feed = QuoteApiDataFeed("FAKE", use_async=False, mode="snapshot")
+        def fetch_quotes(self, symbols, **kwargs):
+            yield {"symbol": symbols[0], "price": 123}
+
+        async def fetch_quotes_async(self, symbols):
+            yield {"symbol": symbols[0], "price": 123}
+
+    registry = ApiProviderRegistry([FakeQuoteProvider()])
+    feed = QuoteApiDataFeed("FAKE", provider="fake_quotes", provider_registry=registry, use_async=False, mode="snapshot")
     rows = list(feed)
     assert rows and rows[0]["symbol"] == "FAKE"
 
@@ -143,8 +149,17 @@ def test_yahoo_websocket_feed_subscribes_and_yields_messages():
     assert rows == [{"id": "ORCL", "price": 123.45}]
 
 
-def test_yahoo_websocket_pricing_decoder_parses_sample_payload():
-    row = decode_yahoo_pricing_message(
+def test_yahoo_websocket_feed_uses_configured_pricing_decoder():
+    feed = WebSocketApiDataFeed.from_config(
+        {
+            "provider": "yahoo_finance",
+            "symbols": "MSFT",
+            "url": "wss://streamer.finance.yahoo.com/?version=2",
+            "decoder": {"type": "yahoo_pricing"},
+        }
+    )
+
+    row = feed.decoder.decode(
         '{"type":"pricing","message":"CgRNU0ZUFT3qx0MY0Ljvz9ZnKgNOTVMwCDgERV4hHz9lgBQeQNgBBA=="}'
     )
 

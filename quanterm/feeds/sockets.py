@@ -6,7 +6,7 @@ import binascii
 import json
 import struct
 from datetime import datetime, timezone
-from typing import Any, AsyncIterator, Callable, Dict, Iterator, List, Mapping, Optional, Sequence, Union
+from typing import Any, AsyncIterator, Callable, Dict, Iterator, List, Mapping, Optional, Protocol, Sequence, Union
 
 from .datafeed import DataFeed
 
@@ -15,7 +15,13 @@ DEFAULT_WEBSOCKET_HEADERS = {
     "Origin": "https://finance.yahoo.com",
     "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) QuanTerm/0.1",
 }
-WebSocketDecoder = Callable[[Any], Dict[str, Any]]
+
+
+class WebSocketMessageDecoder(Protocol):
+    """Strategy for decoding raw websocket messages into feed rows."""
+
+    def decode(self, message: Any) -> Dict[str, Any]:
+        ...
 
 
 class WebSocketApiDataFeed(DataFeed):
@@ -29,7 +35,7 @@ class WebSocketApiDataFeed(DataFeed):
         headers: Optional[Mapping[str, str]] = None,
         connect: Optional[Callable[..., Any]] = None,
         max_messages: Optional[int] = None,
-        decoder: Optional[WebSocketDecoder] = None,
+        decoder: Optional[WebSocketMessageDecoder] = None,
     ) -> None:
         _ensure_provider(provider, {"yahoo_finance"})
         self.provider = provider
@@ -38,7 +44,7 @@ class WebSocketApiDataFeed(DataFeed):
         self.headers = {**DEFAULT_WEBSOCKET_HEADERS, **dict(headers or {})}
         self.connect = connect
         self.max_messages = max_messages
-        self.decoder = decoder or decode_websocket_message
+        self.decoder = decoder or JsonWebSocketMessageDecoder()
         self._running = False
 
     @classmethod
@@ -61,7 +67,7 @@ class WebSocketApiDataFeed(DataFeed):
             headers=config.get("headers"),
             connect=connect,
             max_messages=config.get("max_messages"),
-            decoder=build_websocket_decoder(config.get("decoder"), provider),
+            decoder=WebSocketDecoderFactory().build(config.get("decoder"), provider),
         )
 
     def __iter__(self) -> Iterator[Dict[str, Any]]:
@@ -75,7 +81,7 @@ class WebSocketApiDataFeed(DataFeed):
             await websocket.send(json.dumps({"subscribe": self.symbols}))
             while self._running:
                 message = await websocket.recv()
-                yield self.decoder(message)
+                yield self.decoder.decode(message)
                 count += 1
                 if self.max_messages is not None and count >= self.max_messages:
                     break
@@ -93,93 +99,105 @@ def websocket_connect(url: str, headers: Mapping[str, str]) -> Any:
     return websockets.connect(url, additional_headers=dict(headers))
 
 
-def decode_websocket_message(message: Any) -> Dict[str, Any]:
-    if isinstance(message, bytes):
-        return {"raw": message}
-    try:
-        decoded = json.loads(message)
-    except (TypeError, json.JSONDecodeError):
-        return {"raw": message}
-    return decoded if isinstance(decoded, dict) else {"data": decoded}
+class JsonWebSocketMessageDecoder:
+    def decode(self, message: Any) -> Dict[str, Any]:
+        if isinstance(message, bytes):
+            return {"raw": message}
+        try:
+            decoded = json.loads(message)
+        except (TypeError, json.JSONDecodeError):
+            return {"raw": message}
+        return decoded if isinstance(decoded, dict) else {"data": decoded}
 
 
-def build_websocket_decoder(config: Optional[Any], provider: str) -> WebSocketDecoder:
-    if config is None:
-        return decode_websocket_message
+class Base64ProtobufDebugDecoder:
+    def __init__(self, envelope_decoder: Optional[WebSocketMessageDecoder] = None) -> None:
+        self.envelope_decoder = envelope_decoder or JsonWebSocketMessageDecoder()
 
-    decoder_type = str(config.get("type", "json") if isinstance(config, Mapping) else config)
-    if decoder_type == "json":
-        return decode_websocket_message
-    if decoder_type in ("protobuf_debug", "base64_protobuf_debug"):
-        return decode_base64_protobuf_debug_message
-    if decoder_type == "yahoo_pricing":
-        _ensure_provider(provider, {"yahoo_finance"})
-        return decode_yahoo_pricing_message
-    raise ValueError(f"Unsupported websocket decoder type: {decoder_type}")
-
-
-def decode_base64_protobuf_debug_message(message: Any) -> Dict[str, Any]:
-    envelope = decode_websocket_message(message)
-    payload = _base64_payload_from_envelope(envelope)
-    if payload is None:
-        return envelope
-    raw = _decode_base64_payload(payload)
-    if raw is None:
-        return envelope
-    return {
-        **envelope,
-        "protobuf": {
-            "length": len(raw),
-            "hex": raw.hex(),
-            "fields": parse_protobuf_fields(raw),
-        },
-    }
+    def decode(self, message: Any) -> Dict[str, Any]:
+        envelope = self.envelope_decoder.decode(message)
+        payload = _base64_payload_from_envelope(envelope)
+        if payload is None:
+            return envelope
+        raw = _decode_base64_payload(payload)
+        if raw is None:
+            return envelope
+        return {
+            **envelope,
+            "protobuf": {
+                "length": len(raw),
+                "hex": raw.hex(),
+                "fields": _parse_protobuf_fields(raw),
+            },
+        }
 
 
-def decode_yahoo_pricing_message(message: Any) -> Dict[str, Any]:
-    envelope = decode_websocket_message(message)
-    payload = _base64_payload_from_envelope(envelope)
-    if envelope.get("type") != "pricing" or payload is None:
-        return envelope
+class YahooPricingDecoder:
+    def __init__(self, envelope_decoder: Optional[WebSocketMessageDecoder] = None) -> None:
+        self.envelope_decoder = envelope_decoder or JsonWebSocketMessageDecoder()
 
-    raw = _decode_base64_payload(payload)
-    if raw is None:
-        return envelope
+    def decode(self, message: Any) -> Dict[str, Any]:
+        envelope = self.envelope_decoder.decode(message)
+        payload = _base64_payload_from_envelope(envelope)
+        if envelope.get("type") != "pricing" or payload is None:
+            return envelope
 
-    fields = parse_protobuf_fields(raw)
-    field_by_number = {field["field"]: field for field in fields}
-    timestamp_ms = _zigzag_decode(_field_varint(field_by_number, 3))
-    decoded: Dict[str, Any] = {
-        "type": envelope.get("type"),
-        "symbol": _field_string(field_by_number, 1),
-        "price": _field_float32(field_by_number, 2),
-        "timestamp_ms": timestamp_ms,
-        "timestamp": _timestamp_ms_to_iso(timestamp_ms),
-        "exchange": _field_string(field_by_number, 5),
-        "quote_type": _field_varint(field_by_number, 6),
-        "market_hours": _field_varint(field_by_number, 7),
-        "change_percent": _field_float32(field_by_number, 8),
-        "change": _field_float32(field_by_number, 12),
-        "price_hint": _field_varint(field_by_number, 27),
-        "protobuf": {
-            "length": len(raw),
-            "fields": fields,
-        },
-    }
-    return {key: value for key, value in decoded.items() if value is not None}
+        raw = _decode_base64_payload(payload)
+        if raw is None:
+            return envelope
+
+        fields = _parse_protobuf_fields(raw)
+        field_by_number = {field["field"]: field for field in fields}
+        timestamp_ms = _zigzag_decode(_field_varint(field_by_number, 3))
+        decoded: Dict[str, Any] = {
+            "type": envelope.get("type"),
+            "symbol": _field_string(field_by_number, 1),
+            "price": _field_float32(field_by_number, 2),
+            "timestamp_ms": timestamp_ms,
+            "timestamp": _timestamp_ms_to_iso(timestamp_ms),
+            "exchange": _field_string(field_by_number, 5),
+            "quote_type": _field_varint(field_by_number, 6),
+            "market_hours": _field_varint(field_by_number, 7),
+            "change_percent": _field_float32(field_by_number, 8),
+            "change": _field_float32(field_by_number, 12),
+            "price_hint": _field_varint(field_by_number, 27),
+            "protobuf": {
+                "length": len(raw),
+                "fields": fields,
+            },
+        }
+        return {key: value for key, value in decoded.items() if value is not None}
 
 
-def parse_protobuf_fields(payload: bytes) -> List[Dict[str, Any]]:
+class WebSocketDecoderFactory:
+    """Builds websocket decoder strategies from source config."""
+
+    def build(self, config: Optional[Any], provider: str) -> WebSocketMessageDecoder:
+        if config is None:
+            return JsonWebSocketMessageDecoder()
+
+        decoder_type = str(config.get("type", "json") if isinstance(config, Mapping) else config)
+        if decoder_type == "json":
+            return JsonWebSocketMessageDecoder()
+        if decoder_type in ("protobuf_debug", "base64_protobuf_debug"):
+            return Base64ProtobufDebugDecoder()
+        if decoder_type == "yahoo_pricing":
+            _ensure_provider(provider, {"yahoo_finance"})
+            return YahooPricingDecoder()
+        raise ValueError(f"Unsupported websocket decoder type: {decoder_type}")
+
+
+def _parse_protobuf_fields(payload: bytes) -> List[Dict[str, Any]]:
     fields: List[Dict[str, Any]] = []
     index = 0
     while index < len(payload):
-        tag, index = read_varint(payload, index)
+        tag, index = _read_varint(payload, index)
         field_number = tag >> 3
         wire_type = tag & 0x07
         field: Dict[str, Any] = {"field": field_number, "wire_type": wire_type}
 
         if wire_type == 0:
-            value, index = read_varint(payload, index)
+            value, index = _read_varint(payload, index)
             field["value"] = value
         elif wire_type == 1:
             raw = payload[index : index + 8]
@@ -188,7 +206,7 @@ def parse_protobuf_fields(payload: bytes) -> List[Dict[str, Any]]:
             field["fixed64"] = struct.unpack("<Q", raw)[0]
             field["double"] = struct.unpack("<d", raw)[0]
         elif wire_type == 2:
-            length, index = read_varint(payload, index)
+            length, index = _read_varint(payload, index)
             raw = payload[index : index + length]
             index += length
             field["length"] = length
@@ -212,7 +230,7 @@ def parse_protobuf_fields(payload: bytes) -> List[Dict[str, Any]]:
     return fields
 
 
-def read_varint(payload: bytes, index: int) -> tuple[int, int]:
+def _read_varint(payload: bytes, index: int) -> tuple[int, int]:
     value = 0
     shift = 0
     while index < len(payload):
@@ -275,12 +293,11 @@ def _ensure_provider(provider: str, supported: set[str]) -> None:
 
 
 __all__ = [
+    "Base64ProtobufDebugDecoder",
+    "JsonWebSocketMessageDecoder",
     "WebSocketApiDataFeed",
-    "build_websocket_decoder",
-    "decode_base64_protobuf_debug_message",
-    "decode_websocket_message",
-    "decode_yahoo_pricing_message",
-    "parse_protobuf_fields",
-    "read_varint",
+    "WebSocketDecoderFactory",
+    "WebSocketMessageDecoder",
+    "YahooPricingDecoder",
     "websocket_connect",
 ]

@@ -1,8 +1,9 @@
 
 
-from quanterm.feeds import data_manager_from_config
+from quanterm.feeds import DataFeedConfigurator
 
-manager = data_manager_from_config("configs/data_sources.yaml")
+configurator = DataFeedConfigurator()
+manager = configurator.build_data_manager("configs/data_sources.yaml")
 dataset = manager.get_ohlcv(
     symbols="ORCL",
     start="2023-01-01",

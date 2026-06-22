@@ -7,9 +7,10 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import time
 from datetime import datetime, time as datetime_time, timedelta, timezone
-from typing import Any, AsyncIterable, AsyncIterator, Awaitable, Callable, Dict, Iterable, Iterator, List, Mapping, Optional, Sequence, Union
+from typing import Any, AsyncIterable, AsyncIterator, Awaitable, Callable, Dict, Iterable, Iterator, List, Mapping, Optional, Protocol, Sequence, Union
 from urllib.parse import urlencode
 from urllib.error import HTTPError
 import urllib.request
@@ -29,6 +30,44 @@ DEFAULT_HTTP_HEADERS = {
     "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) QuanTerm/0.1",
     "Accept": "application/json,text/plain,*/*",
 }
+
+
+class QuoteProvider(Protocol):
+    name: str
+    display_name: str
+
+    def fetch_quotes(
+        self,
+        symbols: Sequence[str],
+        config: Mapping[str, Any],
+        urlopen: Optional[Callable[..., Any]] = None,
+        timeout: float = 20,
+        max_retries: int = 2,
+        backoff_seconds: float = 1.0,
+    ) -> Iterable[Dict[str, Any]]:
+        ...
+
+    async def fetch_quotes_async(self, symbols: Sequence[str], config: Mapping[str, Any]) -> AsyncIterable[Dict[str, Any]]:
+        ...
+
+
+class HistoricalProvider(Protocol):
+    name: str
+    display_name: str
+
+    def fetch_ohlcv(
+        self,
+        symbol: str,
+        start: Union[str, datetime],
+        end: Union[str, datetime],
+        timeframe: str,
+        config: Mapping[str, Any],
+        urlopen: Optional[Callable[..., Any]] = None,
+        timeout: float = 20,
+        max_retries: int = 2,
+        backoff_seconds: float = 1.0,
+    ) -> Iterable[Dict[str, Any]]:
+        ...
 
 
 class ApiRateLimitError(RuntimeError):
@@ -163,33 +202,205 @@ class ApiDataFeed(DataFeed):
         self._running = False
 
 
-def _yahoo_quote_sync(
-    symbols: List[str],
-    urlopen: Optional[Callable[..., Any]] = None,
-    timeout: float = 20,
-    max_retries: int = 2,
-    backoff_seconds: float = 1.0,
-    sleep: Callable[[float], None] = time.sleep,
-) -> Iterable[Dict[str, Any]]:
-    """Sync fetcher using Yahoo's public quote endpoint."""
-    base = "https://query1.finance.yahoo.com/v7/finance/quote"
-    params = {"symbols": ",".join(symbols)}
-    url = f"{base}?{urlencode(params)}"
-    opener = urlopen or urllib.request.urlopen
-    request = urllib.request.Request(url, headers=DEFAULT_HTTP_HEADERS, method="GET")
-    with _open_with_retries(
-        opener=opener,
-        request=request,
-        timeout=timeout,
-        provider="Yahoo Finance",
-        max_retries=max_retries,
-        backoff_seconds=backoff_seconds,
-        sleep=sleep,
-    ) as resp:
-        data = json.load(resp)
-    result = data.get("quoteResponse", {}).get("result", [])
-    for r in result:
-        yield r
+class YahooFinanceProvider:
+    name = "yahoo_finance"
+    display_name = "Yahoo Finance"
+
+    def fetch_quotes(
+        self,
+        symbols: Sequence[str],
+        config: Mapping[str, Any],
+        urlopen: Optional[Callable[..., Any]] = None,
+        timeout: float = 20,
+        max_retries: int = 2,
+        backoff_seconds: float = 1.0,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> Iterable[Dict[str, Any]]:
+        base = "https://query1.finance.yahoo.com/v7/finance/quote"
+        params = {"symbols": ",".join(symbols)}
+        url = f"{base}?{urlencode(params)}"
+        opener = urlopen or urllib.request.urlopen
+        request = urllib.request.Request(url, headers=DEFAULT_HTTP_HEADERS, method="GET")
+        with _open_with_retries(
+            opener=opener,
+            request=request,
+            timeout=timeout,
+            provider=self.display_name,
+            max_retries=max_retries,
+            backoff_seconds=backoff_seconds,
+            sleep=sleep,
+        ) as resp:
+            data = json.load(resp)
+        result = data.get("quoteResponse", {}).get("result", [])
+        for row in result:
+            yield row
+
+    async def fetch_quotes_async(self, symbols: Sequence[str], config: Mapping[str, Any]) -> AsyncIterable[Dict[str, Any]]:
+        if aiohttp is None:
+            loop = asyncio.get_running_loop()
+            rows = await loop.run_in_executor(None, lambda: list(self.fetch_quotes(symbols, config)))
+            for row in rows:
+                yield row
+            return
+
+        base = "https://query1.finance.yahoo.com/v7/finance/quote"
+        params = {"symbols": ",".join(symbols)}
+        url = f"{base}?{urlencode(params)}"
+        async with aiohttp.ClientSession() as session:
+            async with session.get(url, timeout=20) as resp:
+                resp.raise_for_status()
+                data = await resp.json()
+        result = data.get("quoteResponse", {}).get("result", [])
+        for row in result:
+            yield row
+
+    def fetch_ohlcv(
+        self,
+        symbol: str,
+        start: Union[str, datetime],
+        end: Union[str, datetime],
+        timeframe: str,
+        config: Mapping[str, Any],
+        urlopen: Optional[Callable[..., Any]] = None,
+        timeout: float = 20,
+        max_retries: int = 2,
+        backoff_seconds: float = 1.0,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> Iterable[Dict[str, Any]]:
+        interval = _timeframe_to_yahoo_interval(timeframe, str(config.get("interval", "1d")))
+        events = str(config.get("events", "history|div|split"))
+        include_adjusted_close = bool(config.get("include_adjusted_close", True))
+        base = f"https://query1.finance.yahoo.com/v8/finance/chart/{symbol.upper()}"
+        params = {
+            "period1": _to_epoch_seconds(start),
+            "period2": _to_epoch_seconds(end, inclusive_date=True),
+            "interval": interval,
+            "events": events,
+            "includeAdjustedClose": str(include_adjusted_close).lower(),
+        }
+        request = urllib.request.Request(
+            f"{base}?{urlencode(params)}",
+            headers=DEFAULT_HTTP_HEADERS,
+            method="GET",
+        )
+        opener = urlopen or urllib.request.urlopen
+        with _open_with_retries(
+            opener=opener,
+            request=request,
+            timeout=timeout,
+            provider=self.display_name,
+            max_retries=max_retries,
+            backoff_seconds=backoff_seconds,
+            sleep=sleep,
+        ) as resp:
+            payload = json.load(resp)
+        yield from _parse_yahoo_chart(symbol.upper(), payload)
+
+
+class AlphaVantageProvider:
+    name = "alpha_vantage"
+    display_name = "Alpha Vantage"
+
+    def fetch_quotes(
+        self,
+        symbols: Sequence[str],
+        config: Mapping[str, Any],
+        urlopen: Optional[Callable[..., Any]] = None,
+        timeout: float = 20,
+        max_retries: int = 2,
+        backoff_seconds: float = 1.0,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> Iterable[Dict[str, Any]]:
+        opener = urlopen or urllib.request.urlopen
+        for symbol in symbols:
+            params = {
+                "function": str(config.get("quote_function", "GLOBAL_QUOTE")),
+                "symbol": symbol,
+                "apikey": _api_key_from_config(config),
+            }
+            request = urllib.request.Request(
+                _with_query(str(config.get("base_url", "https://www.alphavantage.co/query")), params),
+                headers=DEFAULT_HTTP_HEADERS,
+                method="GET",
+            )
+            with _open_with_retries(
+                opener=opener,
+                request=request,
+                timeout=timeout,
+                provider=self.display_name,
+                max_retries=max_retries,
+                backoff_seconds=backoff_seconds,
+                sleep=sleep,
+            ) as response:
+                payload = json.load(response)
+            quote = payload.get("Global Quote") or payload
+            yield _strip_numbered_keys(quote)
+
+    async def fetch_quotes_async(self, symbols: Sequence[str], config: Mapping[str, Any]) -> AsyncIterable[Dict[str, Any]]:
+        loop = asyncio.get_running_loop()
+        rows = await loop.run_in_executor(None, lambda: list(self.fetch_quotes(symbols, config)))
+        for row in rows:
+            yield row
+
+    def fetch_ohlcv(
+        self,
+        symbol: str,
+        start: Union[str, datetime],
+        end: Union[str, datetime],
+        timeframe: str,
+        config: Mapping[str, Any],
+        urlopen: Optional[Callable[..., Any]] = None,
+        timeout: float = 20,
+        max_retries: int = 2,
+        backoff_seconds: float = 1.0,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> Iterable[Dict[str, Any]]:
+        params = {
+            "function": str(config.get("history_function", "TIME_SERIES_DAILY")),
+            "symbol": symbol,
+            "outputsize": str(config.get("outputsize", "full")),
+            "datatype": "json",
+            "apikey": _api_key_from_config(config),
+        }
+        opener = urlopen or urllib.request.urlopen
+        request = urllib.request.Request(
+            _with_query(str(config.get("base_url", "https://www.alphavantage.co/query")), params),
+            headers=DEFAULT_HTTP_HEADERS,
+            method="GET",
+        )
+        with _open_with_retries(
+            opener=opener,
+            request=request,
+            timeout=timeout,
+            provider=self.display_name,
+            max_retries=max_retries,
+            backoff_seconds=backoff_seconds,
+            sleep=sleep,
+        ) as response:
+            payload = json.load(response)
+        yield from _parse_alpha_vantage_daily(symbol, payload)
+
+
+class ApiProviderRegistry:
+    """Registry for provider-specific API strategies."""
+
+    def __init__(self, providers: Optional[Sequence[Any]] = None) -> None:
+        self._providers: Dict[str, Any] = {}
+        for provider in providers or [YahooFinanceProvider(), AlphaVantageProvider()]:
+            self.register(provider)
+
+    def register(self, provider: Any) -> None:
+        self._providers[str(provider.name)] = provider
+
+    def get(self, provider_name: str) -> Any:
+        try:
+            return self._providers[provider_name]
+        except KeyError as exc:
+            supported = ", ".join(sorted(self._providers))
+            raise ValueError(f"Unsupported provider '{provider_name}'. Supported providers: {supported}") from exc
+
+
+DEFAULT_PROVIDER_REGISTRY = ApiProviderRegistry()
 
 
 def _build_http_fetcher(
@@ -291,28 +502,6 @@ def _retry_after_seconds(error: HTTPError) -> Optional[float]:
         return None
 
 
-async def _yahoo_quote_async(symbols: List[str]) -> AsyncIterable[Dict[str, Any]]:  # type: ignore[override]
-    """Async fetcher using aiohttp if available; yields rows and then exits (snapshot)."""
-    if aiohttp is None:
-        # fallback: run sync in executor (not ideal but works)
-        loop = asyncio.get_running_loop()
-        rows = await loop.run_in_executor(None, lambda: list(_yahoo_quote_sync(symbols)))
-        for r in rows:
-            yield r
-        return
-
-    base = "https://query1.finance.yahoo.com/v7/finance/quote"
-    params = {"symbols": ",".join(symbols)}
-    url = f"{base}?{urlencode(params)}"
-    async with aiohttp.ClientSession() as session:
-        async with session.get(url, timeout=20) as resp:
-            resp.raise_for_status()
-            data = await resp.json()
-    result = data.get("quoteResponse", {}).get("result", [])
-    for r in result:
-        yield r
-
-
 class QuoteApiDataFeed(ApiDataFeed):
     """Provider-backed quote feed."""
 
@@ -327,17 +516,25 @@ class QuoteApiDataFeed(ApiDataFeed):
         timeout: float = 20,
         max_retries: int = 2,
         backoff_seconds: float = 1.0,
+        provider_registry: Optional[ApiProviderRegistry] = None,
+        provider_config: Optional[Mapping[str, Any]] = None,
     ) -> None:
-        _ensure_provider(provider, {"yahoo_finance"})
         self.provider = provider
+        self.provider_strategy = (provider_registry or DEFAULT_PROVIDER_REGISTRY).get(provider)
+        self.provider_config = dict(provider_config or {})
         if isinstance(symbols, str):
             symbols = _split_symbols(symbols)
         if use_async:
-            super().__init__(async_fetch=lambda: _yahoo_quote_async(symbols), poll_interval=poll_interval, mode=mode)
+            super().__init__(
+                async_fetch=lambda: self.provider_strategy.fetch_quotes_async(symbols, self.provider_config),
+                poll_interval=poll_interval,
+                mode=mode,
+            )
         else:
             super().__init__(
-                sync_fetch=lambda: _yahoo_quote_sync(
+                sync_fetch=lambda: self.provider_strategy.fetch_quotes(
                     symbols,
+                    config=self.provider_config,
                     urlopen=urlopen,
                     timeout=timeout,
                     max_retries=max_retries,
@@ -352,6 +549,7 @@ class QuoteApiDataFeed(ApiDataFeed):
         cls,
         config: Mapping[str, Any],
         urlopen: Optional[Callable[..., Any]] = None,
+        provider_registry: Optional[ApiProviderRegistry] = None,
     ) -> "QuoteApiDataFeed":
         symbols = config.get("symbols") or config.get("symbol")
         if symbols is None:
@@ -366,6 +564,8 @@ class QuoteApiDataFeed(ApiDataFeed):
             timeout=float(config.get("timeout", 20)),
             max_retries=int(config.get("max_retries", 2)),
             backoff_seconds=float(config.get("backoff_seconds", 1.0)),
+            provider_registry=provider_registry,
+            provider_config=config,
         )
 
 
@@ -387,12 +587,17 @@ class HistoricalApiDataFeed(ApiDataFeed):
         timeout: float = 20,
         max_retries: int = 2,
         backoff_seconds: float = 1.0,
+        provider_registry: Optional[ApiProviderRegistry] = None,
+        provider_config: Optional[Mapping[str, Any]] = None,
     ) -> None:
-        _ensure_provider(provider, {"yahoo_finance"})
         self.provider = provider
-        self.interval = interval
-        self.events = events
-        self.include_adjusted_close = include_adjusted_close
+        self.provider_strategy = (provider_registry or DEFAULT_PROVIDER_REGISTRY).get(provider)
+        self.provider_config = dict(provider_config or {})
+        self.provider_config.update({
+            "interval": interval,
+            "events": events,
+            "include_adjusted_close": include_adjusted_close,
+        })
         self.urlopen = urlopen
         self.timeout = timeout
         self.max_retries = max_retries
@@ -404,15 +609,14 @@ class HistoricalApiDataFeed(ApiDataFeed):
 
     def fetch_ohlcv(self, request: Any) -> Iterable[Dict[str, Any]]:
         if request.start is None or request.end is None:
-            raise ValueError("Yahoo historical requests require start and end dates")
+            raise ValueError(f"{self.provider} historical requests require start and end dates")
         for symbol in request.symbols:
-            yield from _yahoo_history_sync(
+            yield from self.provider_strategy.fetch_ohlcv(
                 symbol=symbol,
                 start=request.start,
                 end=request.end,
-                interval=_timeframe_to_yahoo_interval(request.timeframe, self.interval),
-                events=self.events,
-                include_adjusted_close=self.include_adjusted_close,
+                timeframe=request.timeframe,
+                config=self.provider_config,
                 urlopen=self.urlopen,
                 timeout=self.timeout,
                 max_retries=self.max_retries,
@@ -424,6 +628,7 @@ class HistoricalApiDataFeed(ApiDataFeed):
         cls,
         config: Mapping[str, Any],
         urlopen: Optional[Callable[..., Any]] = None,
+        provider_registry: Optional[ApiProviderRegistry] = None,
     ) -> "HistoricalApiDataFeed":
         return cls(
             provider=str(config.get("provider", "yahoo_finance")),
@@ -435,47 +640,9 @@ class HistoricalApiDataFeed(ApiDataFeed):
             timeout=float(config.get("timeout", 20)),
             max_retries=int(config.get("max_retries", 2)),
             backoff_seconds=float(config.get("backoff_seconds", 1.0)),
+            provider_registry=provider_registry,
+            provider_config=config,
         )
-
-
-def _yahoo_history_sync(
-    symbol: str,
-    start: Union[str, datetime],
-    end: Union[str, datetime],
-    interval: str = "1d",
-    events: str = "history|div|split",
-    include_adjusted_close: bool = True,
-    urlopen: Optional[Callable[..., Any]] = None,
-    timeout: float = 20,
-    max_retries: int = 2,
-    backoff_seconds: float = 1.0,
-    sleep: Callable[[float], None] = time.sleep,
-) -> Iterable[Dict[str, Any]]:
-    base = f"https://query1.finance.yahoo.com/v8/finance/chart/{symbol.upper()}"
-    params = {
-        "period1": _to_epoch_seconds(start),
-        "period2": _to_epoch_seconds(end, inclusive_date=True),
-        "interval": interval,
-        "events": events,
-        "includeAdjustedClose": str(include_adjusted_close).lower(),
-    }
-    request = urllib.request.Request(
-        f"{base}?{urlencode(params)}",
-        headers=DEFAULT_HTTP_HEADERS,
-        method="GET",
-    )
-    opener = urlopen or urllib.request.urlopen
-    with _open_with_retries(
-        opener=opener,
-        request=request,
-        timeout=timeout,
-        provider="Yahoo Finance",
-        max_retries=max_retries,
-        backoff_seconds=backoff_seconds,
-        sleep=sleep,
-    ) as resp:
-        payload = json.load(resp)
-    yield from _parse_yahoo_chart(symbol.upper(), payload)
 
 
 def _parse_yahoo_chart(symbol: str, payload: Mapping[str, Any]) -> Iterable[Dict[str, Any]]:
@@ -511,6 +678,76 @@ def _parse_yahoo_chart(symbol: str, payload: Mapping[str, Any]) -> Iterable[Dict
         yield row
 
 
+def _parse_alpha_vantage_daily(symbol: str, payload: Mapping[str, Any]) -> Iterable[Dict[str, Any]]:
+    if "Error Message" in payload:
+        raise RuntimeError(f"Alpha Vantage error for {symbol}: {payload['Error Message']}")
+    if "Note" in payload:
+        raise ApiRateLimitError("Alpha Vantage")
+
+    series = (
+        payload.get("Time Series (Daily)")
+        or payload.get("Time Series (5min)")
+        or payload.get("Time Series (1min)")
+        or payload.get("Time Series (15min)")
+        or payload.get("Time Series (30min)")
+        or payload.get("Time Series (60min)")
+    )
+    if not isinstance(series, Mapping):
+        return []
+
+    for timestamp, values in sorted(series.items()):
+        if not isinstance(values, Mapping):
+            continue
+        row = _strip_numbered_keys(values)
+        yield {
+            "symbol": symbol.upper(),
+            "timestamp": _alpha_vantage_timestamp_to_iso(str(timestamp)),
+            "open": _float_or_none(row.get("open")),
+            "high": _float_or_none(row.get("high")),
+            "low": _float_or_none(row.get("low")),
+            "close": _float_or_none(row.get("close")),
+            "volume": _float_or_none(row.get("volume")) or 0,
+            "available_time": _alpha_vantage_timestamp_to_iso(str(timestamp)),
+        }
+
+
+def _api_key_from_config(config: Mapping[str, Any]) -> str:
+    value = config.get("api_key")
+    if value:
+        return str(value)
+    env_name = config.get("api_key_env")
+    if env_name:
+        env_value = os.environ.get(str(env_name))
+        if env_value:
+            return env_value
+        raise ValueError(f"Missing API key environment variable: {env_name}")
+    raise ValueError("Provider config requires api_key or api_key_env")
+
+
+def _strip_numbered_keys(row: Mapping[str, Any]) -> Dict[str, Any]:
+    stripped: Dict[str, Any] = {}
+    for key, value in row.items():
+        text = str(key)
+        if ". " in text and text.split(". ", 1)[0].isdigit():
+            text = text.split(". ", 1)[1]
+        stripped[text] = value
+    return stripped
+
+
+def _float_or_none(value: Any) -> Optional[float]:
+    if value in (None, ""):
+        return None
+    return float(value)
+
+
+def _alpha_vantage_timestamp_to_iso(value: str) -> str:
+    if len(value) == 10:
+        dt = datetime.fromisoformat(value).replace(tzinfo=timezone.utc)
+    else:
+        dt = datetime.fromisoformat(value).replace(tzinfo=timezone.utc)
+    return dt.replace(microsecond=0).isoformat()
+
+
 def _list_get(values: Sequence[Any], index: int) -> Any:
     return values[index] if index < len(values) else None
 
@@ -540,16 +777,14 @@ def _epoch_to_iso(value: Any) -> str:
     return datetime.fromtimestamp(float(value), tz=timezone.utc).replace(microsecond=0).isoformat()
 
 
-def _ensure_provider(provider: str, supported: set[str]) -> None:
-    if provider not in supported:
-        choices = ", ".join(sorted(supported))
-        raise ValueError(f"Unsupported provider '{provider}'. Supported providers: {choices}")
-
-
 __all__ = [
     "ApiAuthorizationError",
     "ApiDataFeed",
+    "ApiProviderRegistry",
     "ApiRateLimitError",
+    "AlphaVantageProvider",
+    "DEFAULT_PROVIDER_REGISTRY",
     "QuoteApiDataFeed",
     "HistoricalApiDataFeed",
+    "YahooFinanceProvider",
 ]

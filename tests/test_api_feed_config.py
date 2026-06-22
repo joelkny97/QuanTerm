@@ -3,14 +3,12 @@ import json
 import pytest
 
 from quanterm.feeds import (
+    ApiProviderRegistry,
     DataManager,
     DatabaseDataFeed,
     FileDataFeed,
-    build_feed_from_source_config,
-    data_manager_from_config,
-    materialize_source_from_config,
 )
-from quanterm.feeds.config import DataFeedConfigurator, FeedBuildContext, FeedFactory, load_feed_config
+from quanterm.feeds.config import DataFeedConfigurator, FeedBuildContext, FeedFactory
 from quanterm.feeds.datafeed import DataFeed
 
 
@@ -113,6 +111,42 @@ def fake_yahoo_history_urlopen(request, timeout=20):
     return FakeResponse(json.dumps(payload))
 
 
+def fake_alpha_vantage_quote_urlopen(request, timeout=20):
+    assert request.full_url == (
+        "https://www.alphavantage.co/query?function=GLOBAL_QUOTE&symbol=IBM&apikey=demo"
+    )
+    payload = {
+        "Global Quote": {
+            "01. symbol": "IBM",
+            "02. open": "181.00",
+            "03. high": "183.00",
+            "04. low": "180.00",
+            "05. price": "182.50",
+            "06. volume": "123456",
+            "07. latest trading day": "2024-01-02",
+        }
+    }
+    return FakeResponse(json.dumps(payload))
+
+
+def fake_alpha_vantage_history_urlopen(request, timeout=20):
+    assert request.full_url == (
+        "https://www.alphavantage.co/query?function=TIME_SERIES_DAILY&symbol=IBM&outputsize=full&datatype=json&apikey=demo"
+    )
+    payload = {
+        "Time Series (Daily)": {
+            "2024-01-02": {
+                "1. open": "181.00",
+                "2. high": "183.00",
+                "3. low": "180.00",
+                "4. close": "182.50",
+                "5. volume": "123456",
+            }
+        }
+    }
+    return FakeResponse(json.dumps(payload))
+
+
 def test_yaml_config_builds_api_data_feed(tmp_path):
     config_path = tmp_path / "feeds.yaml"
     config_path.write_text(
@@ -131,7 +165,7 @@ sources:
 """
     )
 
-    manager = data_manager_from_config(config_path, urlopen=fake_urlopen)
+    manager = DataFeedConfigurator().build_data_manager(config_path, urlopen=fake_urlopen)
 
     assert manager.list_sources() == ("vendor_prices",)
     assert len(list(manager._resolve_feed("vendor_prices"))) == 2
@@ -164,7 +198,7 @@ sources:
         volume: v
 """
     )
-    manager = data_manager_from_config(config_path, urlopen=fake_urlopen)
+    manager = DataFeedConfigurator().build_data_manager(config_path, urlopen=fake_urlopen)
 
     dataset = manager.get_ohlcv(symbols="AAPL")
 
@@ -200,9 +234,10 @@ materialize:
   format: csv
 """
     )
-    source_config = load_feed_config(config_path)
+    configurator = DataFeedConfigurator()
+    source_config = configurator.load_config(config_path)
 
-    file_feed = materialize_source_from_config(source_config, output_path, urlopen=fake_urlopen)
+    file_feed = configurator.materialize_source(source_config, output_path, urlopen=fake_urlopen)
     manager = DataManager(feeds={"local": file_feed}, default_source="local")
     dataset = manager.get_ohlcv(symbols="AAPL")
 
@@ -241,9 +276,10 @@ materialize:
   table: ohlcv
 """
     )
-    source_config = load_feed_config(config_path)
+    configurator = DataFeedConfigurator()
+    source_config = configurator.load_config(config_path)
 
-    db_feed = materialize_source_from_config(source_config, output_path, urlopen=fake_urlopen)
+    db_feed = configurator.materialize_source(source_config, output_path, urlopen=fake_urlopen)
     manager = DataManager(feeds={"sqlite": db_feed}, default_source="sqlite")
     dataset = manager.get_ohlcv(symbols="MSFT")
 
@@ -270,7 +306,7 @@ sources:
 """
     )
 
-    manager = data_manager_from_config(config_path, urlopen=fake_yahoo_urlopen)
+    manager = DataFeedConfigurator().build_data_manager(config_path, urlopen=fake_yahoo_urlopen)
     dataset = manager.get_ohlcv(symbols="AAPL")
 
     assert dataset.report.passed
@@ -278,6 +314,92 @@ sources:
     assert dataset.rows[0]["open"] == 185.0
     assert dataset.rows[0]["close"] == 188.5
     assert dataset.rows[0]["volume"] == 1000000.0
+
+
+def test_quote_api_config_uses_registered_provider_strategy(tmp_path):
+    class ExampleQuoteProvider:
+        name = "example_quotes"
+        display_name = "Example Quotes"
+
+        def fetch_quotes(self, symbols, **kwargs):
+            for symbol in symbols:
+                yield {
+                    "ticker": symbol,
+                    "date": "2024-01-02",
+                    "o": 10,
+                    "h": 12,
+                    "l": 9,
+                    "c": 11,
+                    "v": 100,
+                }
+
+        async def fetch_quotes_async(self, symbols):
+            for symbol in symbols:
+                yield {"ticker": symbol}
+
+    config_path = tmp_path / "feeds.yaml"
+    config_path.write_text(
+        """
+default_source: custom_quotes
+sources:
+  custom_quotes:
+    type: api_quote
+    provider: example_quotes
+    symbols: TEST
+    mode: snapshot
+    converter:
+      type: field_map
+      fields:
+        symbol: ticker
+        timestamp: date
+        open: o
+        high: h
+        low: l
+        close: c
+        volume: v
+"""
+    )
+
+    registry = ApiProviderRegistry([ExampleQuoteProvider()])
+    manager = DataFeedConfigurator(api_provider_registry=registry).build_data_manager(config_path)
+    dataset = manager.get_ohlcv(symbols="TEST")
+
+    assert dataset.report.passed
+    assert dataset.rows[0]["symbol"] == "TEST"
+    assert dataset.rows[0]["close"] == 11.0
+
+
+def test_alpha_vantage_quote_provider_from_config(tmp_path):
+    config_path = tmp_path / "feeds.yaml"
+    config_path.write_text(
+        """
+default_source: alpha_quotes
+sources:
+  alpha_quotes:
+    type: api_quote
+    provider: alpha_vantage
+    api_key: demo
+    symbols: IBM
+    mode: snapshot
+    converter:
+      type: field_map
+      fields:
+        symbol: symbol
+        timestamp: latest trading day
+        open: open
+        high: high
+        low: low
+        close: price
+        volume: volume
+"""
+    )
+
+    manager = DataFeedConfigurator().build_data_manager(config_path, urlopen=fake_alpha_vantage_quote_urlopen)
+    dataset = manager.get_ohlcv(symbols="IBM")
+
+    assert dataset.report.passed
+    assert dataset.rows[0]["symbol"] == "IBM"
+    assert dataset.rows[0]["close"] == 182.5
 
 
 def test_quote_api_config_can_materialize_to_database_feed(tmp_path):
@@ -296,9 +418,10 @@ materialize:
   table: quotes
 """
     )
-    source_config = load_feed_config(config_path)
+    configurator = DataFeedConfigurator()
+    source_config = configurator.load_config(config_path)
 
-    db_feed = materialize_source_from_config(source_config, output_path, urlopen=fake_yahoo_urlopen)
+    db_feed = configurator.materialize_source(source_config, output_path, urlopen=fake_yahoo_urlopen)
     manager = DataManager(feeds={"yahoo": db_feed}, default_source="yahoo")
     dataset = manager.get_ohlcv(symbols="MSFT")
 
@@ -322,7 +445,7 @@ sources:
 """
     )
 
-    manager = data_manager_from_config(config_path, urlopen=fake_yahoo_history_urlopen)
+    manager = DataFeedConfigurator().build_data_manager(config_path, urlopen=fake_yahoo_history_urlopen)
     dataset = manager.get_ohlcv(
         symbols="ORCL",
         start="2023-01-01",
@@ -355,9 +478,10 @@ materialize:
   format: csv
 """
     )
-    source_config = load_feed_config(config_path)
+    configurator = DataFeedConfigurator()
+    source_config = configurator.load_config(config_path)
 
-    file_feed = materialize_source_from_config(source_config, output_path, urlopen=fake_yahoo_history_urlopen)
+    file_feed = configurator.materialize_source(source_config, output_path, urlopen=fake_yahoo_history_urlopen)
     manager = DataManager(feeds={"orcl_csv": file_feed}, default_source="orcl_csv")
     dataset = manager.get_ohlcv(symbols="ORCL")
 
@@ -381,7 +505,7 @@ sources:
 """
     )
 
-    manager = data_manager_from_config(config_path, urlopen=fake_yahoo_history_urlopen)
+    manager = DataFeedConfigurator().build_data_manager(config_path, urlopen=fake_yahoo_history_urlopen)
     dataset = manager.get_ohlcv(
         symbols="MSFT",
         start="2023-01-01",
@@ -392,6 +516,78 @@ sources:
     assert dataset.report.passed
     assert len(dataset.rows) == 2
     assert all(row["symbol"] == "MSFT" for row in dataset.rows)
+
+
+def test_history_api_config_uses_registered_provider_strategy(tmp_path):
+    class ExampleHistoryProvider:
+        name = "example_history"
+        display_name = "Example History"
+
+        def fetch_ohlcv(self, symbol, start, end, timeframe, config, **kwargs):
+            yield {
+                "symbol": symbol,
+                "timestamp": "2024-01-02T00:00:00+00:00",
+                "open": 20,
+                "high": 22,
+                "low": 19,
+                "close": 21,
+                "volume": 200,
+                "available_time": "2024-01-02T00:00:00+00:00",
+            }
+
+    config_path = tmp_path / "history_source.yaml"
+    config_path.write_text(
+        """
+default_source: market_history
+sources:
+  market_history:
+    type: api_history
+    provider: example_history
+    interval: 1d
+    mode: snapshot
+"""
+    )
+
+    registry = ApiProviderRegistry([ExampleHistoryProvider()])
+    manager = DataFeedConfigurator(api_provider_registry=registry).build_data_manager(config_path)
+    dataset = manager.get_ohlcv(
+        symbols="ALT",
+        start="2024-01-01",
+        end="2024-01-03",
+        source="market_history",
+    )
+
+    assert dataset.report.passed
+    assert dataset.rows[0]["symbol"] == "ALT"
+    assert dataset.rows[0]["close"] == 21.0
+
+
+def test_alpha_vantage_history_provider_from_config(tmp_path):
+    config_path = tmp_path / "history_source.yaml"
+    config_path.write_text(
+        """
+default_source: alpha_history
+sources:
+  alpha_history:
+    type: api_history
+    provider: alpha_vantage
+    api_key: demo
+    interval: 1d
+    mode: snapshot
+"""
+    )
+
+    manager = DataFeedConfigurator().build_data_manager(config_path, urlopen=fake_alpha_vantage_history_urlopen)
+    dataset = manager.get_ohlcv(
+        symbols="IBM",
+        start="2024-01-01",
+        end="2024-01-03",
+        source="alpha_history",
+    )
+
+    assert dataset.report.passed
+    assert dataset.rows[0]["symbol"] == "IBM"
+    assert dataset.rows[0]["close"] == 182.5
 
 
 def test_feed_factory_can_register_custom_source_builder():
@@ -456,7 +652,7 @@ sources:
         assert url == "wss://streamer.finance.yahoo.com/?version=2"
         return FakeWebSocket()
 
-    manager = data_manager_from_config(config_path, websocket_connect=fake_connect)
+    manager = DataFeedConfigurator().build_data_manager(config_path, websocket_connect=fake_connect)
     feed = manager._resolve_feed("market_stream")
 
     rows = []
@@ -474,7 +670,7 @@ sources:
 
 def test_websocket_api_config_requires_url():
     with pytest.raises(ValueError, match="requires url"):
-        build_feed_from_source_config(
+        DataFeedConfigurator().build_feed(
             {
                 "type": "api_websocket",
                 "provider": "yahoo_finance",
