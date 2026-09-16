@@ -3,6 +3,9 @@
 
 import { ChangeEvent, FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
+import type { Dataset } from "../lib/dataset";
+const HomeLiveData = dynamic(() => import("../components/market-data-page").then(module => module.MarketDataPage), {loading: () => <p className="fineprint">Loading live-data controls…</p>});
 import { strategyDocs } from "../lib/strategies";
 import { TickerTape } from "../components/ticker-tape";
 import { EquityChart } from "../components/equity-chart";
@@ -27,6 +30,7 @@ function Metric({ label, value, detail, positive }: { label: string; value: stri
 }
 
 export default function ResearchPage() {
+  const [view, setView] = useState<"research" | "live">("research");
   const [config, setConfig] = useState(initial);
   const [rawData, setRawData] = useState(SAMPLE_CSV);
   const [dataName, setDataName] = useState("Synthetic sample");
@@ -52,6 +56,7 @@ export default function ResearchPage() {
   }
 
   useEffect(() => {
+    if (window.location.hash === "#live-data") setView("live");
     try {
       const saved = sessionStorage.getItem(DATASET_KEY);
       if (saved) {
@@ -133,13 +138,23 @@ export default function ResearchPage() {
     link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
+  function useLiveDataset(dataset: Dataset) {
+    setRawData(JSON.stringify(dataset.rows));
+    setDataName(`${dataset.provider} · ${dataset.symbol} · completed daily bars`);
+    setConfig(current => ({...current, symbol: dataset.symbol, fast: 20, slow: 50}));
+    setReport(null); setReportId(null); setSelectedId(null); setError(""); setStatus("");
+    setView("research");
+    window.history.replaceState(null, "", "/");
+  }
+
   const finalBook = report?.snapshots.at(-1);
   return <>
     <WorkspaceHeader />
     <TickerTape />
     <main>
       <div className="page-heading"><div><span className="eyebrow">QUANTITATIVE WORKSPACE</span><h1>Strategy research</h1><p>Test an idea. Understand the trades behind the result.</p></div><span className="scope-tag">USD · Long-only</span></div>
-      <div className="research-layout">
+      <div className="home-views" aria-label="Home workspace view"><button className="secondary" aria-pressed={view === 'research'} disabled={busy} onClick={() => {setView('research'); window.history.replaceState(null, '', '/');}}>Strategy research</button><button className="secondary" aria-pressed={view === 'live'} disabled={busy} onClick={() => {setView('live'); window.history.replaceState(null, '', '/#live-data');}}>Live data</button></div>
+      {view === 'live' ? <HomeLiveData mode="live" embedded onUseDataset={useLiveDataset} /> : <div className="research-layout">
         <aside>
           <section className="panel config-panel"><div className="panel-heading"><h2>Configure a backtest</h2><span className="step-tag">01</span></div>
             <form className="form-body" onSubmit={run}>
@@ -191,7 +206,7 @@ export default function ResearchPage() {
           </> : <section className="panel empty-results"><h3>From signal to portfolio.</h3><p>See equity, drawdown, holdings and every fill.<br />All results come from the Python research engine.</p><div className="empty-steps"><span>01 Configure</span><i>→</i><span>02 Backtest</span><i>→</i><span>03 Evaluate</span></div></section>}
           <footer className="workspace-footer"><span>QuanTerm / Research workspace</span><span>Historical simulation · No live orders</span></footer>
         </div>
-      </div>
+      </div>}
     </main>
   </>;
 }

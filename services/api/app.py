@@ -17,6 +17,7 @@ from quanterm.strategies import STRATEGIES
 from quanterm.feeds.market_data import YahooResearchData, MarketDataProviderError
 from .jobs import JobCapacityError, ResearchJobs
 from .workspace import workspace_routes
+from .trading import trading_routes
 from quanterm.storage import ResearchStore
 from quanterm.feeds.workspace import ResearchDataHub
 
@@ -41,6 +42,7 @@ def create_app(job_service: Optional[ResearchJobs] = None, market_data: Optional
     database.seed_watchlist()
     jobs = job_service if job_service is not None else ResearchJobs(on_complete=database.save_run)
     app.register_blueprint(workspace_routes(database, data_hub))
+    app.register_blueprint(trading_routes(database, data_hub))
     app.extensions["research_jobs"] = jobs
     data_service = market_data
 

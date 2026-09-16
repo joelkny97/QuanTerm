@@ -145,3 +145,5 @@ watchlists, quotes, datasets, reports, simulated execution books and portfolios.
 Core quant functionality remains in the independent Python packages.
 
 See [risk calculators and strategy books](docs/risk-and-strategies.md) for the new strategies, API calculators, and Stock chart behavior.
+
+See [live ticks and multi-instrument books](docs/live-and-multi-instrument-books.md) for persistent stream sessions, observed-price candles, and paper portfolio accounting.

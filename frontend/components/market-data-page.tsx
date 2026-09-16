@@ -11,7 +11,9 @@ import { WorkspaceHeader } from './workspace-header';
 
 const number = (value: unknown) => typeof value === 'number' ? value.toLocaleString('en-US', { maximumFractionDigits: 2 }) : '—';
 
-export function MarketDataPage({ mode }: { mode: 'history' | 'live' }) {
+export function MarketDataPage({ mode, embedded = false, onUseDataset }: { mode: 'history' | 'live'; embedded?: boolean; onUseDataset?: (dataset: Dataset) => void }) {
+  const Container = embedded ? 'section' : 'main';
+  const Heading = embedded ? 'h2' : 'h1';
   const live = mode === 'live';
   const router = useRouter();
   const [source, setSource] = useState('yahoo_daily');
@@ -73,6 +75,7 @@ export function MarketDataPage({ mode }: { mode: 'history' | 'live' }) {
     if (!dataset || !dataset.backtest_ready || error) return;
     try {
       parseMarketData(JSON.stringify(dataset.rows));
+      if (onUseDataset) { stop(); onUseDataset(dataset); return; }
       sessionStorage.setItem(DATASET_KEY, JSON.stringify({
         rows: dataset.rows, symbol: dataset.symbol,
         name: `${dataset.provider} · ${dataset.symbol} · ${dataset.start}–${dataset.end}`,
@@ -94,8 +97,8 @@ export function MarketDataPage({ mode }: { mode: 'history' | 'live' }) {
     } catch (error) { setError(error instanceof Error ? error.message : 'Unable to export dataset.'); }
   }
 
-  return <><WorkspaceHeader /><main>
-    <div className="page-heading"><div><span className="eyebrow">MARKET DATA</span><h1>{live ? 'Live data' : 'Historical data'}</h1><p>{live ? 'Monitor the latest daily candle and refresh your backtest dataset.' : 'Download market history from your configured data sources.'}</p></div><span className="scope-tag">US equities · Daily</span></div>
+  return <>{!embedded && <WorkspaceHeader />}<Container aria-label={embedded ? "Live daily data" : undefined}>
+    <div className="page-heading"><div><span className="eyebrow">MARKET DATA</span><Heading>{live ? 'Live data' : 'Historical data'}</Heading><p>{live ? 'Monitor the latest daily candle and refresh your backtest dataset.' : 'Download market history from your configured data sources.'}</p></div><span className="scope-tag">US equities · Daily</span></div>
     <div className="data-layout">
       <section className="panel data-config"><div className="panel-heading"><h2>{live ? 'Watch a symbol' : 'Fetch a dataset'}</h2><span className="subtle-badge">Provider data</span></div>
         <form className="form-body" onSubmit={submit}>
@@ -125,5 +128,5 @@ export function MarketDataPage({ mode }: { mode: 'history' | 'live' }) {
         </> : <section className="panel empty-results"><h3>{live ? 'Current prices, ready for research.' : 'Start with actual market history.'}</h3><p>{live ? 'Watch the current daily candle while keeping incomplete data out of backtests.' : 'Preview OHLCV data, then send completed bars to Strategy lab.'}<br />Fetches use the Python provider. No synthetic fallback.</p></section>}
       </div>
     </div>
-  </main></>;
+  </Container></>;
 }

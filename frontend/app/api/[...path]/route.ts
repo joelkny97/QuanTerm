@@ -2,8 +2,8 @@ import { NextRequest } from "next/server";
 
 const id = '[a-f0-9]{32}';
 const formats = '(csv|json|jsonl|parquet|sqlite)';
-const getRoutes = new RegExp(`^(health|v1/strategies|v1/jobs|v1/jobs/${id}|v1/runs/${id}|v1/sources|v1/watchlist|v1/datasets|v1/datasets/${id}|v1/datasets/${id}/export/${formats}|v1/reports|v1/books|v1/books/(portfolios|orderbooks)/${id}|v1/runs/${id}/tables/(inputs|signals|fills|snapshots)/${formats})$`);
-const postRoutes = /^(v1\/risk\/(kelly|tail-risk|position-size|volatility-target|portfolio|minimum-variance)|v1\/backtests\/jobs|v1\/data\/(history|live|quotes|options|stream|import)|v1\/watchlist|v1\/datasets|v1\/portfolios)$/;
+const getRoutes = new RegExp(`^(v1/live-sessions/${id}|v1/portfolio-books|v1/portfolio-books/${id}|health|v1/strategies|v1/jobs|v1/jobs/${id}|v1/runs/${id}|v1/sources|v1/watchlist|v1/datasets|v1/datasets/${id}|v1/datasets/${id}/export/${formats}|v1/reports|v1/books|v1/books/(portfolios|orderbooks)/${id}|v1/runs/${id}/tables/(inputs|signals|fills|snapshots)/${formats})$`);
+const postRoutes = /^(v1\/live-sessions|v1\/live-sessions\/[a-f0-9]{32}\/stop|v1\/portfolio-books|v1\/portfolio-books\/[a-f0-9]{32}\/(instruments|orders|fills|cancel|marks)|v1\/risk\/(kelly|tail-risk|position-size|volatility-target|portfolio|minimum-variance)|v1\/backtests\/jobs|v1\/data\/(history|live|quotes|options|stream|import)|v1\/watchlist|v1\/datasets|v1\/portfolios)$/;
 
 async function forward(request: NextRequest, context: { params: Promise<{ path: string[] }> }) {
   const { path } = await context.params;

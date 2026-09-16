@@ -1,2 +1,2 @@
-import { CapturePage } from '../../../components/capture-page';
-export default function StreamPage() { return <CapturePage kind="stream" />; }
+import { LiveTicksPage } from '../../../components/live-ticks-page';
+export default function StreamPage() { return <LiveTicksPage />; }

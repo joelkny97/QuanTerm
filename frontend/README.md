@@ -31,7 +31,7 @@ Use one symbol and raw daily bars without corporate actions, at most 2,000 rows
 and 900 KB. The default data is synthetic. Reports include the data, configuration,
 input hash, assumptions, fills, portfolio snapshots, and performance curves.
 Importing an exported report loads its **data**; configure strategy parameters
-separately. Historical, live-daily, options and tick-stream screens fetch provider
+separately. Historical, options and tick-stream screens, plus the homepage Live data view, fetch provider
 data through Python. No real orders are placed.
 
 Backtests are submitted to `POST /v1/backtests/jobs`. Poll `GET /v1/jobs/<id>`

@@ -1,0 +1,37 @@
+"""Atomic SQLite storage for manually managed multi-instrument paper books."""
+from quanterm.portfolio.multi import new_book, apply_action, value_book
+from .research import _pack, _unpack
+
+
+class MultiBookStore:
+    def __init__(self, store):
+        self.store = store
+        with store.connect() as db:
+            db.execute('CREATE TABLE IF NOT EXISTS multi_books (id TEXT PRIMARY KEY, name TEXT NOT NULL, updated_at TEXT NOT NULL, body BLOB NOT NULL)')
+
+    def list(self):
+        with self.store.connect() as db:
+            return [dict(row) for row in db.execute('SELECT id,name,updated_at FROM multi_books ORDER BY updated_at DESC LIMIT 200')]
+
+    def create(self, name, cash):
+        book = new_book(name, cash)
+        with self.store.connect() as db:
+            db.execute('INSERT INTO multi_books VALUES (?,?,?,?)', (book['id'], book['name'], book['updated_at'], _pack(book)))
+        return value_book(book)
+
+    def get(self, key):
+        with self.store.connect() as db:
+            row = db.execute('SELECT body FROM multi_books WHERE id=?', (key,)).fetchone()
+        if row is None:
+            raise KeyError(key)
+        return value_book(_unpack(row[0]))
+
+    def update(self, key, action, payload):
+        with self.store.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            row = db.execute('SELECT body FROM multi_books WHERE id=?', (key,)).fetchone()
+            if row is None:
+                raise KeyError(key)
+            book = apply_action(_unpack(row[0]), action, payload)
+            db.execute('UPDATE multi_books SET updated_at=?,body=? WHERE id=?', (book['updated_at'], _pack(book), key))
+        return value_book(book)
