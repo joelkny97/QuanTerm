@@ -12,3 +12,9 @@ __pypackages__/
 
 ## Config
 configs/data_sources.yaml
+docs/agentic-integration-plan.md
+.gitignore
+.gitignore
+docs/research/initial-backtest.md
+docs/optional-datastore.md
+docs/development-plan.md

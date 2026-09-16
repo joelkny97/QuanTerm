@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QuanTerm Research</title>
+<style>
+body{font:16px system-ui,sans-serif;max-width:850px;margin:40px auto;padding:0 20px;color:#17252c;background:#f5f7f8}
+textarea{width:100%;box-sizing:border-box;font:13px monospace;padding:12px;min-height:290px}
+button{padding:10px 18px;margin:12px 0;background:#145969;color:white;border:0;border-radius:4px;cursor:pointer}
+pre{white-space:pre-wrap;background:white;padding:16px;overflow:auto}label{display:block;margin:12px 0}
+</style>
+<h1>QuanTerm Research</h1>
+<p>Compare a strategy with buy-and-hold using raw daily bars. Decisions fill at the next supplied session's open, with the configured costs.</p>
+<p>Single symbol, long-only, integer shares. Use data without corporate actions. Regular session hours are assumed unless supplied explicitly.</p>
+<form id="research">
+<label for="payload">Research configuration and OHLCV rows (synthetic example)</label>
+<textarea id="payload" spellcheck="false">{
+  "config": {"symbol": "DEMO", "strategy": "moving_average", "fast": 2, "slow": 3, "initial_cash": 10000, "commission_bps": 5, "slippage_bps": 5},
+  "rows": [
+    {"date":"2026-01-05","open":100,"high":102,"low":99,"close":101,"volume":1000},
+    {"date":"2026-01-06","open":102,"high":104,"low":101,"close":103,"volume":1200},
+    {"date":"2026-01-07","open":104,"high":107,"low":103,"close":106,"volume":1300},
+    {"date":"2026-01-08","open":107,"high":109,"low":105,"close":108,"volume":1400},
+    {"date":"2026-01-09","open":108,"high":109,"low":100,"close":101,"volume":1500},
+    {"date":"2026-01-12","open":100,"high":102,"low":95,"close":96,"volume":1600}
+  ]
+}</textarea>
+<button id="run" type="submit">Run backtest</button>
+</form>
+<div id="status" role="status" aria-live="polite"></div>
+<pre id="results">Results will appear here.</pre>
+<script>
+document.getElementById('research').addEventListener('submit',async(event)=>{
+  event.preventDefault();const button=document.getElementById('run');button.disabled=true;
+  document.getElementById('status').textContent='Running…';
+  try{
+    const payload=JSON.parse(document.getElementById('payload').value);
+    const response=await fetch('/v1/backtests',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+    const result=await response.json();if(!response.ok)throw Error(result.error||'Request failed');
+    document.getElementById('results').textContent=JSON.stringify({metrics:result.metrics,benchmark_metrics:result.benchmark_metrics,final_book:result.snapshots.at(-1),fills:result.fills,assumptions:result.manifest.assumptions},null,2);
+    document.getElementById('status').textContent='Complete';
+  }catch(error){document.getElementById('status').textContent=error.message;}
+  finally{button.disabled=false;}
+});
+</script>
+</html>

@@ -1,0 +1,20 @@
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+import pytest
+
+from quanterm.core.market import Bar
+
+
+@pytest.fixture
+def daily_rows() -> list[dict[str, Any]]:
+    dates = ("2026-01-05", "2026-01-06", "2026-01-07", "2026-01-08", "2026-01-09", "2026-01-12")
+    opens, closes = (10, 12, 14, 10, 8, 9), (11, 13, 9, 8, 10, 12)
+    return [dict(symbol="TEST", timestamp=day, open=o, high=max(o, c) + 1, low=min(o, c) - 1, close=c, volume=1000) for day, o, c in zip(dates, opens, closes)]
+
+
+@pytest.fixture
+def bar() -> Bar:
+    opened = datetime(2026, 1, 5, 14, 30, tzinfo=timezone.utc)
+    closed = opened + timedelta(hours=6, minutes=30)
+    return Bar("TEST", opened, closed, closed, 10, 12, 9, 11, 1000)

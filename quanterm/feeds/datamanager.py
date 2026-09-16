@@ -357,6 +357,11 @@ class DataManager:
             normalized["adjusted_close"] = _parse_float(row["adjusted_close"])
         if "asset_id" in row:
             normalized["asset_id"] = str(row["asset_id"])
+        # Preserve action/timing metadata so downstream execution cannot silently
+        # discard a known split or dividend when assessing supported inputs.
+        for column in ("dividend", "dividends", "split", "split_ratio", "stock_splits", "open_time", "close_time", "session_date"):
+            if column in row:
+                normalized[column] = row[column]
         return normalized
 
     def _matches_request(self, row: Mapping[str, Any], request: DataRequest) -> bool:
