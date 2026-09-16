@@ -1,0 +1,46 @@
+import { NextRequest } from "next/server";
+
+const id = '[a-f0-9]{32}';
+const formats = '(csv|json|jsonl|parquet|sqlite)';
+const getRoutes = new RegExp(`^(health|v1/strategies|v1/jobs|v1/jobs/${id}|v1/runs/${id}|v1/sources|v1/watchlist|v1/datasets|v1/datasets/${id}|v1/datasets/${id}/export/${formats}|v1/reports|v1/books|v1/books/(portfolios|orderbooks)/${id}|v1/runs/${id}/tables/(inputs|signals|fills|snapshots)/${formats})$`);
+const postRoutes = /^(v1\/risk\/(kelly|tail-risk|position-size|volatility-target|portfolio|minimum-variance)|v1\/backtests\/jobs|v1\/data\/(history|live|quotes|options|stream|import)|v1\/watchlist|v1\/datasets|v1\/portfolios)$/;
+
+async function forward(request: NextRequest, context: { params: Promise<{ path: string[] }> }) {
+  const { path } = await context.params;
+  const route = path.join("/");
+  const allowed = request.method === "GET" ? getRoutes : postRoutes;
+  if (!allowed.test(route)) return Response.json({ error: "Unknown research endpoint." }, { status: 404 });
+  try {
+    const origin = new URL(process.env.QUANTERM_API_URL || "http://127.0.0.1:5001");
+    if (!["http:", "https:"].includes(origin.protocol)) throw new Error("Invalid API URL");
+    let body: ArrayBuffer | undefined;
+    if (request.method === "POST") {
+      if (Number(request.headers.get("content-length") || 0) > 1_000_000) {
+        return Response.json({ error: "Data is too large. Use at most 2,000 bars and a file under 900 KB." }, { status: 413 });
+      }
+      body = await request.arrayBuffer();
+      if (body.byteLength > 1_000_000) {
+        return Response.json({ error: "Request exceeds the 1 MB limit." }, { status: 413 });
+      }
+    }
+    const upstream = await fetch(new URL(`/${route}`, origin), {
+      method: request.method,
+      headers: { "Content-Type": request.headers.get("content-type") || "application/json", Accept: "application/json" },
+      body, cache: "no-store", signal: AbortSignal.timeout(60_000),
+    });
+    return new Response(upstream.body, {
+      status: upstream.status,
+      headers: {
+        "Content-Type": upstream.headers.get("content-type") || "application/json",
+        "Cache-Control": "no-store",
+        ...(upstream.headers.has("content-disposition") ? { "Content-Disposition": upstream.headers.get("content-disposition")! } : {}),
+        ...(upstream.headers.has("retry-after") ? { "Retry-After": upstream.headers.get("retry-after")! } : {}),
+      },
+    });
+  } catch {
+    return Response.json({ error: "Research service unavailable. Start the Python API and try again." }, { status: 503 });
+  }
+}
+
+export const GET = forward;
+export const POST = forward;

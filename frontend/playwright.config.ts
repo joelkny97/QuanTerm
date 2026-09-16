@@ -1,0 +1,10 @@
+import { defineConfig } from '@playwright/test';
+
+export default defineConfig({
+  testDir: './e2e', workers: 1,
+  use: { baseURL: 'http://127.0.0.1:3300', browserName: 'chromium' },
+  webServer: [
+    { command: '.venv/bin/python -m flask --app services.api run --host 127.0.0.1 --port 5301 --no-reload', cwd: '..', env: { QUANTERM_DB_PATH: '/private/tmp/quanterm-browser-tests.sqlite3' }, url: 'http://127.0.0.1:5301/health', reuseExistingServer: false },
+    { command: 'npm run start -- --port 3300', url: 'http://127.0.0.1:3300', env: { QUANTERM_API_URL: 'http://127.0.0.1:5301' }, reuseExistingServer: false },
+  ],
+});

@@ -1,0 +1,16 @@
+# Public daily chart feed; no provider credentials in this example.
+default_source: yahoo_daily
+providers:
+  yahoo_finance:
+    base_url: https://query1.finance.yahoo.com
+    interval: 1d
+    events: history|div|split
+    include_adjusted_close: true
+    timeout: 20
+    max_retries: 2
+    backoff_seconds: 2
+sources:
+  yahoo_daily:
+    type: api_history
+    provider: yahoo_finance
+    mode: snapshot

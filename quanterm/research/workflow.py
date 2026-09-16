@@ -10,11 +10,11 @@ from typing import Any, Dict, Iterable, Iterator, Mapping
 
 import numpy as np
 
-from quanterm.analytics import rolling_volatility, simple_returns, sma
+from quanterm.analytics import drawdown_series, rolling_volatility, simple_returns, sma
 from quanterm.backtest import NextOpenBroker, run_backtest
 from quanterm.core.market import Bar
 from quanterm.feeds.research import BarFeed, DailyBarFeed
-from quanterm.strategies import BuyAndHold, MovingAverageCross
+from quanterm.strategies import BuyAndHold, MovingAverageCross, build_strategy
 
 
 @dataclass(frozen=True)
@@ -23,6 +23,11 @@ class ResearchConfig:
     strategy: str = "moving_average"
     fast: int = 20
     slow: int = 50
+    lookback: int = 20
+    bollinger_entry: float = 2.0
+    bollinger_exit: float = 0.0
+    rsi_entry: float = 30.0
+    rsi_exit: float = 70.0
     initial_cash: float = 10000.0
     commission_bps: float = 0.0
     slippage_bps: float = 0.0
@@ -35,8 +40,7 @@ class ResearchConfig:
         if not isinstance(self.symbol, str) or not self.symbol.strip():
             raise ValueError("symbol is required")
         object.__setattr__(self, "symbol", self.symbol.strip().upper())
-        if self.strategy not in ("buy_and_hold", "moving_average"):
-            raise ValueError("unknown strategy; choose buy_and_hold or moving_average")
+        build_strategy(self)
         MovingAverageCross(self.fast, self.slow)
         NextOpenBroker(self.commission_bps, self.slippage_bps, self.max_weight)
         if not isfinite(self.initial_cash) or self.initial_cash <= 0:
@@ -68,7 +72,7 @@ def research_backtest(
         def __iter__(self) -> Iterator[Bar]:
             return iter(bars)
 
-    strategy = BuyAndHold() if config.strategy == "buy_and_hold" else MovingAverageCross(config.fast, config.slow)
+    strategy = build_strategy(config)
     result = run_backtest(
         SnapshotFeed(), strategy, symbol=config.symbol, initial_cash=config.initial_cash,
         broker=NextOpenBroker(config.commission_bps, config.slippage_bps, config.max_weight),
@@ -107,6 +111,13 @@ def research_backtest(
             "rolling_volatility": rolling_volatility(closes, max(2, config.slow), periods_per_year=config.periods_per_year),
         },
         "metrics": result.metrics, "benchmark_metrics": benchmark.metrics,
+        "curves": {
+            "timestamps": [point.timestamp for point in result.snapshots],
+            "equity": [point.equity for point in result.snapshots],
+            "benchmark_equity": [point.equity for point in benchmark.snapshots],
+            "drawdown": drawdown_series([config.initial_cash, *(point.equity for point in result.snapshots)])[1:],
+            "benchmark_drawdown": drawdown_series([config.initial_cash, *(point.equity for point in benchmark.snapshots)])[1:],
+        },
         "snapshots": [asdict(row) for row in result.snapshots],
         "signals": [asdict(row) for row in result.signals],
         "fills": [asdict(row) for row in result.fills],

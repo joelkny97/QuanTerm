@@ -18,3 +18,18 @@ docs/agentic-integration-plan.md
 docs/research/initial-backtest.md
 docs/optional-datastore.md
 docs/development-plan.md
+
+# Frontend dependencies and generated output
+node_modules/
+.next/
+*.tsbuildinfo
+playwright-report/
+test-results/
+.env.local
+.env.*.local
+
+# Keep development plans local
+docs/*plan*.md
+
+# Local fetched data and research outputs
+artifacts/

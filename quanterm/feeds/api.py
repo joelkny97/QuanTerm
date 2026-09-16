@@ -322,6 +322,19 @@ class YahooFinanceProvider:
             payload = json.load(resp)
         yield from _parse_yahoo_chart(symbol.upper(), payload)
 
+    def fetch_chart_quote(self, symbol: str, config: Mapping[str, Any]) -> Dict[str, Any]:
+        """Latest provider quote with its market timestamp, via chart metadata."""
+        url = _provider_url(config, "history_path", "/v8/finance/chart/{symbol}", symbol=symbol)
+        request, opener = self._request(url, {"range": "1d", "interval": "1d"}, config, urllib.request.urlopen, 8)
+        with _open_with_retries(opener=opener, request=request, timeout=8, provider=self.display_name, max_retries=0, backoff_seconds=0, sleep=time.sleep) as response:
+            payload = json.load(response)
+        meta = payload["chart"]["result"][0]["meta"]
+        price = float(meta["regularMarketPrice"])
+        previous = meta.get("previousClose", meta.get("chartPreviousClose"))
+        return {"symbol": symbol, "price": price, "timestamp": _epoch_to_iso(meta["regularMarketTime"]),
+                "change_percent": (price / float(previous) - 1) * 100 if previous else None,
+                "currency": meta.get("currency"), "exchange": meta.get("exchangeName")}
+
     def fetch_options(
         self,
         symbols: Sequence[str],
@@ -911,6 +924,20 @@ def _parse_yahoo_chart(symbol: str, payload: Mapping[str, Any]) -> Iterable[Dict
     adjclose_rows = result.get("indicators", {}).get("adjclose") or [{}]
     adjclose = adjclose_rows[0].get("adjclose", []) if adjclose_rows else []
 
+    # Keep daily corporate-action metadata even when adjusted_close is absent
+    # or Yahoo has already split-adjusted both close series. Downstream replay
+    # must be able to reject actions it cannot account for.
+    actions: Dict[str, Dict[str, float]] = {}
+    for kind in ("dividends", "splits"):
+        for event in (result.get("events", {}).get(kind) or {}).values():
+            day = _epoch_to_iso(event["date"])[:10]
+            values = actions.setdefault(day, {})
+            if kind == "dividends":
+                values["dividend"] = values.get("dividend", 0.0) + float(event["amount"])
+            else:
+                ratio = float(event["numerator"]) / float(event["denominator"])
+                values["split_ratio"] = values.get("split_ratio", 1.0) * ratio
+
     for index, epoch in enumerate(timestamps):
         row = {
             "symbol": symbol,
@@ -925,6 +952,7 @@ def _parse_yahoo_chart(symbol: str, payload: Mapping[str, Any]) -> Iterable[Dict
         adjusted_close = _list_get(adjclose, index)
         if adjusted_close is not None:
             row["adjusted_close"] = adjusted_close
+        row.update(actions.get(row["timestamp"][:10], {}))
         yield row
 
 
@@ -983,7 +1011,7 @@ def _parse_alpha_vantage_daily(symbol: str, payload: Mapping[str, Any]) -> Itera
         if not isinstance(values, Mapping):
             continue
         row = _strip_numbered_keys(values)
-        yield {
+        normalized = {
             "symbol": symbol.upper(),
             "timestamp": _alpha_vantage_timestamp_to_iso(str(timestamp)),
             "open": _float_or_none(row.get("open")),
@@ -993,6 +1021,10 @@ def _parse_alpha_vantage_daily(symbol: str, payload: Mapping[str, Any]) -> Itera
             "volume": _float_or_none(row.get("volume")) or 0,
             "available_time": _alpha_vantage_timestamp_to_iso(str(timestamp)),
         }
+        for source_key, target in (("adjusted close", "adjusted_close"), ("dividend amount", "dividend"), ("split coefficient", "split_ratio")):
+            if source_key in row:
+                normalized[target] = _float_or_none(row[source_key])
+        yield normalized
 
 
 def _parse_alpha_vantage_quote_csv(response: Any) -> Iterable[Dict[str, Any]]:

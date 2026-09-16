@@ -1,18 +1,52 @@
 """Thin local Flask interface over the core research workflow."""
 from __future__ import annotations
 
+import os
+from uuid import uuid4
+from pathlib import Path
 from dataclasses import asdict
-from typing import Tuple, Union
+from typing import Any, Dict, Optional, Tuple, Union
 
 from flask import Flask, Response, jsonify, render_template, request
+from werkzeug.exceptions import HTTPException
 
 from quanterm.research import ResearchConfig, research_backtest
 from quanterm.risk import binary_kelly
+from quanterm.risk.calculators import historical_tail_risk, stop_position_size, volatility_target, portfolio_risk, minimum_variance_weights
+from quanterm.strategies import STRATEGIES
+from quanterm.feeds.market_data import YahooResearchData, MarketDataProviderError
+from .jobs import JobCapacityError, ResearchJobs
+from .workspace import workspace_routes
+from quanterm.storage import ResearchStore
+from quanterm.feeds.workspace import ResearchDataHub
 
 
-def create_app() -> Flask:
+def _backtest_input(payload: Any) -> Tuple[list[Dict[str, Any]], ResearchConfig]:
+    if not isinstance(payload, dict) or not isinstance(payload.get("rows"), list) or not isinstance(payload.get("config"), dict):
+        raise ValueError("expected rows array and config object")
+    if not 1 <= len(payload["rows"]) <= 2000 or not all(isinstance(row, dict) for row in payload["rows"]):
+        raise ValueError("provide 1–2000 OHLCV row objects")
+    for key, default in (("fast", 20), ("slow", 50)):
+        value = payload["config"].get(key, default)
+        if type(value) is not int or not 1 <= value <= 2000:
+            raise ValueError(f"{key} must be an integer in [1, 2000]")
+    return payload["rows"], ResearchConfig(**payload["config"])
+
+
+def create_app(job_service: Optional[ResearchJobs] = None, market_data: Optional[YahooResearchData] = None, store: Optional[ResearchStore] = None, hub: Optional[ResearchDataHub] = None) -> Flask:
     app = Flask(__name__)
     app.config["MAX_CONTENT_LENGTH"] = 1_000_000
+    database = store if store is not None else ResearchStore(os.environ.get("QUANTERM_DB_PATH", str(Path(__file__).resolve().parents[2] / "artifacts/quanterm.sqlite3")))
+    data_hub = hub if hub is not None else ResearchDataHub()
+    database.seed_watchlist()
+    jobs = job_service if job_service is not None else ResearchJobs(on_complete=database.save_run)
+    app.register_blueprint(workspace_routes(database, data_hub))
+    app.extensions["research_jobs"] = jobs
+    data_service = market_data
+
+    @app.errorhandler(HTTPException)
+    def http_error(error: HTTPException) -> Tuple[Response, int]:
+        return jsonify(error=error.description), error.code or 500
 
     @app.get("/health")
     def health() -> Response:
@@ -24,25 +58,85 @@ def create_app() -> Flask:
 
     @app.get("/v1/strategies")
     def strategies() -> Response:
-        return jsonify(strategies=["buy_and_hold", "moving_average"])
+        return jsonify(strategies=list(STRATEGIES))
 
     @app.post("/v1/backtests")
     def backtests() -> Union[Response, Tuple[Response, int]]:
-        payload = request.get_json()
-        if not isinstance(payload, dict) or not isinstance(payload.get("rows"), list) or not isinstance(payload.get("config"), dict):
-            return jsonify(error="expected rows array and config object"), 400
-        if not 1 <= len(payload["rows"]) <= 2000 or not all(isinstance(row, dict) for row in payload["rows"]):
-            return jsonify(error="provide 1–2000 OHLCV row objects"), 400
-        params = payload["config"]
-        for key, default in (("fast", 20), ("slow", 50)):
-            value = params.get(key, default)
-            if type(value) is not int or not 1 <= value <= 2000:
-                return jsonify(error=f"{key} must be an integer in [1, 2000]"), 400
         try:
-            result = research_backtest(payload["rows"], ResearchConfig(**params), source="api_inline_rows")
+            rows, config = _backtest_input(request.get_json())
+            result = research_backtest(rows, config, source="api_inline_rows")
+            database.save_run(uuid4().hex, result)
             return jsonify(result)
         except (ValueError, KeyError, TypeError, OverflowError) as exc:
             return jsonify(error=str(exc)), 400
+
+    @app.post("/v1/backtests/jobs")
+    def submit_backtest() -> Tuple[Response, int]:
+        try:
+            rows, config = _backtest_input(request.get_json())
+            job = jobs.submit(rows, config)
+        except (ValueError, KeyError, TypeError, OverflowError) as exc:
+            return jsonify(error=str(exc)), 400
+        except JobCapacityError as exc:
+            response = jsonify(error=str(exc))
+            response.headers["Retry-After"] = "2"
+            return response, 503
+        response = jsonify(job)
+        response.headers["Location"] = f"/v1/jobs/{job['id']}"
+        return response, 202
+
+    @app.get("/v1/jobs")
+    def list_jobs() -> Response:
+        current = jobs.list()
+        ids = {job["id"] for job in current}
+        saved = [job for job in database.runs() if job["id"] not in ids]
+        return jsonify(jobs=current + saved, retention="sqlite_completed_runs", max_bars=2000)
+
+    @app.get("/v1/jobs/<job_id>")
+    def get_job(job_id: str) -> Union[Response, Tuple[Response, int]]:
+        job = jobs.get(job_id)
+        if job is None:
+            job = next((item for item in database.runs() if item["id"] == job_id), None)
+        if job is None:
+            return jsonify(error="run not found; it may have expired or the API restarted"), 404
+        return jsonify(job)
+
+    @app.get("/v1/runs/<job_id>")
+    def get_run(job_id: str) -> Union[Response, Tuple[Response, int]]:
+        job = jobs.get(job_id, include_result=True)
+        if job is None:
+            saved = database.run(job_id)
+            if saved is not None:
+                return jsonify(saved)
+        if job is None:
+            return jsonify(error="run not found; it may have expired or the API restarted"), 404
+        if job["status"] != "succeeded":
+            return jsonify(error=job["error"] or "run has not completed", status=job["status"]), 409
+        return jsonify(job["result"])
+
+    @app.post("/v1/data/history")
+    def history_data() -> Union[Response, Tuple[Response, int]]:
+        return fetch_data(live=False)
+
+    @app.post("/v1/data/live")
+    def live_data() -> Union[Response, Tuple[Response, int]]:
+        return fetch_data(live=True)
+
+    def fetch_data(*, live: bool) -> Union[Response, Tuple[Response, int]]:
+        try:
+            payload = request.get_json()
+            if not isinstance(payload, dict):
+                raise ValueError("expected a JSON object")
+            result = data_service.fetch(payload, live=live) if data_service is not None else data_hub.history(payload, live=live)
+            if not live:
+                result["id"] = database.save_dataset(result, source=result.get("source", "yahoo_daily"), kind="ohlcv")
+            response = jsonify(result)
+            response.headers["Cache-Control"] = "no-store"
+            return response
+        except ValueError as exc:
+            return jsonify(error=str(exc)), 400
+        except MarketDataProviderError as exc:
+            return jsonify(error=str(exc)), 502
 
     @app.post("/v1/risk/kelly")
     def kelly() -> Union[Response, Tuple[Response, int]]:
@@ -51,6 +145,21 @@ def create_app() -> Flask:
             return jsonify(error="expected a Kelly input object"), 400
         try:
             return jsonify(asdict(binary_kelly(**payload)))
+        except (ValueError, TypeError, OverflowError) as exc:
+            return jsonify(error=str(exc)), 400
+
+    @app.post("/v1/risk/<calculator>")
+    def calculate_risk(calculator):
+        calculators = {"tail-risk": historical_tail_risk, "position-size": stop_position_size,
+                      "volatility-target": volatility_target, "portfolio": portfolio_risk,
+                      "minimum-variance": minimum_variance_weights}
+        if calculator not in calculators:
+            return jsonify(error="unknown risk calculator"), 404
+        payload = request.get_json()
+        if not isinstance(payload, dict):
+            return jsonify(error="expected an input object"), 400
+        try:
+            return jsonify(calculators[calculator](**payload))
         except (ValueError, TypeError, OverflowError) as exc:
             return jsonify(error=str(exc)), 400
 

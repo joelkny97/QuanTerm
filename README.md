@@ -4,6 +4,9 @@ QuanTerm is a Python-first quantitative research and backtesting framework with
 configurable data feeds, source materialization, and a planned C++ numerical core.
 
 
+Full environment setup, actual Yahoo data, multi-year backtests, and portfolio/order
+book semantics are documented in [Setup and real-data backtesting](docs/setup-and-backtesting.md).
+
 ## Install
 
 ```bash
@@ -50,8 +53,8 @@ python -m flask --app services.api run --host 127.0.0.1
 
 Open `http://127.0.0.1:5000` for a basic backtest form. The service delegates to
 the same Python workflow and adds `POST /v1/backtests` and `POST /v1/risk/kelly`.
-This first service runs bounded, synchronous requests (up to 2,000 bars);
-background workers remain planned.
+The service supports bounded synchronous requests and process-local background
+jobs (up to 2,000 bars per request); completed runs and books persist in SQLite.
 
 The checkpoint supports raw daily bars, SMA/returns/volatility, buy-and-hold and
 moving-average strategies, integer-share long-only books, next-session-open
@@ -127,3 +130,18 @@ sources:
 
 Custom providers can be registered on `ApiProviderRegistry` and passed into
 `DataFeedConfigurator(api_provider_registry=registry)`.
+
+## Next.js research workspace
+
+The [research workspace](docs/api-workspace.md) exposes history downloads, live daily
+monitoring, multiple quote feeds, options chains, tick capture, backtests, Highcharts
+charts and saved books/reports. Start Flask on port 5001 and run `npm ci` followed
+by `npm run dev` inside `frontend` to open port 3000.
+
+Sources are configured in `configs/api_sources.yaml`. Alpha Vantage uses the
+server-side `ALPHAVANTAGE_API_KEY` environment variable. The API automatically
+creates a compressed-payload SQLite store at `artifacts/quanterm.sqlite3` for
+watchlists, quotes, datasets, reports, simulated execution books and portfolios.
+Core quant functionality remains in the independent Python packages.
+
+See [risk calculators and strategy books](docs/risk-and-strategies.md) for the new strategies, API calculators, and Stock chart behavior.

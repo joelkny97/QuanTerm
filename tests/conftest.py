@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -18,3 +19,9 @@ def bar() -> Bar:
     opened = datetime(2026, 1, 5, 14, 30, tzinfo=timezone.utc)
     closed = opened + timedelta(hours=6, minutes=30)
     return Bar("TEST", opened, closed, closed, 10, 12, 9, 11, 1000)
+
+
+@pytest.fixture(autouse=True)
+def isolated_research_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Tests never write to the user's persistent research database."""
+    monkeypatch.setenv('QUANTERM_DB_PATH', str(tmp_path / 'research.sqlite3'))

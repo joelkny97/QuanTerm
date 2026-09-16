@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Optional, Sequence
 
 from quanterm.feeds import DataFeedConfigurator, FileDataFeed
+from quanterm.strategies import STRATEGIES
 from quanterm.research import ResearchConfig, research_backtest
 
 
@@ -19,9 +20,14 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
     parser.add_argument("--symbol", required=True)
     parser.add_argument("--start")
     parser.add_argument("--end")
-    parser.add_argument("--strategy", choices=("buy_and_hold", "moving_average"), default="moving_average")
+    parser.add_argument("--strategy", choices=STRATEGIES, default="moving_average")
     parser.add_argument("--fast", type=int, default=20)
     parser.add_argument("--slow", type=int, default=50)
+    parser.add_argument("--lookback", type=int, default=20)
+    parser.add_argument("--bollinger-entry", type=float, default=2.0)
+    parser.add_argument("--bollinger-exit", type=float, default=0.0)
+    parser.add_argument("--rsi-entry", type=float, default=30.0)
+    parser.add_argument("--rsi-exit", type=float, default=70.0)
     parser.add_argument("--initial-cash", type=float, default=10000)
     parser.add_argument("--commission-bps", type=float, default=0)
     parser.add_argument("--slippage-bps", type=float, default=0)

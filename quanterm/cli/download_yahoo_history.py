@@ -2,11 +2,12 @@
 from __future__ import annotations
 
 import argparse
+from typing import Optional, Sequence
 
 from quanterm.feeds import DataFeedConfigurator
 
 
-def main() -> None:
+def main(argv: Optional[Sequence[str]] = None) -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--symbol", default="ORCL")
     parser.add_argument("--start", default="2023-01-01")
@@ -15,7 +16,7 @@ def main() -> None:
     parser.add_argument("--output", default="data/yahoo_history.csv")
     parser.add_argument("--format", default=None, help="csv, parquet, jsonl, or sqlite. Defaults to output extension.")
     parser.add_argument("--table", default="ohlcv", help="SQLite table name when --format sqlite is used.")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     materialize = {"format": args.format} if args.format else {}
     if args.format in ("sqlite", "sqlite3", "database", "db"):
@@ -24,6 +25,7 @@ def main() -> None:
     source_config = {
         "type": "api_history",
         "provider": "yahoo_finance",
+        "base_url": "https://query1.finance.yahoo.com",
         "interval": args.interval,
         "mode": "snapshot",
         "timeout": 20,
