@@ -59,3 +59,19 @@ class StrategyRunner:
             raise MarketDataError("strategy signal must reference this bar's symbol and availability")
         self.last_bar = bar
         return signal
+
+
+class PairStrategy(ABC):
+    """Two synchronized closing prices produce a two-leg target."""
+    @abstractmethod
+    def reset(self):
+        raise NotImplementedError
+
+    @abstractmethod
+    def on_prices(self, a, b):
+        raise NotImplementedError
+
+    @abstractmethod
+    def flatten(self):
+        """Acknowledge a rejected entry or forced liquidation without losing history."""
+        raise NotImplementedError

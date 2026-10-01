@@ -2,19 +2,21 @@ import { NextRequest } from "next/server";
 
 const id = '[a-f0-9]{32}';
 const formats = '(csv|json|jsonl|parquet|sqlite)';
-const getRoutes = new RegExp(`^(v1/live-sessions/${id}|v1/portfolio-books|v1/portfolio-books/${id}|health|v1/strategies|v1/jobs|v1/jobs/${id}|v1/runs/${id}|v1/sources|v1/watchlist|v1/datasets|v1/datasets/${id}|v1/datasets/${id}/export/${formats}|v1/reports|v1/books|v1/books/(portfolios|orderbooks)/${id}|v1/runs/${id}/tables/(inputs|signals|fills|snapshots)/${formats})$`);
-const postRoutes = /^(v1\/live-sessions|v1\/live-sessions\/[a-f0-9]{32}\/stop|v1\/portfolio-books|v1\/portfolio-books\/[a-f0-9]{32}\/(instruments|orders|fills|cancel|marks)|v1\/risk\/(kelly|tail-risk|position-size|volatility-target|portfolio|minimum-variance)|v1\/backtests\/jobs|v1\/data\/(history|live|quotes|options|stream|import)|v1\/watchlist|v1\/datasets|v1\/portfolios)$/;
+const getRoutes = new RegExp(`^(v1/paper-runs|v1/paper-jobs/${id}|v1/paper-runs/${id}|v1/portfolio-books/${id}/backtests|v1/live-sessions/${id}|v1/portfolio-books|v1/portfolio-books/${id}|health|v1/strategies/${id}|v1/strategies|v1/jobs|v1/jobs/${id}|v1/runs/${id}|v1/sources|v1/watchlist|v1/datasets|v1/datasets/${id}|v1/datasets/${id}/export/${formats}|v1/reports|v1/books|v1/books/(portfolios|orderbooks)/${id}|v1/runs/${id}/tables/(inputs|signals|fills|snapshots)/${formats})$`);
+const postRoutes = /^(v1\/strategies|v1\/live-sessions|v1\/live-sessions\/[a-f0-9]{32}\/stop|v1\/portfolio-books|v1\/portfolio-books\/[a-f0-9]{32}\/(backtests|instruments|orders|fills|cancel|marks)|v1\/risk\/(kelly|tail-risk|position-size|volatility-target|portfolio|minimum-variance)|v1\/backtests\/jobs|v1\/data\/(history|live|quotes|options|stream|import)|v1\/watchlist|v1\/datasets|v1\/portfolios)$/;
+
+const editRoutes = new RegExp(`^v1/portfolio-books/${id}/(instruments|orders)/${id}$|^v1/(strategies|datasets|portfolio-books|runs|paper-runs)/${id}$|^v1/books/(portfolios|orderbooks)/${id}$`);
 
 async function forward(request: NextRequest, context: { params: Promise<{ path: string[] }> }) {
   const { path } = await context.params;
   const route = path.join("/");
-  const allowed = request.method === "GET" ? getRoutes : postRoutes;
+  const allowed = request.method === "GET" ? getRoutes : request.method === "POST" ? postRoutes : editRoutes;
   if (!allowed.test(route)) return Response.json({ error: "Unknown research endpoint." }, { status: 404 });
   try {
     const origin = new URL(process.env.QUANTERM_API_URL || "http://127.0.0.1:5001");
     if (!["http:", "https:"].includes(origin.protocol)) throw new Error("Invalid API URL");
     let body: ArrayBuffer | undefined;
-    if (request.method === "POST") {
+    if (["POST", "PATCH", "PUT"].includes(request.method)) {
       if (Number(request.headers.get("content-length") || 0) > 1_000_000) {
         return Response.json({ error: "Data is too large. Use at most 2,000 bars and a file under 900 KB." }, { status: 413 });
       }
@@ -44,3 +46,7 @@ async function forward(request: NextRequest, context: { params: Promise<{ path: 
 
 export const GET = forward;
 export const POST = forward;
+
+export const PATCH = forward;
+export const PUT = forward;
+export const DELETE = forward;

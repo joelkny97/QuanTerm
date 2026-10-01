@@ -85,7 +85,7 @@ class ChartHistory:
         with self.store.connect() as db:
             cached = db.execute('SELECT body FROM live_chart_history WHERE symbol=? AND source=? AND seconds=?', (symbol,source,seconds)).fetchone()
             # Saved downloads use their explicit interval; daily bars never seed intraday charts.
-            documents = db.execute('SELECT body FROM datasets WHERE symbol=? AND source=? AND kind="ohlcv" ORDER BY created_at DESC LIMIT 20', (symbol,history_source)).fetchall()
+            documents = db.execute("SELECT body FROM datasets WHERE symbol=? AND source=? AND kind='ohlcv' ORDER BY created_at DESC LIMIT 20", (symbol,history_source)).fetchall()
         data = _unpack(cached[0]) if cached else {'rows':[]}
         saved = []
         expected = {15:'15s',60:'1m',300:'5m'}[seconds]
@@ -102,7 +102,7 @@ class ChartHistory:
 
     def persist(self, symbol, source, seconds, rows, metadata=None):
         with self.store.connect() as db:
-            db.execute('BEGIN IMMEDIATE')
+            self.store.begin_write(db, 'live_chart_history')
             previous = db.execute('SELECT body FROM live_chart_history WHERE symbol=? AND source=? AND seconds=?',(symbol,source,seconds)).fetchone()
             data = _unpack(previous[0]) if previous else {'rows':[]}
             data['rows'] = self.window(merge_candles(data['rows'],rows),max(WINDOWS))

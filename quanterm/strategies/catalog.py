@@ -1,19 +1,24 @@
-"""Shared strategy catalog for research, CLI and API callers."""
-from .trend import BuyAndHold, MovingAverageCross
-from .technical import DonchianBreakout, BollingerMeanReversion, RSIMeanReversion
+"""Compatibility adapter: legacy research configs use the central builder."""
+from .builder import REGISTRY, StrategyBuilder
 
-STRATEGIES = ('buy_and_hold', 'moving_average', 'donchian', 'bollinger', 'rsi')
+STRATEGIES = tuple(key for key, value in REGISTRY.items() if value.mode == 'single')
 
 
-def build_strategy(config):
-    if config.strategy == 'buy_and_hold':
-        return BuyAndHold()
-    if config.strategy == 'moving_average':
-        return MovingAverageCross(config.fast, config.slow)
-    if config.strategy == 'donchian':
-        return DonchianBreakout(config.lookback)
-    if config.strategy == 'bollinger':
-        return BollingerMeanReversion(config.lookback, config.bollinger_entry, config.bollinger_exit)
-    if config.strategy == 'rsi':
-        return RSIMeanReversion(config.lookback, config.rsi_entry, config.rsi_exit)
-    raise ValueError('unknown strategy; choose ' + ', '.join(STRATEGIES))
+def definition_from_config(config):
+    if getattr(config, 'strategy_definition', None) is not None:
+        return StrategyBuilder.from_definition(config.strategy_definition).definition()
+    kind = config.strategy
+    parameters = {}
+    if kind == 'moving_average':
+        parameters = {'fast':config.fast, 'slow':config.slow}
+    elif kind in ('donchian','bollinger','rsi'):
+        parameters = {'lookback':config.lookback}
+        if kind != 'donchian':
+            parameters.update(entry=getattr(config,kind+'_entry'), exit=getattr(config,kind+'_exit'))
+    elif kind in ('pair_ratio','pair_ols'):
+        parameters = {key:getattr(config,key) for key in ('lookback','entry','exit','stop')}
+    return StrategyBuilder(kind).with_parameters(**parameters).definition()
+
+
+def build_strategy(config, *, mode='single'):
+    return StrategyBuilder.from_definition(definition_from_config(config)).build(mode=mode)

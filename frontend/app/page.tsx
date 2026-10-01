@@ -6,6 +6,7 @@ import Link from "next/link";
 import dynamic from "next/dynamic";
 import type { Dataset } from "../lib/dataset";
 const HomeLiveData = dynamic(() => import("../components/market-data-page").then(module => module.MarketDataPage), {loading: () => <p className="fineprint">Loading live-data controls…</p>});
+import { SavedStrategyPicker, type SavedStrategy } from "../components/saved-strategies";
 import { strategyDocs } from "../lib/strategies";
 import { TickerTape } from "../components/ticker-tape";
 import { EquityChart } from "../components/equity-chart";
@@ -31,6 +32,7 @@ function Metric({ label, value, detail, positive }: { label: string; value: stri
 
 export default function ResearchPage() {
   const [view, setView] = useState<"research" | "live">("research");
+  const [savedStrategy,setSavedStrategy] = useState<SavedStrategy|null>(null);
   const [config, setConfig] = useState(initial);
   const [rawData, setRawData] = useState(SAMPLE_CSV);
   const [dataName, setDataName] = useState("Synthetic sample");
@@ -103,7 +105,7 @@ export default function ResearchPage() {
     const abort = new AbortController(); controller.current = abort;
     setBusy(true); setError(""); setStatus("Submitting backtest…");
     try {
-      const job = await api<Job>("v1/backtests/jobs", { method: "POST", signal: abort.signal, body: JSON.stringify({ rows: parsed.rows, config }) });
+      const job = await api<Job>("v1/backtests/jobs", { method: "POST", signal: abort.signal, body: JSON.stringify({ rows: parsed.rows, config: {...config,...(savedStrategy?{strategy_id:savedStrategy.id}:{})} }) });
       await refresh();
       await watchJob(job.id, abort.signal);
     } catch (error) {
@@ -158,14 +160,15 @@ export default function ResearchPage() {
         <aside>
           <section className="panel config-panel"><div className="panel-heading"><h2>Configure a backtest</h2><span className="step-tag">01</span></div>
             <form className="form-body" onSubmit={run}>
-              <label>Strategy<select value={config.strategy} onChange={e => update("strategy", e.target.value as ResearchConfig["strategy"])}>{strategyDocs.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
-              <div className="field-pair"><label>Symbol<input value={config.symbol} required maxLength={20} onChange={e => update("symbol", e.target.value.toUpperCase())} /></label><label>Initial capital <span>USD</span><input type="number" min="1" step="any" required value={config.initial_cash} onChange={e => update("initial_cash", Number(e.target.value))} /></label></div>
-              <Link href={`/strategies/${config.strategy}`}>How this strategy works →</Link>
+              <SavedStrategyPicker value={savedStrategy?.id||''} onChange={setSavedStrategy} mode="single" disabled={busy}/><Link href="/strategies">Create or manage saved strategies →</Link>
+              <fieldset disabled={!!savedStrategy} style={{border:0,padding:0,margin:0}}><label>Strategy<select value={config.strategy} onChange={e => update("strategy", e.target.value as ResearchConfig["strategy"])}>{strategyDocs.filter(s=>!s.id.startsWith('pair_')).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+              </fieldset><div className="field-pair"><label>Symbol<input value={config.symbol} required maxLength={20} onChange={e => update("symbol", e.target.value.toUpperCase())} /></label><label>Initial capital <span>USD</span><input type="number" min="1" step="any" required value={config.initial_cash} onChange={e => update("initial_cash", Number(e.target.value))} /></label></div>
+              {!savedStrategy && <><Link href={`/strategies/${config.strategy}`}>How this strategy works →</Link>
               {['donchian', 'bollinger', 'rsi'].includes(config.strategy) && <label>Lookback (bars)<input type="number" min="2" max="2000" value={config.lookback} onChange={e => update('lookback', Number(e.target.value))} /></label>}
               {config.strategy === 'bollinger' && <div className="field-pair"><label>Entry z-score<input type="number" step="0.1" value={config.bollinger_entry} onChange={e => update('bollinger_entry', Number(e.target.value))} /></label><label>Exit z-score<input type="number" step="0.1" value={config.bollinger_exit} onChange={e => update('bollinger_exit', Number(e.target.value))} /></label></div>}
               {config.strategy === 'rsi' && <div className="field-pair"><label>RSI entry<input type="number" value={config.rsi_entry} onChange={e => update('rsi_entry', Number(e.target.value))} /></label><label>RSI exit<input type="number" value={config.rsi_exit} onChange={e => update('rsi_exit', Number(e.target.value))} /></label></div>}
               <div className="field-pair"><label>Fast window <span>bars</span><input type="number" min="1" max="1999" required disabled={config.strategy === "buy_and_hold"} value={config.fast} onChange={e => update("fast", Number(e.target.value))} /></label><label>Slow window <span>bars</span><input type="number" min="2" max="2000" required disabled={config.strategy === "buy_and_hold"} value={config.slow} onChange={e => update("slow", Number(e.target.value))} /></label></div>
-              <div className="form-divider" />
+              </>}<div className="form-divider" />
               <div className="section-label">EXECUTION &amp; RISK</div>
               <div className="field-pair"><label>Commission <span>bps</span><input type="number" min="0" max="9999" step="0.1" required value={config.commission_bps} onChange={e => update("commission_bps", Number(e.target.value))} /></label><label>Slippage <span>bps</span><input type="number" min="0" max="9999" step="0.1" required value={config.slippage_bps} onChange={e => update("slippage_bps", Number(e.target.value))} /></label></div>
               <label>Maximum allocation <span>%</span><input type="number" min="0" max="100" step="0.1" required value={Number((config.max_weight * 100).toFixed(6))} onChange={e => update("max_weight", Number(e.target.value) / 100)} /></label>

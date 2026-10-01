@@ -14,6 +14,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+postgres = ["psycopg[binary]>=3.2,<4"]
 data = ["pyarrow>=15.0"]
 research = ["numpy>=1.24"]
 web = ["numpy>=1.24", "Flask>=3.0"]
@@ -23,6 +24,7 @@ dev = ["pytest>=8.0", "pyarrow>=15.0", "numpy>=1.24", "Flask>=3.0"]
 include = ["quanterm*"]
 
 [project.scripts]
+quanterm-paper-backtest = "quanterm.cli.paper_backtest:main"
 quanterm-backtest = "quanterm.cli.backtest:main"
 quanterm-download-yahoo-history = "quanterm.cli.download_yahoo_history:main"
 quanterm-download-alphavantage-history = "quanterm.cli.download_alphavantage_history:main"

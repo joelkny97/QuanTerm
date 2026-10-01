@@ -15,6 +15,7 @@ from quanterm.backtest import NextOpenBroker, run_backtest
 from quanterm.core.market import Bar
 from quanterm.feeds.research import BarFeed, DailyBarFeed
 from quanterm.strategies import BuyAndHold, MovingAverageCross, build_strategy
+from quanterm.strategies.catalog import definition_from_config
 
 
 @dataclass(frozen=True)
@@ -35,11 +36,20 @@ class ResearchConfig:
     periods_per_year: int = 252
     risk_free_per_period: float = 0.0
     exchange_timezone: str = "America/New_York"
+    strategy_definition: dict = None
+    strategy_id: str = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.symbol, str) or not self.symbol.strip():
             raise ValueError("symbol is required")
         object.__setattr__(self, "symbol", self.symbol.strip().upper())
+        if self.strategy_id is not None and self.strategy_definition is None:
+            raise ValueError('resolve the saved strategy ID to a definition before core execution')
+        if self.strategy_definition is not None:
+            from quanterm.strategies.builder import StrategyBuilder
+            definition = StrategyBuilder.from_definition(self.strategy_definition).definition()
+            object.__setattr__(self, "strategy_definition", definition)
+            object.__setattr__(self, "strategy", definition["kind"])
         build_strategy(self)
         MovingAverageCross(self.fast, self.slow)
         NextOpenBroker(self.commission_bps, self.slippage_bps, self.max_weight)
@@ -89,6 +99,7 @@ def research_backtest(
     report = {
         "manifest": {
             "schema_version": 1, "engine_version": "reference-v1", "config": asdict(config),
+            "strategy_definition": definition_from_config(config),
             "source": source, "input_sha256": data_hash, "bar_count": len(bars),
             "numpy_version": np.__version__,
             "assumptions": [

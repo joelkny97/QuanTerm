@@ -1,13 +1,77 @@
 """Local live-session and paper-portfolio adapters."""
 from flask import Blueprint, jsonify, request
+from types import SimpleNamespace
+from quanterm.research.paper import PaperConfig, paper_backtest, aligned_data
+from services.api.jobs import ResearchJobs, JobCapacityError
 from quanterm.feeds.live import LiveSessions
 from quanterm.feeds.chart_history import ChartHistory
 from quanterm.storage.multi import MultiBookStore
+from quanterm.storage.strategies import StrategyStore
 
 
 def trading_routes(store, hub):
     api = Blueprint('trading', __name__)
     live, books = LiveSessions(hub, history=ChartHistory(store, hub.sources)), MultiBookStore(store)
+
+    definitions = StrategyStore(store)
+
+    def run_paper(rows, context, **kwargs):
+        return paper_backtest(context.book, {r['instrument_id']:r['rows'] for r in rows}, context.config)
+
+    jobs = ResearchJobs(runner=run_paper, on_complete=books.save_report)
+
+    @api.record_once
+    def register(state):
+        state.app.extensions['paper_jobs'] = jobs
+
+    @api.errorhandler(JobCapacityError)
+    def capacity(exc):
+        return jsonify(error=str(exc)), 503
+
+    @api.post('/v1/portfolio-books/<key>/backtests')
+    def backtest(key):
+        data = payload()
+        try:
+            config = PaperConfig(**definitions.resolve(data.get('config', {})))
+        except (TypeError, OverflowError) as exc:
+            raise ValueError('invalid paper configuration') from exc
+        mapping = data.get('datasets')
+        if not isinstance(mapping, dict) or not 1 <= len(mapping) <= 12:
+            raise ValueError('select saved datasets for up to 12 instruments')
+        book = books.get(key)
+        instruments = {i['id']: i for i in book['instruments']}
+        datasets = {}
+        for instrument_id, dataset_id in mapping.items():
+            if not isinstance(dataset_id, str):
+                raise ValueError('dataset IDs must be strings')
+            dataset = store.dataset(dataset_id)
+            if instrument_id not in instruments or dataset is None:
+                raise ValueError('instrument or dataset not found')
+            if dataset.get('interval', '1d') != '1d' or not dataset.get('backtest_ready'):
+                raise ValueError('select backtest-ready daily OHLCV datasets')
+            if dataset.get('symbol') != instruments[instrument_id]['symbol']:
+                raise ValueError('dataset symbol must match the instrument, including the option contract symbol')
+            datasets[instrument_id] = dataset['rows']
+        aligned_data(book, datasets, config)
+        context = SimpleNamespace(book=book, config=config, symbol=book['name'], strategy=config.strategy)
+        return jsonify(jobs.submit([{'instrument_id':k,'rows':v} for k,v in datasets.items()], context)), 202
+
+    @api.get('/v1/portfolio-books/<key>/backtests')
+    def reports(key):
+        books.get(key)
+        return jsonify(reports=books.reports(key))
+
+    @api.get('/v1/paper-jobs/<key>')
+    def job(key):
+        result = jobs.get(key)
+        if result is None:
+            books.report(key)
+            result = {'id':key, 'status':'succeeded'}
+        return jsonify(result)
+
+    @api.get('/v1/paper-runs/<key>')
+    def report(key):
+        return jsonify(books.report(key))
 
     def payload():
         value = request.get_json()
@@ -35,6 +99,18 @@ def trading_routes(store, hub):
     @api.post('/v1/live-sessions/<key>/stop')
     def stop(key):
         return jsonify(live.stop(key))
+
+    @api.get('/v1/paper-runs')
+    def all_reports():
+        with store.connect() as db:
+            rows=[dict(row) for row in db.execute('SELECT id,book_id,strategy,created_at FROM paper_backtests ORDER BY created_at DESC LIMIT 200')]
+        return jsonify(reports=rows)
+
+    @api.route('/v1/portfolio-books/<key>/<component>/<item_id>', methods=['PATCH','DELETE'])
+    def component(key,component,item_id):
+        if component not in ('instruments','orders'):
+            raise ValueError('unknown component')
+        return jsonify(books.component(key,component,item_id,payload() if request.method=='PATCH' else None))
 
     @api.get('/v1/portfolio-books')
     def listing():

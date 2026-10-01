@@ -1,0 +1,32 @@
+import { test, expect } from '@playwright/test';
+
+test('a user strategy is saved and reused by research and paper backtests',async({page,request})=>{
+  await page.route('**/api/v1/data/quotes',route=>route.fulfill({json:{quotes:[]}}));
+  const name=`Shared strategy ${Date.now()}`;
+  await page.goto('/strategies');
+  await page.getByLabel('Strategy name',{exact:true}).fill(name);
+  await page.getByLabel('Strategy definition JSON').fill(JSON.stringify({kind:'combine',operator:'all',children:[{kind:'buy_and_hold'},{kind:'moving_average',parameters:{fast:2,slow:3}}]}));
+  await page.getByRole('button',{name:'Save strategy',exact:true}).click();
+  await expect(page.getByRole('status')).toContainText('Strategy saved.');
+  const catalog=await (await request.get('/api/v1/strategies')).json();
+  const saved=catalog.saved.find((s:{name:string})=>s.name===name);
+  await page.goto('/');
+  await page.getByRole('combobox',{name:'Saved strategy',exact:true}).selectOption(saved.id);
+  await page.getByRole('button',{name:'Run backtest',exact:true}).click();
+  await expect(page.getByRole('button',{name:'Export JSON'})).toBeVisible();
+  const post=async(path:string,data:object)=>(await request.post(`/api/v1/${path}`,{data})).json();
+  let book=await post('portfolio-books',{name,cash:10000});
+  book=await post(`portfolio-books/${book.id}/instruments`,{kind:'stock',symbol:'SHARED'});
+  const rows=[100,101,102,103,101,100,104].map((p,n)=>({timestamp:`2026-01-0${n+1}`,open:p,high:p+1,low:p-1,close:p,volume:1000}));
+  const dataset=await post('datasets',{symbol:'SHARED',interval:'1d',rows});
+  await page.goto('/portfolio');await page.getByRole('button',{name,exact:true}).click();
+  await page.getByRole('combobox',{name:'Saved strategy',exact:true}).selectOption(saved.id);
+  await page.getByLabel('Pair leg A').selectOption(book.instruments[0].id);
+  await expect(page.getByLabel('Pair leg B')).toHaveCount(0);
+  await page.getByLabel('Dataset for SHARED').selectOption(dataset.id);
+  await page.getByRole('button',{name:'Run paper backtest',exact:true}).click();
+  await expect(page.getByRole('heading',{name:'Paper backtest report',exact:true})).toBeVisible();
+  await expect(page.getByRole('cell',{name:'filled',exact:true}).first()).toBeVisible();
+  await page.setViewportSize({width:390,height:844});
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+});

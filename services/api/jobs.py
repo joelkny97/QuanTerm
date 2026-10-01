@@ -62,7 +62,7 @@ class ResearchJobs:
             }
             self._jobs[job_id] = job
             try:
-                self._executor.submit(self._run, job_id, deepcopy(list(rows)), config)
+                self._executor.submit(self._run, job_id, deepcopy(list(rows)), deepcopy(config))
             except Exception:
                 del self._jobs[job_id]
                 raise
@@ -98,6 +98,14 @@ class ResearchJobs:
             if job is None:
                 return None
             return deepcopy(job) if include_result else self._summary(job)
+
+    def forget(self, job_id):
+        """Remove terminal cached results after a persisted report edit/delete."""
+        with self._lock:
+            job=self._jobs.get(job_id)
+            if job and job['status'] not in ('succeeded','failed'):
+                raise ValueError('cannot change a running job')
+            self._jobs.pop(job_id,None)
 
     def shutdown(self) -> None:
         """Wait for accepted local jobs to complete before shutting down."""

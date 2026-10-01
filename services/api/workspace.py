@@ -12,6 +12,7 @@ from quanterm.feeds.workspace import ResearchDataHub, ticker
 from quanterm.storage import ResearchStore
 from quanterm.storage.export import export_rows
 from quanterm.storage.imports import import_rows
+from quanterm.storage.objects import validate_dataset
 
 
 def workspace_routes(store: ResearchStore, hub: ResearchDataHub) -> Blueprint:
@@ -105,21 +106,7 @@ def workspace_routes(store: ResearchStore, hub: ResearchDataHub) -> Blueprint:
 
     @api.post('/v1/datasets')
     def save_dataset() -> Response:
-        data = payload()
-        rows = data.get('rows')
-        symbol = ticker(data.get('symbol'))
-        if not isinstance(rows, list) or not 1 <= len(rows) <= 2000 or not all(isinstance(row, dict) for row in rows):
-            raise ValueError('provide 1–2000 row objects')
-        data['symbol'] = symbol
-        data['backtest_ready'] = False
-        if data.get('interval', '1d') == '1d':
-            try:
-                bars = list(DailyBarFeed(rows, symbol=symbol))
-                if len(bars) != len(rows):
-                    raise ValueError('all rows must match the dataset symbol')
-                data['backtest_ready'], data['validation_error'] = True, None
-            except ValueError as exc:
-                data['validation_error'] = str(exc)
+        data = validate_dataset(payload())
         key = store.save_dataset(data, source=str(data.get('source', 'imported'))[:80], kind='ohlcv')
         return jsonify(id=key)
 

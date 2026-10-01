@@ -131,3 +131,33 @@ def value_book(book):
         unrealized += pnl
     result.update(market_value=str(market), equity=str(Decimal(book['cash'])+market), unrealized_pnl=str(unrealized))
     return result
+
+
+def manage_component(original, component, key, payload=None):
+    """Edit/delete unexecuted objects without rewriting the fill audit trail."""
+    if component not in ('instruments','orders'):
+        raise ValueError('unknown book component')
+    book=deepcopy(original)
+    item=next((i for i in book[component] if i['id']==key),None)
+    if item is None:raise KeyError(key)
+    if component=='instruments':
+        if Decimal(item['quantity']) or any(o['instrument_id']==key for o in book['orders']):
+            raise ValueError('instrument has holdings or order history; it cannot be changed or removed')
+        allowed={'symbol','kind','underlying','right','expiry','strike','multiplier'}
+    else:
+        if item['status']!='pending':
+            raise ValueError('only pending orders can be changed or removed')
+        allowed={'instrument_id','side','type','quantity','limit_price'}
+    index=book[component].index(item)
+    book[component].pop(index)
+    if payload is not None:
+        if not isinstance(payload,dict) or set(payload)-allowed:raise ValueError('unknown component fields')
+        values={k:v for k,v in item.items() if k in allowed}
+        updated=apply_action(book,component,{**values,**payload})
+        replacement=updated[component].pop()
+        replacement['id']=key
+        if component=='orders':replacement['created_at']=item['created_at']
+        updated[component].insert(index,replacement)
+        book=updated
+    book['updated_at']=now()
+    return book

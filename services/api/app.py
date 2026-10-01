@@ -18,7 +18,10 @@ from quanterm.feeds.market_data import YahooResearchData, MarketDataProviderErro
 from .jobs import JobCapacityError, ResearchJobs
 from .workspace import workspace_routes
 from .trading import trading_routes
+from .objects import object_routes
 from quanterm.storage import ResearchStore
+from quanterm.storage.strategies import StrategyStore
+from quanterm.strategies.builder import strategy_catalog
 from quanterm.feeds.workspace import ResearchDataHub
 
 
@@ -37,13 +40,15 @@ def _backtest_input(payload: Any) -> Tuple[list[Dict[str, Any]], ResearchConfig]
 def create_app(job_service: Optional[ResearchJobs] = None, market_data: Optional[YahooResearchData] = None, store: Optional[ResearchStore] = None, hub: Optional[ResearchDataHub] = None) -> Flask:
     app = Flask(__name__)
     app.config["MAX_CONTENT_LENGTH"] = 1_000_000
-    database = store if store is not None else ResearchStore(os.environ.get("QUANTERM_DB_PATH", str(Path(__file__).resolve().parents[2] / "artifacts/quanterm.sqlite3")))
+    database = store if store is not None else ResearchStore(os.environ.get("DATABASE_URL") or os.environ.get("QUANTERM_DB_PATH", str(Path(__file__).resolve().parents[2] / "artifacts/quanterm.sqlite3")))
+    definitions = StrategyStore(database)
     data_hub = hub if hub is not None else ResearchDataHub()
     database.seed_watchlist()
     jobs = job_service if job_service is not None else ResearchJobs(on_complete=database.save_run)
     app.register_blueprint(workspace_routes(database, data_hub))
     app.register_blueprint(trading_routes(database, data_hub))
     app.extensions["research_jobs"] = jobs
+    app.register_blueprint(object_routes(database, jobs, app.extensions["paper_jobs"]))
     data_service = market_data
 
     @app.errorhandler(HTTPException)
@@ -52,6 +57,8 @@ def create_app(job_service: Optional[ResearchJobs] = None, market_data: Optional
 
     @app.get("/health")
     def health() -> Response:
+        with database.connect() as connection:
+            connection.execute("SELECT 1")
         return jsonify(status="ok")
 
     @app.get("/")
@@ -60,12 +67,35 @@ def create_app(job_service: Optional[ResearchJobs] = None, market_data: Optional
 
     @app.get("/v1/strategies")
     def strategies() -> Response:
-        return jsonify(strategies=list(STRATEGIES))
+        return jsonify(strategies=list(STRATEGIES), catalog=strategy_catalog(), saved=definitions.list())
+
+    @app.post('/v1/strategies')
+    def save_strategy():
+        try:
+            data = request.get_json()
+            if not isinstance(data, dict):
+                raise ValueError('expected a JSON object')
+            return jsonify(definitions.save(data.get('name'), data.get('definition'))), 201
+        except (ValueError, TypeError) as exc:
+            return jsonify(error=str(exc)), 400
+
+    @app.get('/v1/strategies/<key>')
+    def saved_strategy(key):
+        try:
+            return jsonify(definitions.get(key))
+        except ValueError as exc:
+            return jsonify(error=str(exc)), 404
+
+    def resolved_input():
+        data = request.get_json()
+        if not isinstance(data, dict):
+            raise ValueError('expected a JSON object')
+        return {**data, 'config':definitions.resolve(data.get('config'))}
 
     @app.post("/v1/backtests")
     def backtests() -> Union[Response, Tuple[Response, int]]:
         try:
-            rows, config = _backtest_input(request.get_json())
+            rows, config = _backtest_input(resolved_input())
             result = research_backtest(rows, config, source="api_inline_rows")
             database.save_run(uuid4().hex, result)
             return jsonify(result)
@@ -75,7 +105,7 @@ def create_app(job_service: Optional[ResearchJobs] = None, market_data: Optional
     @app.post("/v1/backtests/jobs")
     def submit_backtest() -> Tuple[Response, int]:
         try:
-            rows, config = _backtest_input(request.get_json())
+            rows, config = _backtest_input(resolved_input())
             job = jobs.submit(rows, config)
         except (ValueError, KeyError, TypeError, OverflowError) as exc:
             return jsonify(error=str(exc)), 400

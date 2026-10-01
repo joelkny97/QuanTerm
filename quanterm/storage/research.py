@@ -25,10 +25,13 @@ def _unpack(value: bytes) -> Any:
 
 class ResearchStore:
     def __init__(self, path: str) -> None:
-        self.path = str(Path(path).expanduser())
-        Path(self.path).parent.mkdir(parents=True, exist_ok=True)
+        self.postgres = str(path).startswith(('postgresql://', 'postgres://'))
+        self.path = str(path) if self.postgres else str(Path(path).expanduser())
+        if not self.postgres:
+            Path(self.path).parent.mkdir(parents=True, exist_ok=True)
         with self.connect() as db:
-            db.execute('PRAGMA journal_mode=WAL')
+            if not self.postgres:
+                db.execute('PRAGMA journal_mode=WAL')
             db.executescript('''
                 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
                 CREATE TABLE IF NOT EXISTS quotes (symbol TEXT, source TEXT, timestamp TEXT, body BLOB, PRIMARY KEY(symbol,source,timestamp));
@@ -41,6 +44,12 @@ class ResearchStore:
 
     @contextmanager
     def connect(self) -> Iterator[sqlite3.Connection]:
+        if self.postgres:
+            import psycopg
+            from .database import PostgresConnection, record_factory
+            with psycopg.connect(self.path, row_factory=record_factory, connect_timeout=10) as connection:
+                yield PostgresConnection(connection)
+            return
         db = sqlite3.connect(self.path, timeout=10)
         db.row_factory = sqlite3.Row
         db.execute('PRAGMA foreign_keys=ON')
@@ -50,18 +59,28 @@ class ResearchStore:
         finally:
             db.close()
 
+    def begin_write(self, db, table):
+        # Serialize read/modify/write operations, including inserts of absent keys.
+        allowed = {'multi_books','live_chart_history','strategy_definitions','datasets','portfolio_books','order_books','runs','tickers','paper_backtests'}
+        if table not in allowed:
+            raise ValueError('unknown write table')
+        if self.postgres:
+            db.execute(f'LOCK TABLE {table} IN SHARE ROW EXCLUSIVE MODE')
+        else:
+            db.execute('BEGIN IMMEDIATE')
+
     def seed_watchlist(self) -> None:
         with self.connect() as db:
             if db.execute("SELECT 1 FROM settings WHERE key='watchlist_initialized'").fetchone() is None:
                 for symbol in ('AMZN', 'AAPL', 'MSFT', 'SPY'):
-                    db.execute('INSERT OR IGNORE INTO tickers VALUES (?, ?, ?)', (symbol, 'yahoo_quotes', _now()))
-                db.execute("INSERT INTO settings VALUES ('watchlist_initialized', '1')")
+                    db.execute('INSERT INTO tickers VALUES (?, ?, ?) ON CONFLICT(symbol,source) DO NOTHING', (symbol, 'yahoo_quotes', _now()))
+                db.execute("INSERT INTO settings VALUES ('watchlist_initialized', '1') ON CONFLICT(key) DO NOTHING")
 
     def save_quotes(self, quotes: list[Dict[str, Any]]) -> None:
         with self.connect() as db:
             for quote in quotes:
                 if quote.get('status') == 'ok' and quote.get('timestamp'):
-                    db.execute('INSERT OR REPLACE INTO quotes VALUES (?, ?, ?, ?)', (quote['symbol'], quote['source'], quote['timestamp'], _pack(quote)))
+                    db.execute('INSERT INTO quotes VALUES (?, ?, ?, ?) ON CONFLICT(symbol,source,timestamp) DO UPDATE SET body=excluded.body', (quote['symbol'], quote['source'], quote['timestamp'], _pack(quote)))
 
     def latest_quote(self, symbol: str, source: str) -> Optional[Dict[str, Any]]:
         with self.connect() as db:
@@ -74,10 +93,11 @@ class ResearchStore:
 
     def save_ticker(self, symbol: str, source: str) -> None:
         with self.connect() as db:
+            self.begin_write(db, 'tickers')
             exists = db.execute('SELECT 1 FROM tickers WHERE symbol=? AND source=?', (symbol, source)).fetchone()
             if not exists and db.execute('SELECT COUNT(*) FROM tickers').fetchone()[0] >= 12:
                 raise ValueError('watchlist supports up to 12 saved ticker/source pairs')
-            db.execute('INSERT OR IGNORE INTO tickers VALUES (?, ?, ?)', (symbol, source, _now()))
+            db.execute('INSERT INTO tickers VALUES (?, ?, ?) ON CONFLICT(symbol,source) DO NOTHING', (symbol, source, _now()))
 
     def remove_ticker(self, symbol: str, source: str) -> None:
         with self.connect() as db:

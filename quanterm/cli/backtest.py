@@ -36,10 +36,13 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
     parser.add_argument("--risk-free-per-period", type=float, default=0)
     parser.add_argument("--exchange-timezone", default="America/New_York")
     parser.add_argument("--output", type=Path, help="Full JSON report (otherwise stdout)")
+    parser.add_argument("--strategy-definition", type=Path, help="Declarative strategy JSON file")
     args = parser.parse_args(argv)
     if args.input and any((args.start, args.end, args.source)):
         parser.error("--start, --end and --source apply to --config; filter file rows explicitly")
     try:
+        args.strategy_definition = json.loads(args.strategy_definition.read_text()) if args.strategy_definition else None
+        args.strategy_id = None
         config = ResearchConfig(**{name: getattr(args, name) for name in ResearchConfig.__dataclass_fields__})
         if args.config:
             manager = DataFeedConfigurator().build_data_manager(args.config)

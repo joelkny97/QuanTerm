@@ -7,6 +7,7 @@ class MultiBookStore:
     def __init__(self, store):
         self.store = store
         with store.connect() as db:
+            db.execute('CREATE TABLE IF NOT EXISTS paper_backtests (id TEXT PRIMARY KEY, book_id TEXT NOT NULL, strategy TEXT NOT NULL, created_at TEXT NOT NULL, body BLOB NOT NULL)')
             db.execute('CREATE TABLE IF NOT EXISTS multi_books (id TEXT PRIMARY KEY, name TEXT NOT NULL, updated_at TEXT NOT NULL, body BLOB NOT NULL)')
 
     def list(self):
@@ -28,10 +29,38 @@ class MultiBookStore:
 
     def update(self, key, action, payload):
         with self.store.connect() as db:
-            db.execute('BEGIN IMMEDIATE')
+            self.store.begin_write(db, 'multi_books')
             row = db.execute('SELECT body FROM multi_books WHERE id=?', (key,)).fetchone()
             if row is None:
                 raise KeyError(key)
             book = apply_action(_unpack(row[0]), action, payload)
             db.execute('UPDATE multi_books SET updated_at=?,body=? WHERE id=?', (book['updated_at'], _pack(book), key))
+        return value_book(book)
+
+    def save_report(self, key, report):
+        from datetime import datetime, timezone
+        manifest = report['manifest']
+        with self.store.connect() as db:
+            db.execute('INSERT INTO paper_backtests VALUES (?,?,?,?,?)',
+                       (key, manifest['book_id'], manifest['strategy'], datetime.now(timezone.utc).isoformat(), _pack(report)))
+
+    def reports(self, book_id):
+        with self.store.connect() as db:
+            return [dict(row) for row in db.execute('SELECT id,strategy,created_at FROM paper_backtests WHERE book_id=? ORDER BY created_at DESC LIMIT 50', (book_id,))]
+
+    def report(self, key):
+        with self.store.connect() as db:
+            row = db.execute('SELECT body FROM paper_backtests WHERE id=?', (key,)).fetchone()
+        if row is None:
+            raise KeyError(key)
+        return _unpack(row[0])
+
+    def component(self, key, component, item_id, payload=None):
+        from quanterm.portfolio.multi import manage_component
+        with self.store.connect() as db:
+            self.store.begin_write(db,'multi_books')
+            row=db.execute('SELECT body FROM multi_books WHERE id=?',(key,)).fetchone()
+            if row is None:raise KeyError(key)
+            book=manage_component(_unpack(row[0]),component,item_id,payload)
+            db.execute('UPDATE multi_books SET updated_at=?,body=? WHERE id=?',(book['updated_at'],_pack(book),key))
         return value_book(book)

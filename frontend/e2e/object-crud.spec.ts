@@ -1,0 +1,37 @@
+import { test, expect } from '@playwright/test';
+
+test('manage objects edits and deletes strategies datasets and paper books',async({page,request})=>{
+  const post=async(path:string,data:object)=>{const r=await request.post(`/api/v1/${path}`,{data});expect(r.ok()).toBeTruthy();return r.json();};
+  const stamp=Date.now();
+  const strategy=await post('strategies',{name:`CRUD ${stamp}`,definition:{kind:'buy_and_hold'}});
+  const dataset=await post('datasets',{symbol:'CRUD',rows:[{timestamp:'2026-01-01',open:10,high:11,low:9,close:10,volume:100}]});
+  const book=await post('portfolio-books',{name:`Book ${stamp}`,cash:1000});
+  page.on('dialog',dialog=>dialog.accept());
+  await page.goto('/objects');
+  await page.getByRole('button',{name:new RegExp(strategy.id.slice(0,8))}).click();
+  await page.getByLabel('Editable fields JSON').fill(JSON.stringify({name:`Edited ${stamp}`,definition:{kind:'moving_average',parameters:{fast:2,slow:5}},revision:1}));
+  await page.getByRole('button',{name:'Save changes',exact:true}).click();
+  await expect(page.getByRole('status')).toHaveText('Changes saved.');
+  expect((await (await request.get(`/api/v1/strategies/${strategy.id}`)).json()).revision).toBe(2);
+  await page.getByRole('button',{name:'Delete record',exact:true}).click();
+  await expect(page.getByRole('status')).toHaveText('Deleted.');
+  expect((await request.get(`/api/v1/strategies/${strategy.id}`)).status()).toBe(404);
+  await page.getByLabel('Object type').selectOption({label:'Datasets'});
+  await page.getByRole('button',{name:new RegExp(dataset.id.slice(0,8))}).click();
+  await page.getByLabel('Editable fields JSON').fill(JSON.stringify({name:'Renamed dataset'}));
+  await page.getByRole('button',{name:'Save changes',exact:true}).click();
+  await expect(page.getByRole('status')).toHaveText('Changes saved.');
+  expect((await (await request.get(`/api/v1/datasets/${dataset.id}`)).json()).name).toBe('Renamed dataset');
+  await page.getByRole('button',{name:'Delete record',exact:true}).click();
+  await expect(page.getByRole('status')).toHaveText('Deleted.');
+  await page.getByLabel('Object type').selectOption({label:'Paper books'});
+  await page.getByRole('button',{name:new RegExp(book.id.slice(0,8))}).click();
+  await page.getByLabel('Editable fields JSON').fill(JSON.stringify({name:'Changed book',cash:2000}));
+  await page.getByRole('button',{name:'Save changes',exact:true}).click();
+  await expect(page.getByRole('status')).toHaveText('Changes saved.');
+  expect((await (await request.get(`/api/v1/portfolio-books/${book.id}`)).json()).cash).toBe('2000');
+  await page.setViewportSize({width:390,height:844});
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  await page.getByRole('button',{name:'Delete record',exact:true}).click();
+  await expect(page.getByRole('status')).toHaveText('Deleted.');
+});
