@@ -3,12 +3,13 @@ from __future__ import annotations
 
 import asyncio
 import math
-import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timezone
 from threading import RLock
 from typing import Any, Dict, Optional
+
+from quanterm.core.instruments import validate_symbol
 
 from .api import DEFAULT_PROVIDER_REGISTRY
 from .market_data import MarketDataProviderError, YahooResearchData
@@ -17,9 +18,8 @@ from .sockets import WebSocketApiDataFeed, YahooPricingDecoder
 
 
 def ticker(value: Any) -> str:
-    if not isinstance(value, str) or not re.fullmatch(r'[A-Za-z][A-Za-z0-9.\-]{0,19}', value):
-        raise ValueError('provide a valid stock ticker')
-    return value.upper()
+    """Provider symbol: equities plus indices (^GSPC), FX (EURUSD=X), futures (ES=F) and crypto (BTC-USD)."""
+    return validate_symbol(value)
 
 
 class ResearchDataHub:

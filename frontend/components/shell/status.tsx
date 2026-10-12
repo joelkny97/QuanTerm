@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '../../lib/api';
 import { CLOCKS, isOpen, localTime } from '../../lib/market-hours';
+import { useStreamStatus } from '../../lib/market-socket';
 import { Icon } from './icons';
 
 /** Exchange clocks; render after mount so server HTML never disagrees with the browser clock. */
@@ -53,4 +54,12 @@ export function ThemeToggle() {
   return <button type="button" className="icon-button theme-toggle" aria-label="Toggle light and dark theme" title="Toggle theme" onClick={toggle}>
     <Icon name="sun" />
   </button>;
+}
+
+/** Market stream connection. Idle until a page subscribes to live prices. */
+export function StreamStatus() {
+  const { socket, upstream } = useStreamStatus();
+  const state = socket === 'open' ? (upstream === 'connected' ? 'ok' : 'warn') : socket === 'offline' ? 'bad' : socket === 'connecting' ? 'warn' : 'idle';
+  const text = socket === 'open' ? (upstream === 'connected' ? 'Stream live' : 'Stream polling') : socket === 'offline' ? 'Stream offline' : socket === 'connecting' ? 'Stream connecting' : 'Stream idle';
+  return <span className="api-status" title="Live market stream (python -m services.stream.server)"><i className={`status-dot ${state}`} aria-hidden="true" />{text}</span>;
 }

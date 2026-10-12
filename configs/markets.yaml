@@ -1,0 +1,111 @@
+# Curated market universe for the Markets home. Symbols use Yahoo Finance conventions.
+# Sessions are regular hours only; exchange holidays and half days are not modeled.
+
+exchanges:
+  NYSE:   {name: New York, region: americas, timezone: America/New_York, open: "09:30", close: "16:00", currency: USD}
+  TSX:    {name: Toronto, region: americas, timezone: America/Toronto, open: "09:30", close: "16:00", currency: CAD}
+  B3:     {name: São Paulo, region: americas, timezone: America/Sao_Paulo, open: "10:00", close: "17:00", currency: BRL}
+  BMV:    {name: Mexico City, region: americas, timezone: America/Mexico_City, open: "08:30", close: "15:00", currency: MXN}
+  LSE:    {name: London, region: emea, timezone: Europe/London, open: "08:00", close: "16:30", currency: GBP}
+  XETRA:  {name: Frankfurt, region: emea, timezone: Europe/Berlin, open: "09:00", close: "17:30", currency: EUR}
+  EPA:    {name: Paris, region: emea, timezone: Europe/Paris, open: "09:00", close: "17:30", currency: EUR}
+  STOXX:  {name: Eurex, region: emea, timezone: Europe/Berlin, open: "09:00", close: "17:30", currency: EUR}
+  BME:    {name: Madrid, region: emea, timezone: Europe/Madrid, open: "09:00", close: "17:30", currency: EUR}
+  MIL:    {name: Milan, region: emea, timezone: Europe/Rome, open: "09:00", close: "17:30", currency: EUR}
+  SIX:    {name: Zurich, region: emea, timezone: Europe/Zurich, open: "09:00", close: "17:30", currency: CHF}
+  TSE:    {name: Tokyo, region: apac, timezone: Asia/Tokyo, open: "09:00", close: "15:30", breaks: [["11:30", "12:30"]], currency: JPY}
+  HKEX:   {name: Hong Kong, region: apac, timezone: Asia/Hong_Kong, open: "09:30", close: "16:00", breaks: [["12:00", "13:00"]], currency: HKD}
+  SSE:    {name: Shanghai, region: apac, timezone: Asia/Shanghai, open: "09:30", close: "15:00", breaks: [["11:30", "13:00"]], currency: CNY}
+  KRX:    {name: Seoul, region: apac, timezone: Asia/Seoul, open: "09:00", close: "15:30", currency: KRW}
+  ASX:    {name: Sydney, region: apac, timezone: Australia/Sydney, open: "10:00", close: "16:00", currency: AUD}
+  NSE:    {name: Mumbai, region: apac, timezone: Asia/Kolkata, open: "09:15", close: "15:30", currency: INR}
+  TWSE:   {name: Taipei, region: apac, timezone: Asia/Taipei, open: "09:00", close: "13:30", currency: TWD}
+  FX:     {name: Global FX, region: global, timezone: America/New_York, kind: fx, currency: USD}
+  CME:    {name: CME Globex, region: global, timezone: America/New_York, kind: globex, currency: USD}
+  CBOE:   {name: Cboe yields, region: americas, timezone: America/New_York, open: "09:30", close: "16:00", currency: USD}
+  CRYPTO: {name: Crypto, region: global, timezone: UTC, kind: always, currency: USD}
+
+groups:
+  indices:
+    label: World indices
+    regions: [americas, emea, apac]
+    instruments:
+      - {symbol: ^GSPC, name: S&P 500, asset_class: index, exchange: NYSE}
+      - {symbol: ^IXIC, name: Nasdaq Composite, asset_class: index, exchange: NYSE}
+      - {symbol: ^DJI, name: Dow Jones Industrial, asset_class: index, exchange: NYSE}
+      - {symbol: ^RUT, name: Russell 2000, asset_class: index, exchange: NYSE}
+      - {symbol: ^GSPTSE, name: S&P/TSX Composite, asset_class: index, exchange: TSX}
+      - {symbol: ^BVSP, name: Ibovespa, asset_class: index, exchange: B3}
+      - {symbol: ^MXX, name: S&P/BMV IPC, asset_class: index, exchange: BMV}
+      - {symbol: ^FTSE, name: FTSE 100, asset_class: index, exchange: LSE}
+      - {symbol: ^GDAXI, name: DAX, asset_class: index, exchange: XETRA}
+      - {symbol: ^FCHI, name: CAC 40, asset_class: index, exchange: EPA}
+      - {symbol: ^STOXX50E, name: Euro Stoxx 50, asset_class: index, exchange: STOXX}
+      - {symbol: ^IBEX, name: IBEX 35, asset_class: index, exchange: BME}
+      - {symbol: FTSEMIB.MI, name: FTSE MIB, asset_class: index, exchange: MIL}
+      - {symbol: ^SSMI, name: SMI, asset_class: index, exchange: SIX}
+      - {symbol: ^N225, name: Nikkei 225, asset_class: index, exchange: TSE}
+      - {symbol: ^HSI, name: Hang Seng, asset_class: index, exchange: HKEX}
+      - {symbol: 000001.SS, name: SSE Composite, asset_class: index, exchange: SSE}
+      - {symbol: ^KS11, name: KOSPI, asset_class: index, exchange: KRX}
+      - {symbol: ^AXJO, name: S&P/ASX 200, asset_class: index, exchange: ASX}
+      - {symbol: ^NSEI, name: Nifty 50, asset_class: index, exchange: NSE}
+      - {symbol: ^TWII, name: TAIEX, asset_class: index, exchange: TWSE}
+  fx:
+    label: FX
+    instruments:
+      - {symbol: EURUSD=X, name: EUR/USD, asset_class: fx, exchange: FX}
+      - {symbol: GBPUSD=X, name: GBP/USD, asset_class: fx, exchange: FX}
+      - {symbol: USDJPY=X, name: USD/JPY, asset_class: fx, exchange: FX, currency: JPY}
+      - {symbol: USDCHF=X, name: USD/CHF, asset_class: fx, exchange: FX, currency: CHF}
+      - {symbol: AUDUSD=X, name: AUD/USD, asset_class: fx, exchange: FX}
+      - {symbol: USDCAD=X, name: USD/CAD, asset_class: fx, exchange: FX, currency: CAD}
+      - {symbol: USDCNY=X, name: USD/CNY, asset_class: fx, exchange: FX, currency: CNY}
+      - {symbol: DX-Y.NYB, name: US Dollar Index, asset_class: fx, exchange: FX}
+  rates:
+    label: Rates
+    instruments:
+      - {symbol: ^IRX, name: US 13-week T-bill yield, asset_class: rate, exchange: CBOE}
+      - {symbol: ^FVX, name: US 5-year yield, asset_class: rate, exchange: CBOE}
+      - {symbol: ^TNX, name: US 10-year yield, asset_class: rate, exchange: CBOE}
+      - {symbol: ^TYX, name: US 30-year yield, asset_class: rate, exchange: CBOE}
+      - {symbol: ZN=F, name: 10-year T-note future, asset_class: future, exchange: CME}
+  commodities:
+    label: Commodities
+    instruments:
+      - {symbol: CL=F, name: WTI crude, asset_class: commodity, exchange: CME}
+      - {symbol: BZ=F, name: Brent crude, asset_class: commodity, exchange: CME}
+      - {symbol: NG=F, name: Natural gas, asset_class: commodity, exchange: CME}
+      - {symbol: GC=F, name: Gold, asset_class: commodity, exchange: CME}
+      - {symbol: SI=F, name: Silver, asset_class: commodity, exchange: CME}
+      - {symbol: HG=F, name: Copper, asset_class: commodity, exchange: CME}
+      - {symbol: ZC=F, name: Corn, asset_class: commodity, exchange: CME}
+  crypto:
+    label: Crypto
+    instruments:
+      - {symbol: BTC-USD, name: Bitcoin, asset_class: crypto, exchange: CRYPTO}
+      - {symbol: ETH-USD, name: Ether, asset_class: crypto, exchange: CRYPTO}
+      - {symbol: SOL-USD, name: Solana, asset_class: crypto, exchange: CRYPTO}
+      - {symbol: XRP-USD, name: XRP, asset_class: crypto, exchange: CRYPTO}
+  futures:
+    label: Index futures
+    instruments:
+      - {symbol: ES=F, name: E-mini S&P 500, asset_class: future, exchange: CME}
+      - {symbol: NQ=F, name: E-mini Nasdaq-100, asset_class: future, exchange: CME}
+      - {symbol: YM=F, name: E-mini Dow, asset_class: future, exchange: CME}
+      - {symbol: RTY=F, name: E-mini Russell 2000, asset_class: future, exchange: CME}
+  headline:
+    label: Headline tape
+    instruments:
+      - {symbol: ^GSPC, name: S&P 500, asset_class: index, exchange: NYSE}
+      - {symbol: ^IXIC, name: Nasdaq, asset_class: index, exchange: NYSE}
+      - {symbol: ^DJI, name: Dow, asset_class: index, exchange: NYSE}
+      - {symbol: ^FTSE, name: FTSE 100, asset_class: index, exchange: LSE}
+      - {symbol: ^GDAXI, name: DAX, asset_class: index, exchange: XETRA}
+      - {symbol: ^N225, name: Nikkei, asset_class: index, exchange: TSE}
+      - {symbol: ^HSI, name: Hang Seng, asset_class: index, exchange: HKEX}
+      - {symbol: EURUSD=X, name: EUR/USD, asset_class: fx, exchange: FX}
+      - {symbol: ^TNX, name: US 10Y, asset_class: rate, exchange: CBOE}
+      - {symbol: CL=F, name: WTI, asset_class: commodity, exchange: CME}
+      - {symbol: GC=F, name: Gold, asset_class: commodity, exchange: CME}
+      - {symbol: BTC-USD, name: Bitcoin, asset_class: crypto, exchange: CRYPTO}

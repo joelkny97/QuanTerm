@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../lib/api';
 import { errorMessage } from '../lib/format';
+import { isSymbol } from '../lib/nav';
 import type { DataSource, MarketRow } from '../lib/types';
 import { StockChart } from './stock-chart';
 import { ErrorBanner } from './ui/feedback';
@@ -72,7 +73,7 @@ export function LiveTicksPage() {
 
   function add() {
     const normalized = symbol.trim().toUpperCase();
-    if (!/^[A-Z][A-Z0-9.\-]{0,19}$/.test(normalized)) {setError('Enter a valid provider ticker.'); return;}
+    if (!isSymbol(normalized)) {setError('Enter a valid provider ticker.'); return;}
     if (subscriptions.length >= 6 || subscriptions.some(s => s.symbol === normalized && s.source === source)) {setError('Select up to six distinct symbol/source pairs.'); return;}
     setSubscriptions(items => [...items, {symbol:normalized, source}]);
   }

@@ -1,8 +1,9 @@
 "use client";
 
 import Link from 'next/link';
-import { FormEvent, useEffect, useState } from 'react';
+import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { api } from '../lib/api';
+import { useLiveTicks } from '../lib/market-socket';
 import { errorMessage, price, signedPercent, tone } from '../lib/format';
 import type { DataSource } from '../lib/types';
 import { Panel } from './ui/panel';
@@ -18,7 +19,7 @@ function updated(quote?: Quote) {
 }
 
 /** Saved watchlist with polled quotes (60s). Live streaming replaces polling once the market hub lands. */
-export function Watchlist() {
+export function Watchlist({ onSelect }: { onSelect?: (symbol: string) => void }) {
   const [tickers, setTickers] = useState<Ticker[]>([]);
   const [quotes, setQuotes] = useState<Quote[]>([]);
   const [sources, setSources] = useState<DataSource[]>([]);
@@ -55,17 +56,20 @@ export function Watchlist() {
       setTickers(result.tickers); setSymbol(''); setRevision(value => value + 1);
     } catch (error) { setError(errorMessage(error, 'Unable to save ticker.')); }
   }
+  const ticks = useLiveTicks(useMemo(() => [...new Set(tickers.map(item => item.symbol))], [tickers]));
   function add(event: FormEvent) { event.preventDefault(); void change({ symbol, source }); }
 
-  return <Panel className="watchlist" label="Market monitor" title="Watchlist" subtitle={refreshing ? 'Refreshing feeds…' : 'Polled every 60s · quotes may be delayed'}
+  return <Panel className="watchlist" label="Market monitor" title="Watchlist" subtitle={refreshing ? 'Refreshing feeds…' : 'Live via market stream where available · otherwise polled every 60s'}
     actions={<button className="secondary" onClick={() => setRevision(value => value + 1)} disabled={refreshing}>Refresh</button>}>
     <div className="table-scroll">
       <table>
         <thead><tr><th>Symbol</th><th className="text">Feed</th><th>Last</th><th>Chg %</th><th>Updated</th><th><span className="visually-hidden">Actions</span></th></tr></thead>
         <tbody>{tickers.map(item => {
-          const quote = quotes.find(value => value.symbol === item.symbol && value.source === item.source);
+          const polled = quotes.find(value => value.symbol === item.symbol && value.source === item.source);
+          const tick = item.source === 'yahoo_quotes' ? ticks.get(item.symbol) : undefined;
+          const quote = tick ? { ...polled, symbol: item.symbol, source: item.source, status: 'ok', price: tick.p, change_percent: tick.cp ?? polled?.change_percent, timestamp: tick.t ?? polled?.timestamp } : polled;
           return <tr key={`${item.source}:${item.symbol}`}>
-            <td><Link className="symbol" href={`/data/historical?symbol=${encodeURIComponent(item.symbol)}`}>{item.symbol}</Link></td>
+            <td>{onSelect ? <button type="button" className="symbol link-button" onClick={() => onSelect(item.symbol)}>{item.symbol}</button> : <Link className="symbol" href={`/?symbol=${encodeURIComponent(item.symbol)}`}>{item.symbol}</Link>}</td>
             <td className="text muted">{item.source.replaceAll('_', ' ')}</td>
             <td>{price(quote?.price)}{quote?.currency && quote.currency !== 'USD' ? ` ${quote.currency}` : ''}</td>
             <td className={tone(quote?.change_percent)}>{signedPercent(quote?.change_percent)}</td>

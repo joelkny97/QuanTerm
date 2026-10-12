@@ -32,7 +32,9 @@ test('rail highlights the section for nested routes only', () => {
 test('command bar resolves pages and symbol commands', () => {
   assert.equal(suggest('bt')[0].href, '/backtest');
   assert.equal(suggest('BT aapl')[0].href, '/backtest?symbol=AAPL');
-  assert.equal(suggest('AAPL <GO>')[0].href, '/data/historical?symbol=AAPL');
+  assert.equal(suggest('AAPL <GO>')[0].href, '/?symbol=AAPL');
+  assert.equal(suggest('^gspc')[0].href, '/?symbol=%5EGSPC');
+  assert.equal(suggest('eurusd=x')[1].href, '/data/historical?symbol=EURUSD%3DX');
   assert.equal(suggest('opt msft')[0].href, '/data/options?symbol=MSFT');
   assert.ok(suggest('library').some(item => item.href === '/library'));
   assert.deepEqual(suggest('BT not a symbol!'), []);
@@ -43,4 +45,10 @@ test('exchange sessions respect local time and weekends', () => {
   assert.equal(isOpen(ny, new Date('2026-10-12T14:00:00Z')), true);  // Mon 10:00 NY
   assert.equal(isOpen(ny, new Date('2026-10-12T21:00:00Z')), false); // Mon 17:00 NY
   assert.equal(isOpen(ny, new Date('2026-10-10T15:00:00Z')), false); // Saturday
+});
+
+test('symbol pattern accepts global instruments', async () => {
+  const { isSymbol } = await import('./nav.ts');
+  for (const value of ['AAPL', '^GSPC', 'EURUSD=X', 'ES=F', 'BTC-USD', '000001.SS', 'DX-Y.NYB']) assert.ok(isSymbol(value), value);
+  for (const value of ['', 'A B', 'AAPL;', '^', 'ES=Z']) assert.ok(!isSymbol(value), value);
 });

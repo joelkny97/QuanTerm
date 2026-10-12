@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { mockMarkets } from './fixtures';
 import { parseMarketData, SAMPLE_CSV } from '../lib/data';
 
 const rows = parseMarketData(SAMPLE_CSV.replaceAll('DEMO', 'AMZN'));
@@ -11,6 +12,7 @@ const dataset = {
 };
 
 test.beforeEach(async ({ page }) => {
+  await mockMarkets(page);
   await page.route('**/api/v1/data/quotes', route => route.fulfill({ json: { quotes: [] } }));
 });
 

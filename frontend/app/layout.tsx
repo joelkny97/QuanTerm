@@ -3,7 +3,7 @@ import Link from "next/link";
 import { CommandBar } from "../components/shell/command-bar";
 import { JobsTray } from "../components/shell/jobs-tray";
 import { RailNav } from "../components/shell/rail-nav";
-import { ApiStatus, MarketClocks, ThemeToggle } from "../components/shell/status";
+import { ApiStatus, MarketClocks, StreamStatus, ThemeToggle } from "../components/shell/status";
 import "../styles/tokens.css";
 import "../styles/base.css";
 import "../styles/shell.css";
@@ -33,6 +33,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         <main id="content" className="workspace">{children}</main>
         <footer className="statusbar">
           <ApiStatus />
+          <StreamStatus />
           <JobsTray />
           <span className="hide-mobile">Yahoo Finance · Alpha Vantage · quotes may be delayed</span>
           <span className="spacer hide-mobile">Paper trading only · no live orders</span>

@@ -12,7 +12,7 @@ import os
 import time
 from datetime import datetime, time as datetime_time, timedelta, timezone
 from typing import Any, AsyncIterable, AsyncIterator, Awaitable, Callable, Dict, Iterable, Iterator, List, Mapping, Optional, Protocol, Sequence, Union
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 from urllib.error import HTTPError
 import urllib.request
 
@@ -335,6 +335,30 @@ class YahooFinanceProvider:
                 "change_percent": (price / float(previous) - 1) * 100 if previous else None,
                 "currency": meta.get("currency"), "exchange": meta.get("exchangeName")}
 
+    def fetch_chart_snapshot(self, symbol: str, config: Mapping[str, Any], *, range_: str = "1d", interval: str = "5m") -> Dict[str, Any]:
+        """Latest quote plus intraday bars from one chart request (used for sparklines and the markets board)."""
+        url = _provider_url(config, "history_path", "/v8/finance/chart/{symbol}", symbol=symbol)
+        params = {"range": range_, "interval": interval, "includePrePost": "false"}
+        request, opener = self._request(url, params, config, urllib.request.urlopen, 8)
+        with _open_with_retries(opener=opener, request=request, timeout=8, provider=self.display_name, max_retries=0, backoff_seconds=0, sleep=time.sleep) as response:
+            payload = json.load(response)
+        result = payload["chart"]["result"][0]
+        meta = result["meta"]
+        price = float(meta["regularMarketPrice"])
+        previous = meta.get("chartPreviousClose", meta.get("previousClose"))
+        quote = (result.get("indicators", {}).get("quote") or [{}])[0]
+        rows = []
+        for index, stamp in enumerate(result.get("timestamp") or []):
+            values = {key: (quote.get(key) or [None] * (index + 1))[index] for key in ("open", "high", "low", "close", "volume")}
+            if values["close"] is None:
+                continue
+            rows.append({"timestamp": _epoch_to_iso(stamp), **values})
+        return {"symbol": symbol, "price": price, "previous_close": float(previous) if previous else None,
+                "change": price - float(previous) if previous else None,
+                "change_percent": (price / float(previous) - 1) * 100 if previous else None,
+                "timestamp": _epoch_to_iso(meta["regularMarketTime"]), "currency": meta.get("currency"),
+                "exchange": meta.get("exchangeName"), "exchange_timezone": meta.get("exchangeTimezoneName"), "rows": rows}
+
     def fetch_options(
         self,
         symbols: Sequence[str],
@@ -597,7 +621,8 @@ def _provider_url(
     **path_values: Any,
 ) -> str:
     base_url = _required_config_value(config, "base_url", "provider")
-    path = str(config.get(path_key, default_path)).format(**path_values)
+    # Index/FX/futures symbols (^GSPC, EURUSD=X) must be percent-encoded in URL paths.
+    path = str(config.get(path_key, default_path)).format(**{key: quote(str(value), safe='.-') for key, value in path_values.items()})
     if path.startswith(("http://", "https://")):
         return path
     return f"{base_url.rstrip('/')}/{path.lstrip('/')}"

@@ -18,7 +18,10 @@ export function isActive(item: NavItem, path: string): boolean {
 
 export interface Command { code: string; label: string; href: string }
 
-const SYMBOL = /^[A-Z^][A-Z0-9.\-=^]{0,19}$/;
+/** Mirrors quanterm.core.instruments.validate_symbol: AAPL, ^GSPC, EURUSD=X, ES=F, BTC-USD, 000001.SS. */
+export const SYMBOL_PATTERN = '\\^?[A-Za-z0-9][A-Za-z0-9.\\-]{0,19}(=[XFxf])?';
+const SYMBOL = new RegExp(`^${SYMBOL_PATTERN}$`);
+export const isSymbol = (value: string) => SYMBOL.test(value);
 
 /** Fixed commands; symbol commands are built from the typed arguments. */
 const PAGES: readonly Command[] = [
@@ -56,7 +59,7 @@ export function suggest(input: string, limit = 7): Command[] {
         out.push({ code: item.label.toUpperCase(), label: item.label, href: item.href });
       }
     }
-    if (SYMBOL.test(head) && !PAGES.some(item => item.code === head)) out.push(WITH_SYMBOL.HIST(head), WITH_SYMBOL.BT(head));
+    if (SYMBOL.test(head) && !PAGES.some(item => item.code === head)) out.push({ code: `${head} <GO>`, label: `${head} overview`, href: `/?symbol=${encodeURIComponent(head)}` }, WITH_SYMBOL.HIST(head), WITH_SYMBOL.BT(head));
   }
   return out.slice(0, limit);
 }

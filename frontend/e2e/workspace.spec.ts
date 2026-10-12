@@ -1,6 +1,8 @@
 import { test, expect } from '@playwright/test';
+import { mockMarkets } from './fixtures';
 
 test.beforeEach(async ({ page }) => {
+  await mockMarkets(page);
   await page.route('**/api/v1/data/quotes', route => route.fulfill({ json: { quotes: [
     {symbol: 'AMZN', source: 'yahoo_quotes', price: 123.45, change_percent: 1.2, timestamp: '2026-01-05T21:00:00Z', status: 'ok'},
   ] } }));
@@ -15,7 +17,7 @@ test('home watchlist is saved and reports create portfolio and execution books',
   await expect(page.getByRole('button', { name: 'Remove TSM yahoo_quotes' })).toBeVisible();
   await page.reload();
   await expect(page.getByRole('button', { name: 'Remove TSM yahoo_quotes' })).toBeVisible();
-  await page.getByRole('link', { name: 'Backtest', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Backtest', exact: true }).click();
   await page.getByRole('button', { name: 'Run backtest' }).click();
   await expect(page.getByRole('status')).toHaveText('Run complete');
   await page.getByRole('link', { name: 'Library', exact: true }).click();

@@ -1,6 +1,8 @@
 import { test, expect } from '@playwright/test';
+import { mockMarkets } from './fixtures';
 
 test.beforeEach(async ({ page }) => {
+  await mockMarkets(page);
   await page.route('**/api/v1/data/quotes', route => route.fulfill({ json: { quotes: [] } }));
 });
 

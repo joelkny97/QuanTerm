@@ -1,7 +1,8 @@
 """Provider-backed daily research data, independent of web frameworks."""
 from __future__ import annotations
 
-import re
+from quanterm.core.calendar import session_close
+from quanterm.core.instruments import exchanges, lookup
 from datetime import date, datetime, time, timedelta, timezone
 from typing import Any, Callable, Dict, Optional
 from zoneinfo import ZoneInfo
@@ -30,15 +31,16 @@ class YahooResearchData:
     def fetch(self, payload: Any, *, live: bool = False) -> Dict[str, Any]:
         if not isinstance(payload, dict):
             raise ValueError("expected a market data request object")
-        symbol = payload.get("symbol", "")
-        if not isinstance(symbol, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9.\-]{0,19}", symbol):
-            raise ValueError("provide a US equity ticker (letters, numbers, dot or hyphen)")
-        symbol = symbol.upper()
+        instrument = lookup(payload.get("symbol", ""))
+        symbol = instrument.symbol
+        venue = exchanges()[instrument.exchange]
         interval = payload.get("interval", "1d")
         if interval not in ("1d", "1wk", "1mo", "1m", "5m", "15m", "30m", "60m", "1h", "90m") or (live and interval != "1d"):
             raise ValueError("unsupported interval; live monitoring uses daily bars")
         now = self.clock().astimezone(timezone.utc)
-        zone = ZoneInfo("America/New_York")
+        zone = ZoneInfo(instrument.timezone)
+        close = session_close(venue)
+        buffered = (datetime.combine(date.min, close) + timedelta(minutes=15)).time() if close < time(23, 45) else close
         today = now.astimezone(zone).date()
         if live:
             start, end = today - timedelta(days=365), today
@@ -70,7 +72,7 @@ class YahooResearchData:
                     raise ValueError("duplicate daily session")
                 seen.add(session)
                 # Preserve event and adjusted-close fields for downstream validation.
-                cutoff = datetime.combine(session, time(16, 15), zone)
+                cutoff = datetime.combine(session, buffered, zone)
                 complete = now >= cutoff if interval == "1d" else True
                 latest = {"row": row, "complete": complete}
                 if complete:
@@ -100,8 +102,8 @@ class YahooResearchData:
             "bar_count": len(completed), "excluded_incomplete": excluded,
             "latest": latest, "backtest_ready": issue is None, "validation_error": issue,
             "assumptions": [
-                "US equities, daily bars, America/New_York; provider data may be delayed",
-                "completed after assumed 16:00 session close plus 15-minute buffer; early closes not modeled",
+                f"{instrument.asset_class} on {venue['name']}, daily bars, {instrument.timezone}; provider data may be delayed",
+                f"completed after the assumed {close.strftime('%H:%M')} local close plus a 15-minute buffer; holidays and early closes not modeled",
                 "fetch time is not the last trade time; latest candle may be from a previous session",
                 "corporate-action accounting is not supported; action metadata is retained",
             ],

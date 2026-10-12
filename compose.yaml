@@ -55,6 +55,17 @@ services:
     command: ["celery", "-A", "quanterm.tasks.celery_app", "beat", "--loglevel", "INFO", "--schedule", "/tmp/celerybeat-schedule"]
     depends_on: *api-deps
     restart: unless-stopped
+  stream:
+    build: *api-build
+    environment:
+      <<: *api-env
+      QUANTERM_STREAM_HOST: 0.0.0.0
+      QUANTERM_STREAM_PORT: "5002"
+    command: ["python", "-m", "services.stream.server"]
+    ports:
+      - "127.0.0.1:${STREAM_PORT:-5002}:5002"
+    depends_on: *api-deps
+    restart: unless-stopped
   frontend:
     build:
       context: .
