@@ -51,7 +51,8 @@ export function ResearchLab() {
 
   useEffect(() => {
     const requested = (params.get('symbols') ?? '').split(',').map(value => value.trim().toUpperCase()).filter(isSymbol).slice(0, 8);
-    if (requested.length) setInstruments(requested.map(symbol => ({ symbol })));
+    const datasetIds = (params.get('datasets') ?? '').split(',');
+    if (requested.length) setInstruments(requested.map((symbol, index) => /^[a-f0-9]{32}$/.test(datasetIds[index] ?? '') ? { symbol, dataset_id: datasetIds[index] } : { symbol }));
     Promise.all([api<Catalog>('v1/research/blocks'), api<{ datasets: DatasetSummary[] }>('v1/datasets'), api<{ sessions: Session[] }>('v1/research/sessions')])
       .then(([blocks, saved, list]) => { setCatalog(blocks); setDatasets(saved.datasets); setSessions(list.sessions); })
       .catch(e => setError(errorMessage(e, 'Research service unavailable.')));

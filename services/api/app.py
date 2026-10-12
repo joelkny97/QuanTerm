@@ -21,6 +21,7 @@ from .trading import trading_routes
 from .objects import object_routes
 from .markets import market_routes
 from .research import research_routes
+from .connectors import connector_routes
 from quanterm.storage import ResearchStore
 from quanterm.storage.strategies import StrategyStore
 from quanterm.strategies.builder import strategy_catalog
@@ -51,6 +52,7 @@ def create_app(job_service: Optional[JobQueue] = None, market_data: Optional[Yah
     app.register_blueprint(trading_routes(database, data_hub))
     app.register_blueprint(market_routes(board))
     app.register_blueprint(research_routes(database))
+    app.register_blueprint(connector_routes(database))
     app.extensions["research_jobs"] = jobs
     app.register_blueprint(object_routes(database, jobs, app.extensions["paper_jobs"]))
     data_service = market_data

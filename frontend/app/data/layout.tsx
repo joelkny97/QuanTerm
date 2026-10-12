@@ -6,11 +6,12 @@ const TABS = [
   { href: '/data/live', label: 'Live daily' },
   { href: '/data/stream', label: 'Tick stream' },
   { href: '/data/options', label: 'Options' },
+  { href: '/data/connectors', label: 'Connectors' },
 ] as const;
 
 export default function DataLayout({ children }: { children: React.ReactNode }) {
   return <div className="page">
-    <PageHeading eyebrow="Data desk" title="Market data" description="Fetch history, watch the live session, stream ticks and inspect option chains." />
+    <PageHeading eyebrow="Data desk" title="Market data" description="Fetch history, stream ticks, inspect option chains and pull in files, URLs, FRED macro series and crypto candles." />
     <RouteTabs items={TABS} label="Data views" />
     {children}
   </div>;
