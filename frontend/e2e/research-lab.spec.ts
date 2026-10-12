@@ -95,3 +95,24 @@ test('ML mode trains a validated model and backtests it as a strategy', async ({
   await expect(page.getByRole('status')).toHaveText('Run complete', { timeout: 30000 });
   await expect(page.getByRole('heading', { name: `${symbol} · model` })).toBeVisible();
 });
+
+test('custom code mode checks, evaluates and backtests an SDK strategy module', async ({ page, request }) => {
+  const symbol = `SDK${Date.now() % 100000}`;
+  const created = await request.post('/api/v1/datasets', { data: { symbol, interval: '1d', backtest_ready: true, rows: bars(symbol, 0).concat(bars(symbol, 0).map((row, i) => ({ ...row, timestamp: new Date(Date.UTC(2024, 8, 17) + i * 864e5).toISOString().slice(0, 10) }))) } });
+  const datasetId = (await created.json()).id;
+  await page.goto(`/research?symbols=${symbol}&datasets=${datasetId}`);
+  await page.getByRole('button', { name: 'Custom code', exact: true }).click();
+  await expect(page.getByLabel('Custom strategy')).toHaveValue('trend_vol_filter:TrendVolFilter');
+  await page.getByLabel('Parameter slow').fill('60');
+  await page.getByRole('button', { name: 'Run contract check' }).click();
+  await expect(page.getByRole('heading', { name: 'Contract check passed' })).toBeVisible();
+  await expect(page.getByText('past weights are unaffected by future bars')).toBeVisible();
+  await page.getByRole('button', { name: 'Evaluate strategy' }).click();
+  await expect(page.getByRole('heading', { name: 'Forward returns after entries' })).toBeVisible({ timeout: 30000 });
+  await expect(page.getByRole('figure', { name: `${symbol} signal chart` })).toBeVisible();
+  await page.getByRole('button', { name: 'Send to backtest →' }).click();
+  await expect(page).toHaveURL(/\/backtest\?strategy=/);
+  await page.getByRole('button', { name: 'Run backtest' }).click();
+  await expect(page.getByRole('status')).toHaveText('Run complete', { timeout: 30000 });
+  await expect(page.getByRole('heading', { name: `${symbol} · custom` })).toBeVisible();
+});

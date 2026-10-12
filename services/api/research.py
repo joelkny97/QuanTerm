@@ -18,7 +18,7 @@ TESTS = [
 
 def research_routes(store):
     api = Blueprint('research', __name__)
-    queues = {'research_eval': make_jobs(store, 'research_eval'), 'research_stats': make_jobs(store, 'research_stats'), 'ml_train': make_jobs(store, 'ml_train'), 'forecast': make_jobs(store, 'forecast')}
+    queues = {'research_eval': make_jobs(store, 'research_eval'), 'research_stats': make_jobs(store, 'research_stats'), 'ml_train': make_jobs(store, 'ml_train'), 'forecast': make_jobs(store, 'forecast'), 'research_custom': make_jobs(store, 'research_custom')}
     sessions, strategies = SessionStore(store), StrategyStore(store)
 
     @api.record_once
@@ -161,5 +161,38 @@ def research_routes(store):
         if result is None:
             raise KeyError(key)
         return jsonify(result)
+
+    # Custom strategy SDK ---------------------------------------------------------------------
+    from quanterm.sdk import loader as sdk_loader
+    from quanterm.sdk.check import check as sdk_check
+
+    def sdk_listing(reload=False):
+        found = sdk_loader.discover(reload=reload)
+        return {'path': found['path'], 'strategies': [sdk_loader.describe(info) for info in found['strategies'].values()],
+                'errors': [{'file': name, 'error': error} for name, error in found['errors'].items()]}
+
+    @api.get('/v1/sdk/strategies')
+    def sdk_list():
+        return jsonify(sdk_listing())
+
+    @api.post('/v1/sdk/reload')
+    def sdk_reload():
+        return jsonify(sdk_listing(reload=True))
+
+    @api.post('/v1/sdk/check')
+    def sdk_run_check():
+        data = body()
+        return jsonify(sdk_check(sdk_loader.get(data.get('key')), data.get('params') or {}))
+
+    @api.post('/v1/sdk/evaluate')
+    def sdk_evaluate():
+        return jsonify(queues['research_custom'].submit([], lab.validate_custom(body()))), 202
+
+    @api.post('/v1/sdk/to-strategy')
+    def sdk_to_strategy():
+        data = body()
+        definition = {'kind': 'custom', 'key': data.get('key'), 'params': data.get('params') or {}}
+        name = data.get('name') or sdk_loader.get(data.get('key')).name or data.get('key')
+        return jsonify(strategies.save(name, definition)), 201
 
     return api

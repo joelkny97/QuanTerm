@@ -73,11 +73,13 @@ def _lab(kind: str) -> JobKind:
     """Research-lab jobs: validated request dicts in, chart-ready result documents out."""
     def run(params: Dict[str, Any], progress: Progress, store: Any = None) -> Dict[str, Any]:
         from quanterm.research import lab
-        return (lab.run_evaluate if kind == 'research_eval' else lab.run_stats)(params['request'], store=store, progress=progress)
+        runner = {'research_eval': lab.run_evaluate, 'research_stats': lab.run_stats, 'research_custom': lab.run_custom}[kind]
+        return runner(params['request'], store=store, progress=progress)
 
     def describe(request: Dict[str, Any]) -> Dict[str, str]:
         symbols = ','.join(item['symbol'] for item in request['instruments'])[:60]
-        return {'symbol': symbols, 'strategy': 'rules' if kind == 'research_eval' else f"stats:{request['test']}"}
+        strategy = {'research_eval': 'rules', 'research_custom': f"custom:{request.get('key', '')}"}.get(kind) or f"stats:{request['test']}"
+        return {'symbol': symbols, 'strategy': strategy[:80]}
 
     return JobKind(name=kind, queue='research', encode=lambda rows, request: {'request': request}, describe=describe, run=run,
                    complete=lambda store, key, result: _results(store).save(key, kind, result), load=lambda store, key: _results(store).get(key))
@@ -113,7 +115,7 @@ FORECAST = JobKind(name='forecast', queue='research', encode=lambda rows, reques
                    describe=lambda request: {'symbol': str(request.get('symbol') or (request.get('instrument') or {}).get('symbol') or request['type'])[:60], 'strategy': f"forecast:{request['type']}"},
                    run=_forecast_run, complete=_forecast_complete, load=lambda store, key: _results(store).get(key))
 
-KINDS: Dict[str, JobKind] = {kind.name: kind for kind in (RESEARCH, PAPER, _lab('research_eval'), _lab('research_stats'), ML_TRAIN, FORECAST)}
+KINDS: Dict[str, JobKind] = {kind.name: kind for kind in (RESEARCH, PAPER, _lab('research_eval'), _lab('research_stats'), _lab('research_custom'), ML_TRAIN, FORECAST)}
 
 SAFE_ERRORS = (ValueError, KeyError, TypeError, OverflowError)
 

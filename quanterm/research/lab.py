@@ -141,3 +141,47 @@ def to_definition(pipeline: Dict[str, Any]) -> Dict[str, Any]:
     if block_registry.cross_symbols(pipeline):
         raise ValueError('pipelines with cross-instrument blocks can be researched but not yet backtested; remove ratio/spread/corr/beta blocks to save')
     return {'kind': 'pipeline', 'blocks': pipeline['blocks'], 'signal': pipeline['signal'], **({'score': pipeline['score']} if pipeline.get('score') else {})}
+
+
+def validate_custom(payload: Any) -> Dict[str, Any]:
+    from quanterm.sdk import loader
+    if not isinstance(payload, dict):
+        raise ValueError('expected a JSON object')
+    instruments = parse_instruments(payload.get('instruments'))
+    start, end = _dates(payload)
+    cls = loader.get(payload.get('key'))
+    params = payload.get('params') or {}
+    if not isinstance(params, dict):
+        raise ValueError('params must be an object')
+    cls.build_params(params)
+    missing = [symbol for symbol in cls.universe if symbol not in {item['symbol'] for item in instruments}]
+    if missing:
+        raise ValueError(f'this strategy also reads {", ".join(missing)}; add it to the instruments')
+    return {'instruments': instruments, 'start': start, 'end': end, 'key': payload['key'], 'params': params}
+
+
+def run_custom(request: Dict[str, Any], *, store: Any, fetch: Callable = default_fetch, progress: Progress = lambda *_: None) -> Dict[str, Any]:
+    """Run an SDK strategy on the primary instrument and score its weights like a rules pipeline."""
+    from quanterm.sdk import Panel, loader
+    panel_frames, sources = load_panel(request['instruments'], store=store, fetch=_saving(fetch, store), start=request['start'], end=request['end'], progress=progress)
+    primary = request['instruments'][0]['symbol']
+    cls = loader.get(request['key'])
+    strategy = cls(cls.build_params(request['params']))
+    panel = Panel(panel_frames, primary)
+    progress(0.6, f'running {cls.name or cls.__name__}')
+    strategy.fit(panel)
+    weights = strategy.signals(panel)
+    if not isinstance(weights, pd.Series):
+        raise ValueError('signals must return a pandas Series')
+    frame = panel_frames[primary]
+    position = weights.reindex(frame.index).astype(float).clip(0, 1)
+    held = position.fillna(0)
+    change = held.diff().fillna(held)
+    panes = [{'id': name, 'label': name, 'values': _series(pd.Series(values, dtype=float).reindex(frame.index))} for name, values in list(strategy.features(panel).items())[:MAX_PANES]]
+    result = {'symbol': primary, 'source': sources[primary], 'timestamps': _labels(frame.index), 'close': _series(frame['close']), 'overlays': [], 'panes': panes, 'conditions': [],
+              'position': _series(position, 3), 'entries': [int(i) for i in (change > 0).to_numpy().nonzero()[0]], 'exits': [int(i) for i in (change < 0).to_numpy().nonzero()[0]],
+              'diagnostics': diagnose(frame['close'], position)}
+    return {'kind': 'evaluate', 'as_of': datetime.now(timezone.utc).isoformat(), 'pipeline': None, 'custom': {'key': request['key'], 'name': cls.name or cls.__name__, 'params': request['params']},
+            'results': [result], 'correlation': correlation(closes(panel_frames)) if len(panel_frames) > 1 else None,
+            'assumptions': ['Weights come from your strategy module on completed daily bars; diagnostics apply them from the next bar (close to close, no costs).',
+                            'Run the contract check before trusting results: it detects lookahead on synthetic data.']}

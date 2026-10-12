@@ -81,6 +81,15 @@ class StrategyBuilder:
         if not isinstance(definition, dict) or not isinstance(definition.get('kind'), str):
             raise ValueError('strategy definition requires a kind')
         kind = definition['kind']
+        if kind == 'custom':
+            if set(definition) - {'kind', 'key', 'params'}:
+                raise ValueError('unknown custom strategy fields')
+            params = definition.get('params') or {}
+            if not isinstance(params, dict):
+                raise ValueError('custom strategy params must be an object')
+            from .custom import CustomStrategy
+            CustomStrategy(definition.get('key'), params)  # Fail early: unknown module, bad params or multi-instrument universe.
+            return {'kind': 'custom', 'key': definition['key'], 'params': params}
         if kind == 'model':
             if set(definition) - {'kind', 'model_id', 'threshold'}:
                 raise ValueError('unknown model strategy fields')
@@ -130,7 +139,7 @@ class StrategyBuilder:
 
     @staticmethod
     def mode_of(definition):
-        return 'single' if definition['kind'] in ('combine', 'pipeline', 'model') else REGISTRY[definition['kind']].mode
+        return 'single' if definition['kind'] in ('combine', 'pipeline', 'model', 'custom') else REGISTRY[definition['kind']].mode
 
     @property
     def mode(self):
@@ -144,6 +153,9 @@ class StrategyBuilder:
 
     @classmethod
     def _build(cls, definition):
+        if definition['kind']=='custom':
+            from .custom import CustomStrategy
+            return CustomStrategy(definition['key'], definition.get('params'))
         if definition['kind']=='model':
             from .model import ModelStrategy
             return ModelStrategy(definition['model_id'], definition.get('threshold'))

@@ -234,3 +234,12 @@
 .confusion span.ok { background: var(--up-soft); color: var(--up); }
 .confusion span.bad { background: var(--down-soft); color: var(--down); }
 .book-form fieldset, fieldset.book-form { border: 0; margin: 0; min-width: 0; }
+
+/* Custom strategy SDK */
+.check-report { list-style: none; margin: 0; padding: 8px 14px 14px; display: grid; gap: 4px; }
+.check-report li { display: grid; grid-template-columns: 44px 130px minmax(0, 1fr); gap: 10px; align-items: baseline; font-size: 12px; }
+.check-report b { font: 600 10px var(--font-mono); }
+.check-report li.ok b { color: var(--up); }
+.check-report li.bad b, .check-report li.bad span { color: var(--down); }
+.check-report small { color: var(--muted); font-size: 11px; }
+.traceback { margin: 6px 0 0; padding: 8px; background: var(--surface-2); border-radius: var(--radius-sm); font: 10px/1.5 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink-2); }

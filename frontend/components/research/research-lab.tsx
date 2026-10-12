@@ -13,13 +13,14 @@ import { JobProgress } from '../ui/job-progress';
 import { Panel } from '../ui/panel';
 import { ButtonTabs } from '../ui/tabs';
 import { PipelineEditor } from './pipeline-editor';
+import { CustomLab } from './custom-lab';
 import { MlLab } from './ml-lab';
 import { EvaluateResults, StatsResults } from './results';
 
-type Mode = 'rules' | 'stats' | 'ml';
+type Mode = 'rules' | 'stats' | 'ml' | 'custom';
 type ResearchJob = Job & { result?: EvaluateResult | StatsResult | null };
 type DatasetSummary = { id: string; symbol: string; source: string; row_count: number; created_at: string };
-const MODES = [['rules', 'Rules builder'], ['stats', 'Statistics'], ['ml', 'ML model']] as const;
+const MODES = [['rules', 'Rules builder'], ['stats', 'Statistics'], ['ml', 'ML model'], ['custom', 'Custom code']] as const;
 const TRANSFORMS = [['log_price', 'Log price'], ['price', 'Price'], ['returns', 'Returns']] as const;
 
 /** Calendar date in the viewer's time zone (UTC dates can run a day ahead of exchanges). */
@@ -113,7 +114,7 @@ export function ResearchLab() {
     try {
       const saved = await api<Session>(`v1/research/sessions/${id}`);
       setSession({ id: saved.id, name: saved.name }); setSessionName(saved.name);
-      setMode(saved.mode === 'stats' ? 'stats' : saved.mode === 'ml' ? 'ml' : 'rules');
+      setMode(saved.mode === 'stats' || saved.mode === 'ml' || saved.mode === 'custom' ? saved.mode : 'rules');
       const s = saved.state;
       if (s.instruments?.length) setInstruments(s.instruments);
       if (s.start) setStart(s.start);
@@ -178,7 +179,7 @@ export function ResearchLab() {
       <ButtonTabs label="Research mode" items={MODES} active={mode} onSelect={value => { setMode(value); setResult(null); setJob(null); }} disabled={busy} />
       {error && <ErrorBanner onDismiss={() => setError('')}>{error}</ErrorBanner>}
       {notice && <p className="fineprint" role="status">{notice}</p>}
-      {mode === 'ml' ? <MlLab catalog={catalog} instruments={instruments} start={start} end={end} /> : <>
+      {mode === 'ml' ? <MlLab catalog={catalog} instruments={instruments} start={start} end={end} /> : mode === 'custom' ? <CustomLab instruments={instruments} start={start} end={end} /> : <>
       {mode === 'rules' ? <Panel title="Pipeline" subtitle="Blocks run top to bottom on completed daily bars"
         actions={<label className="template-picker">Template<select aria-label="Pipeline template" value="" onChange={event => { const template = TEMPLATES[Number(event.target.value)]; if (template) { setPipeline(template.pipeline(symbols[1])); setResult(null); } }}>
           <option value="">Start from…</option>{TEMPLATES.map((template, index) => <option key={template.name} value={index}>{template.name}</option>)}

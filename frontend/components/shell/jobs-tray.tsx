@@ -8,7 +8,7 @@ import { JobProgress } from '../ui/job-progress';
 
 type Activity = { backend: 'local' | 'celery'; jobs: Job[] };
 const ACTIVE = new Set(['queued', 'running']);
-const KIND_LABELS: Record<string, string> = { research: 'Backtest', paper: 'Paper', research_eval: 'Research', research_stats: 'Statistics', ml_train: 'ML training', forecast: 'Forecast' };
+const KIND_LABELS: Record<string, string> = { research: 'Backtest', paper: 'Paper', research_eval: 'Research', research_stats: 'Statistics', ml_train: 'ML training', forecast: 'Forecast', research_custom: 'Custom strategy' };
 
 /** Status-bar summary of background jobs. Polls faster only while jobs are active. */
 export function JobsTray() {
