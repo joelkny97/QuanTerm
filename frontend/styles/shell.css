@@ -116,3 +116,21 @@
   :root[data-rail="collapsed"] .rail a span { position: static; width: auto; height: auto; clip: auto; }
   .rail-toggle, .statusbar .hide-mobile { display: none; }
 }
+
+/* Jobs tray */
+.jobs-tray > button { display: flex; align-items: center; gap: 6px; border: 0; background: none; padding: 0 4px; color: var(--muted); font: inherit; }
+.jobs-tray > button.busy, .jobs-tray > button:hover { color: var(--accent-text); }
+.jobs-panel {
+  position: fixed; left: 10px; bottom: calc(var(--statusbar-h) + 6px); z-index: 40; width: min(420px, calc(100vw - 20px));
+  background: var(--surface-2); border: 1px solid var(--line-strong); border-radius: var(--radius); box-shadow: 0 10px 30px #0009;
+  font-family: var(--font-ui); white-space: normal; color: var(--ink);
+}
+.jobs-panel-head, .jobs-panel-foot { display: flex; justify-content: space-between; gap: 10px; padding: 9px 12px; font-size: 12px; }
+.jobs-panel-head { border-bottom: 1px solid var(--line); }
+.jobs-panel-head span { color: var(--muted); font-size: 11px; }
+.jobs-panel-foot { border-top: 1px solid var(--line); }
+.jobs-panel ul { list-style: none; margin: 0; padding: 0; max-height: 320px; overflow: auto; }
+.jobs-panel li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 10px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+.jobs-panel li div { min-width: 0; }
+.jobs-panel li strong { display: block; font: 600 12px var(--font-mono); }
+.jobs-panel li span, .jobs-panel li small { display: block; font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

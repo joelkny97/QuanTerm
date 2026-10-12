@@ -5,6 +5,7 @@ import Link from "next/link";
 import { SavedStrategyPicker, type SavedStrategy } from "../../components/saved-strategies";
 import { EquityChart } from "../../components/equity-chart";
 import { ErrorBanner, KpiTile } from "../../components/ui/feedback";
+import { JobProgress } from "../../components/ui/job-progress";
 import { PageHeading, Panel } from "../../components/ui/panel";
 import { strategyDocs } from "../../lib/strategies";
 import { DATASET_KEY } from "../../lib/dataset";
@@ -33,6 +34,7 @@ export default function BacktestPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
+  const [activeJob, setActiveJob] = useState<string | null>(null);
   const [error, setError] = useState("");
   const controller = useRef<AbortController | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -74,10 +76,12 @@ export default function BacktestPage() {
 
   async function watchJob(jobId: string, signal: AbortSignal) {
     setSelectedId(jobId);
-    for (let attempts = 0; attempts < 120; attempts++) {
+    for (let attempts = 0; attempts < 240; attempts++) {
       const job = await api<Job>(`v1/jobs/${jobId}`, { signal });
-      setStatus(job.status === "queued" ? "Queued for research…" : "Running backtest…");
+      setActiveJob(job.status === "queued" || job.status === "running" ? jobId : null);
+      setStatus(job.status === "queued" ? "Queued for a worker…" : `Running backtest${job.stage && job.stage !== "running" ? ` · ${job.stage}` : ""}…`);
       if (job.status === "failed") throw new Error(job.error || "The backtest failed.");
+      if (job.status === "cancelled") throw new Error("The run was cancelled.");
       if (job.status === "succeeded") {
         const result = await api<Report>(`v1/runs/${jobId}`, { signal });
         setReport(result); setReportId(jobId); setStatus("Run complete");
@@ -101,7 +105,7 @@ export default function BacktestPage() {
       await watchJob(job.id, abort.signal);
     } catch (error) {
       if (!abort.signal.aborted) { setError(errorMessage(error, "Unable to run backtest.")); setStatus(""); }
-    } finally { if (!abort.signal.aborted) { setBusy(false); await refresh(); } }
+    } finally { setActiveJob(null); if (!abort.signal.aborted) { setBusy(false); await refresh(); } }
   }
 
   async function openJob(job: Job) {
@@ -109,7 +113,13 @@ export default function BacktestPage() {
     setBusy(true); setError("");
     try { await watchJob(job.id, abort.signal); }
     catch (error) { if (!abort.signal.aborted) { setError(errorMessage(error, "Unable to open run.")); setStatus(""); } }
-    finally { if (!abort.signal.aborted) { setBusy(false); await refresh(); } }
+    finally { setActiveJob(null); if (!abort.signal.aborted) { setBusy(false); await refresh(); } }
+  }
+
+  async function cancelRun() {
+    if (!activeJob) return;
+    try { await api(`v1/jobs/${activeJob}/cancel`, { method: "POST", body: "{}" }); }
+    catch (error) { setError(errorMessage(error, "Unable to cancel the run.")); }
   }
 
   async function importFile(event: ChangeEvent<HTMLInputElement>) {
@@ -155,13 +165,13 @@ export default function BacktestPage() {
           </form>
         </Panel>
         <Panel title="Recent runs" actions={<button className="text-button" onClick={refresh}>Refresh</button>}>
-          {jobs.length ? <ul className="run-list">{jobs.map(job => <li key={job.id}><button disabled={busy} onClick={() => openJob(job)} className={job.id === selectedId ? "selected" : ""}><div><strong>{job.symbol}</strong><span>{strategyName(job.strategy)}</span></div><span className={`run-state ${job.status}`}>{job.status}</span></button></li>)}</ul> : <p className="empty-small">Your submitted runs will appear here.</p>}
+          {jobs.length ? <ul className="run-list">{jobs.map(job => <li key={job.id}><button disabled={busy} onClick={() => openJob(job)} className={job.id === selectedId ? "selected" : ""}><div><strong>{job.symbol}</strong><span>{strategyName(job.strategy)}</span></div><JobProgress job={job} /></button></li>)}</ul> : <p className="empty-small">Your submitted runs will appear here.</p>}
           <p className="retention">Completed reports and books are saved to the <Link className="text-link" href="/library">library</Link>.</p>
         </Panel>
       </aside>
       <div className="results-column">
         {error && <ErrorBanner title="Unable to complete request" onDismiss={() => setError("")}>{error}</ErrorBanner>}
-        <div className="results-heading"><div><span className="section-label">Research results</span><h2>{report ? `${report.manifest.config.symbol} · ${strategyName(report.manifest.config.strategy)}` : "Your next experiment starts here"}</h2></div>{report && <button className="secondary" onClick={() => downloadJson(`quanterm-${report.manifest.config.symbol}-${reportId || "run"}.json`, report)}>Export JSON <span aria-hidden="true">↓</span></button>}</div>
+        <div className="results-heading"><div><span className="section-label">Research results</span><h2>{report ? `${report.manifest.config.symbol} · ${strategyName(report.manifest.config.strategy)}` : "Your next experiment starts here"}</h2></div>{activeJob && <button className="secondary" onClick={() => void cancelRun()}>Cancel run</button>}{report && !activeJob && <button className="secondary" onClick={() => downloadJson(`quanterm-${report.manifest.config.symbol}-${reportId || "run"}.json`, report)}>Export JSON <span aria-hidden="true">↓</span></button>}</div>
         <div className={`run-progress ${busy ? "is-running" : ""}`} role="status" aria-live="polite">{busy && <span className="spinner" />}{status || (report ? `${report.manifest.bar_count} observations · ${report.manifest.config.exchange_timezone}` : "Choose a strategy and run the synthetic sample, or import your data.")}</div>
         {report && finalBook ? <>
           <div className="metrics-grid">

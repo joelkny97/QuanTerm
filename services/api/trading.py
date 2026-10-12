@@ -2,7 +2,7 @@
 from flask import Blueprint, jsonify, request
 from types import SimpleNamespace
 from quanterm.research.paper import PaperConfig, paper_backtest, aligned_data
-from services.api.jobs import ResearchJobs, JobCapacityError
+from services.api.jobs import JobCapacityError, make_jobs
 from quanterm.feeds.live import LiveSessions
 from quanterm.feeds.chart_history import ChartHistory
 from quanterm.storage.multi import MultiBookStore
@@ -18,7 +18,7 @@ def trading_routes(store, hub):
     def run_paper(rows, context, **kwargs):
         return paper_backtest(context.book, {r['instrument_id']:r['rows'] for r in rows}, context.config)
 
-    jobs = ResearchJobs(runner=run_paper, on_complete=books.save_report)
+    jobs = make_jobs(store, 'paper', runner=run_paper, on_complete=books.save_report)
 
     @api.record_once
     def register(state):
@@ -67,6 +67,16 @@ def trading_routes(store, hub):
         if result is None:
             books.report(key)
             result = {'id':key, 'status':'succeeded'}
+        return jsonify(result)
+
+    @api.post('/v1/paper-jobs/<key>/cancel')
+    def cancel(key):
+        try:
+            result = jobs.cancel(key)
+        except ValueError as exc:
+            return jsonify(error=str(exc)), 409
+        if result is None:
+            return jsonify(error='job not found'), 404
         return jsonify(result)
 
     @api.get('/v1/paper-runs/<key>')

@@ -13,23 +13,47 @@ services:
       timeout: 5s
       retries: 12
     restart: unless-stopped
+  redis:
+    image: redis:7-bookworm
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    restart: unless-stopped
   api:
-    build:
+    build: &api-build
       context: .
       dockerfile: docker/api.Dockerfile
       target: runtime
-    environment:
+    environment: &api-env
       DATABASE_URL: postgresql://quanterm:${POSTGRES_PASSWORD}@db:5432/quanterm
       ALPHAVANTAGE_API_KEY: ${ALPHAVANTAGE_API_KEY:-}
       QUANTERM_SOURCES_CONFIG: /app/configs/api_sources.yaml
-    depends_on:
+      QUANTERM_BROKER_URL: redis://redis:6379/0
+    depends_on: &api-deps
       db:
+        condition: service_healthy
+      redis:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5001/health', timeout=3)"]
       interval: 10s
       timeout: 5s
       retries: 12
+    restart: unless-stopped
+  worker:
+    build: *api-build
+    environment: *api-env
+    command: ["celery", "-A", "quanterm.tasks.celery_app", "worker", "-Q", "backtest,research,data", "-c", "2", "--loglevel", "INFO"]
+    depends_on: *api-deps
+    restart: unless-stopped
+  beat:
+    build: *api-build
+    environment: *api-env
+    command: ["celery", "-A", "quanterm.tasks.celery_app", "beat", "--loglevel", "INFO", "--schedule", "/tmp/celerybeat-schedule"]
+    depends_on: *api-deps
     restart: unless-stopped
   frontend:
     build:

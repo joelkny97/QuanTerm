@@ -2,8 +2,8 @@ import { NextRequest } from "next/server";
 
 const id = '[a-f0-9]{32}';
 const formats = '(csv|json|jsonl|parquet|sqlite)';
-const getRoutes = new RegExp(`^(v1/paper-runs|v1/paper-jobs/${id}|v1/paper-runs/${id}|v1/portfolio-books/${id}/backtests|v1/live-sessions/${id}|v1/portfolio-books|v1/portfolio-books/${id}|health|v1/strategies/${id}|v1/strategies|v1/jobs|v1/jobs/${id}|v1/runs/${id}|v1/sources|v1/watchlist|v1/datasets|v1/datasets/${id}|v1/datasets/${id}/export/${formats}|v1/reports|v1/books|v1/books/(portfolios|orderbooks)/${id}|v1/runs/${id}/tables/(inputs|signals|fills|snapshots)/${formats})$`);
-const postRoutes = /^(v1\/strategies|v1\/live-sessions|v1\/live-sessions\/[a-f0-9]{32}\/stop|v1\/portfolio-books|v1\/portfolio-books\/[a-f0-9]{32}\/(backtests|instruments|orders|fills|cancel|marks)|v1\/risk\/(kelly|tail-risk|position-size|volatility-target|portfolio|minimum-variance)|v1\/backtests\/jobs|v1\/data\/(history|live|quotes|options|import)|v1\/watchlist|v1\/datasets|v1\/portfolios)$/;
+const getRoutes = new RegExp(`^(v1/job-activity|v1/workers|v1/paper-runs|v1/paper-jobs/${id}|v1/paper-runs/${id}|v1/portfolio-books/${id}/backtests|v1/live-sessions/${id}|v1/portfolio-books|v1/portfolio-books/${id}|health|v1/strategies/${id}|v1/strategies|v1/jobs|v1/jobs/${id}|v1/runs/${id}|v1/sources|v1/watchlist|v1/datasets|v1/datasets/${id}|v1/datasets/${id}/export/${formats}|v1/reports|v1/books|v1/books/(portfolios|orderbooks)/${id}|v1/runs/${id}/tables/(inputs|signals|fills|snapshots)/${formats})$`);
+const postRoutes = /^(v1\/(jobs|paper-jobs)\/[a-f0-9]{32}\/cancel|v1\/strategies|v1\/live-sessions|v1\/live-sessions\/[a-f0-9]{32}\/stop|v1\/portfolio-books|v1\/portfolio-books\/[a-f0-9]{32}\/(backtests|instruments|orders|fills|cancel|marks)|v1\/risk\/(kelly|tail-risk|position-size|volatility-target|portfolio|minimum-variance)|v1\/backtests\/jobs|v1\/data\/(history|live|quotes|options|import)|v1\/watchlist|v1\/datasets|v1\/portfolios)$/;
 
 const editRoutes = new RegExp(`^v1/portfolio-books/${id}/(instruments|orders)/${id}$|^v1/(strategies|datasets|portfolio-books|runs|paper-runs)/${id}$|^v1/books/(portfolios|orderbooks)/${id}$`);
 

@@ -15,7 +15,7 @@ from quanterm.risk import binary_kelly
 from quanterm.risk.calculators import historical_tail_risk, stop_position_size, volatility_target, portfolio_risk, minimum_variance_weights
 from quanterm.strategies import STRATEGIES
 from quanterm.feeds.market_data import YahooResearchData, MarketDataProviderError
-from .jobs import JobCapacityError, ResearchJobs
+from .jobs import JobCapacityError, JobQueue, make_jobs, worker_status
 from .workspace import workspace_routes
 from .trading import trading_routes
 from .objects import object_routes
@@ -37,14 +37,14 @@ def _backtest_input(payload: Any) -> Tuple[list[Dict[str, Any]], ResearchConfig]
     return payload["rows"], ResearchConfig(**payload["config"])
 
 
-def create_app(job_service: Optional[ResearchJobs] = None, market_data: Optional[YahooResearchData] = None, store: Optional[ResearchStore] = None, hub: Optional[ResearchDataHub] = None) -> Flask:
+def create_app(job_service: Optional[JobQueue] = None, market_data: Optional[YahooResearchData] = None, store: Optional[ResearchStore] = None, hub: Optional[ResearchDataHub] = None) -> Flask:
     app = Flask(__name__)
     app.config["MAX_CONTENT_LENGTH"] = 1_000_000
     database = store if store is not None else ResearchStore(os.environ.get("DATABASE_URL") or os.environ.get("QUANTERM_DB_PATH", str(Path(__file__).resolve().parents[2] / "artifacts/quanterm.sqlite3")))
     definitions = StrategyStore(database)
     data_hub = hub if hub is not None else ResearchDataHub()
     database.seed_watchlist()
-    jobs = job_service if job_service is not None else ResearchJobs(on_complete=database.save_run)
+    jobs = job_service if job_service is not None else make_jobs(database, 'research', on_complete=database.save_run)
     app.register_blueprint(workspace_routes(database, data_hub))
     app.register_blueprint(trading_routes(database, data_hub))
     app.extensions["research_jobs"] = jobs
@@ -132,6 +132,27 @@ def create_app(job_service: Optional[ResearchJobs] = None, market_data: Optional
         if job is None:
             return jsonify(error="run not found; it may have expired or the API restarted"), 404
         return jsonify(job)
+
+    @app.post("/v1/jobs/<job_id>/cancel")
+    def cancel_job(job_id: str) -> Union[Response, Tuple[Response, int]]:
+        try:
+            job = jobs.cancel(job_id)
+        except ValueError as exc:
+            return jsonify(error=str(exc)), 409
+        if job is None:
+            return jsonify(error="job not found"), 404
+        return jsonify(job)
+
+    @app.get("/v1/job-activity")
+    def job_activity() -> Response:
+        """Recent queue records across job kinds, for the jobs tray."""
+        paper = app.extensions["paper_jobs"]
+        recent = sorted(jobs.list() + paper.list(), key=lambda job: job["created_at"], reverse=True)[:20]
+        return jsonify(backend=jobs.backend, jobs=recent)
+
+    @app.get("/v1/workers")
+    def workers() -> Response:
+        return jsonify(worker_status(jobs.backend))
 
     @app.get("/v1/runs/<job_id>")
     def get_run(job_id: str) -> Union[Response, Tuple[Response, int]]:

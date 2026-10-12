@@ -46,3 +46,18 @@ test('every workspace fits a phone viewport without horizontal scrolling', async
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), path).toBe(true);
   }
 });
+
+test('jobs tray lists completed runs and settings report the worker backend', async ({ page }) => {
+  await page.goto('/backtest');
+  await page.getByRole('button', { name: 'Run backtest' }).click();
+  await expect(page.getByRole('status')).toHaveText('Run complete');
+  await page.getByRole('button', { name: /Jobs idle|job running/ }).click();
+  const panel = page.getByRole('dialog', { name: 'Background jobs' });
+  await expect(panel).toContainText('Local API queue');
+  await expect(panel.getByText('succeeded').first()).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(panel).toHaveCount(0);
+  await page.goto('/settings');
+  await expect(page.getByRole('heading', { name: 'Background workers' })).toBeVisible();
+  await expect(page.getByText('Local thread pool inside the API process')).toBeVisible();
+});

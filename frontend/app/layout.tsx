@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { CommandBar } from "../components/shell/command-bar";
+import { JobsTray } from "../components/shell/jobs-tray";
 import { RailNav } from "../components/shell/rail-nav";
 import { ApiStatus, MarketClocks, ThemeToggle } from "../components/shell/status";
 import "../styles/tokens.css";
@@ -32,6 +33,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         <main id="content" className="workspace">{children}</main>
         <footer className="statusbar">
           <ApiStatus />
+          <JobsTray />
           <span className="hide-mobile">Yahoo Finance · Alpha Vantage · quotes may be delayed</span>
           <span className="spacer hide-mobile">Paper trading only · no live orders</span>
         </footer>

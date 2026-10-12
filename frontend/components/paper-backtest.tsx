@@ -58,6 +58,7 @@ export function PaperBacktest({ book }: { book: { id: string; instruments: Instr
         const result = await api<{ status: string; error?: string }>(`v1/paper-jobs/${job}`);
         if (!active) return;
         if (result.status === 'failed') throw new Error(result.error);
+        if (result.status === 'cancelled') throw new Error('The paper backtest was cancelled.');
         if (result.status === 'succeeded') {
           const [r, list] = await Promise.all([api<Report>(`v1/paper-runs/${job}`), api<{ reports: Saved[] }>(`v1/portfolio-books/${book.id}/backtests`)]);
           if (active) { setReport(r); setRuns(list.reports); setBusy(false); setJob(''); }
@@ -107,6 +108,7 @@ export function PaperBacktest({ book }: { book: { id: string; instruments: Instr
       {activeInstruments.map(i => <label key={i.id}>Dataset for {i.symbol}<select required disabled={busy} value={selected[i.id] || ''} onChange={e => setSelected({ ...selected, [i.id]: e.target.value })}><option value="">Select daily history</option>{datasets.filter(d => d.symbol === i.symbol).map(d => <option key={d.id} value={d.id}>{d.symbol} · {d.source} · {d.row_count} bars · {d.id.slice(0, 6)}</option>)}</select></label>)}
       {visibleSettings.map(([key, value]) => <label key={key}>{SETTING_LABELS[key]}<input type="number" step={key === 'lookback' ? '1' : 'any'} required disabled={busy} value={value} onChange={e => setSettings({ ...settings, [key]: Number(e.target.value) })} /></label>)}
       <button className="primary" disabled={busy || !activeInstruments.length}>{busy ? 'Backtesting…' : 'Run paper backtest'}</button>
+      {job && <button type="button" className="secondary" onClick={() => void api(`v1/paper-jobs/${job}/cancel`, { method: 'POST', body: '{}' }).catch(e => setError(errorMessage(e)))}>Cancel paper backtest</button>}
       <p className="fineprint">Daily OHLCV simulation, not exchange depth replay. No partial fills or liquidity model. Order replay uses current cash and all pending orders before the first open. Pair research models synthetic shorts, next-open fills and borrow costs; it does not test cointegration.</p>
     </form>
     {error && <div className="report-block"><ErrorBanner>{error}</ErrorBanner></div>}

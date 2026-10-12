@@ -1,0 +1,52 @@
+"""Celery application for QuanTerm workers.
+
+Run a worker:   celery -A quanterm.tasks.celery_app worker -Q backtest,research,data -c 2
+Run the beat:   celery -A quanterm.tasks.celery_app beat
+"""
+from __future__ import annotations
+
+import os
+from typing import Optional
+
+from celery import Celery
+
+from .events import EventPublisher
+from .worker import execute, worker_store
+
+QUEUES = ('backtest', 'research', 'data', 'ml')
+
+
+def broker_url() -> str:
+    return os.environ.get('QUANTERM_BROKER_URL', 'redis://127.0.0.1:6379/0')
+
+
+def create_celery(broker: Optional[str] = None) -> Celery:
+    url = broker or broker_url()
+    app = Celery('quanterm', broker=url)
+    app.conf.update(
+        task_serializer='json', accept_content=['json'],
+        # Job state lives in the jobs table; Celery results are not stored.
+        task_ignore_result=True,
+        task_acks_late=True, task_reject_on_worker_lost=True, worker_prefetch_multiplier=1,
+        task_soft_time_limit=int(os.environ.get('QUANTERM_JOB_SOFT_LIMIT', 300)),
+        task_time_limit=int(os.environ.get('QUANTERM_JOB_HARD_LIMIT', 330)),
+        task_default_queue='backtest',
+        broker_connection_retry_on_startup=True,
+        broker_transport_options={'visibility_timeout': 3600},
+        beat_schedule={'prune-job-records': {'task': 'quanterm.prune_jobs', 'schedule': 24 * 3600}},
+    )
+    publisher = EventPublisher(url)
+
+    @app.task(name='quanterm.run_job')
+    def run_job(job_id: str) -> str:
+        return execute(worker_store(), job_id, publisher)
+
+    @app.task(name='quanterm.prune_jobs')
+    def prune_jobs() -> int:
+        from quanterm.storage.jobs import JobStore
+        return JobStore(worker_store()).prune()
+
+    return app
+
+
+app = create_celery()

@@ -5,12 +5,12 @@ COPY pyproject.toml README.md ./
 COPY quanterm ./quanterm
 COPY services ./services
 COPY configs ./configs
-RUN pip install '.[web,data,postgres]' 'gunicorn>=23,<24' \
+RUN pip install '.[web,data,postgres,worker]' 'gunicorn>=23,<24' \
     && useradd --create-home quanterm \
     && mkdir -p /app/artifacts && chown quanterm:quanterm /app/artifacts
 USER quanterm
 EXPOSE 5001
-# Live subscriptions and job queues are process-local: keep one worker.
+# Live subscriptions are process-local: keep one worker. Jobs run on Celery workers.
 CMD ["gunicorn", "--bind", "0.0.0.0:5001", "--workers", "1", "--threads", "8", "--timeout", "120", "services.api:create_app()"]
 
 
