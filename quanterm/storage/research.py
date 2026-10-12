@@ -87,6 +87,13 @@ class ResearchStore:
             row = db.execute('SELECT body FROM quotes WHERE symbol=? AND source=? ORDER BY timestamp DESC LIMIT 1', (symbol, source)).fetchone()
         return _unpack(row[0]) if row else None
 
+    def latest_market_quote(self, symbol: str, sources: tuple = ('yahoo_stream', 'yahoo_quotes')) -> Optional[Dict[str, Any]]:
+        """Newest stored quote for a symbol across market sources."""
+        placeholders = ','.join('?' * len(sources))
+        with self.connect() as db:
+            row = db.execute(f'SELECT body FROM quotes WHERE symbol=? AND source IN ({placeholders}) ORDER BY timestamp DESC LIMIT 1', (symbol, *sources)).fetchone()
+        return _unpack(row[0]) if row else None
+
     def tickers(self) -> list[Dict[str, Any]]:
         with self.connect() as db:
             return [dict(row) for row in db.execute('SELECT * FROM tickers ORDER BY created_at, symbol')]

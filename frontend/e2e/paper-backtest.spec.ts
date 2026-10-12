@@ -13,6 +13,7 @@ test('paper order replay and pair backtests save reports without changing workin
   }
   await page.goto('/portfolio');
   await page.getByRole('button',{name,exact:true}).click();
+  await page.getByRole('button',{name:'Backtest',exact:true}).click();
   await page.getByLabel('Dataset for PAIR-A').selectOption(datasetIds[0]);
   await page.getByRole('button',{name:'Run paper backtest',exact:true}).click();
   await expect(page.getByRole('heading',{name:'Paper backtest report',exact:true})).toBeVisible();
@@ -29,6 +30,7 @@ test('paper order replay and pair backtests save reports without changing workin
   await expect(page.getByRole('heading',{name:'Paper backtest report',exact:true})).toBeVisible();
   await expect(page.getByRole('cell',{name:'open_pair',exact:true}).first()).toBeVisible();
   await page.reload();await page.getByRole('button',{name,exact:true}).click();
+  await page.getByRole('button',{name:'Backtest',exact:true}).click();
   await expect(page.getByLabel('Saved paper backtest').locator('option')).toHaveCount(3);
   await page.getByLabel('Saved paper backtest').selectOption({index:1});
   await expect(page.getByRole('heading',{name:'Paper backtest report',exact:true})).toBeVisible();

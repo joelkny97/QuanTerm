@@ -152,3 +152,12 @@
 @media (max-width: 600px) {
   .market-table .hide-narrow { display: none; }
 }
+
+/* Portfolio snapshot */
+.live-pill { margin-left: 6px; padding: 0 4px; border-radius: 3px; background: var(--up-soft); color: var(--up); font: 600 9px var(--font-mono); letter-spacing: .5px; vertical-align: middle; }
+.live-pill.muted { background: var(--surface-3); color: var(--muted) !important; }
+.exposure { display: grid; gap: 6px; padding: 10px 14px 14px; border-top: 1px solid var(--line); }
+.exposure > div { display: grid; grid-template-columns: 64px minmax(0, 1fr) 52px; align-items: center; gap: 8px; font-size: 11px; color: var(--muted); }
+.exposure span { text-transform: capitalize; }
+.exposure i { display: block; height: 6px; border-radius: 3px; background: var(--chart-1); }
+.exposure b { font: 500 11px var(--font-mono); color: var(--ink-2); text-align: right; }

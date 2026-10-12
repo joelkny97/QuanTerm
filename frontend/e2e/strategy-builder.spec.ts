@@ -20,6 +20,7 @@ test('a user strategy is saved and reused by research and paper backtests',async
   const rows=[100,101,102,103,101,100,104].map((p,n)=>({timestamp:`2026-01-0${n+1}`,open:p,high:p+1,low:p-1,close:p,volume:1000}));
   const dataset=await post('datasets',{symbol:'SHARED',interval:'1d',rows});
   await page.goto('/portfolio');await page.getByRole('button',{name,exact:true}).click();
+  await page.getByRole('button',{name:'Backtest',exact:true}).click();
   await page.getByRole('combobox',{name:'Saved strategy',exact:true}).selectOption(saved.id);
   await page.getByLabel('Pair leg A').selectOption(book.instruments[0].id);
   await expect(page.getByLabel('Pair leg B')).toHaveCount(0);

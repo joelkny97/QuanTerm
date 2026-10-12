@@ -42,3 +42,11 @@ test('quote precision and movers', () => {
   assert.deepEqual(result.up.map(r => r.id), [5, 0]);
   assert.deepEqual(result.down.map(r => r.id), [1, 3]);
 });
+
+test('live ticks revalue market positions but not options', async () => {
+  const { livePosition } = await import('./portfolio.ts');
+  const stock = { kind: 'stock' as const, quantity: '10', multiplier: '1', average_cost: '100', mark: '105', market_value: '1050', unrealized_pnl: '50' };
+  assert.deepEqual(livePosition(stock), { mark: 105, market_value: 1050, unrealized_pnl: 50, live: false });
+  assert.deepEqual(livePosition(stock, { s: 'AAPL', p: 110, src: 'stream' }), { mark: 110, market_value: 1100, unrealized_pnl: 100, live: true });
+  assert.equal(livePosition({ ...stock, kind: 'option' }, { s: 'X', p: 1, src: 'stream' }).live, false);
+});

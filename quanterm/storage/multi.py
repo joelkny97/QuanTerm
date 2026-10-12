@@ -14,6 +14,11 @@ class MultiBookStore:
         with self.store.connect() as db:
             return [dict(row) for row in db.execute('SELECT id,name,updated_at FROM multi_books ORDER BY updated_at DESC LIMIT 200')]
 
+    def all(self, limit=50):
+        """Most recently updated books, unvalued, in one query."""
+        with self.store.connect() as db:
+            return [_unpack(row[0]) for row in db.execute('SELECT body FROM multi_books ORDER BY updated_at DESC LIMIT ?', (limit,))]
+
     def create(self, name, cash):
         book = new_book(name, cash)
         with self.store.connect() as db:

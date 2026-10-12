@@ -5,6 +5,8 @@ from quanterm.research.paper import PaperConfig, paper_backtest, aligned_data
 from services.api.jobs import JobCapacityError, make_jobs
 from quanterm.feeds.live import LiveSessions
 from quanterm.feeds.chart_history import ChartHistory
+from decimal import Decimal
+from quanterm.portfolio.summary import mark_book, summarize
 from quanterm.storage.multi import MultiBookStore
 from quanterm.storage.strategies import StrategyStore
 
@@ -55,6 +57,20 @@ def trading_routes(store, hub):
         aligned_data(book, datasets, config)
         context = SimpleNamespace(book=book, config=config, symbol=book['name'], strategy=config.strategy)
         return jsonify(jobs.submit([{'instrument_id':k,'rows':v} for k,v in datasets.items()], context)), 202
+
+    @api.get('/v1/portfolio/summary')
+    def summary():
+        return jsonify(summarize(books.all(), store.latest_market_quote))
+
+    @api.post('/v1/portfolio-books/<key>/live-marks')
+    def live_marks(key):
+        """Persist market marks for held stocks, ETFs and crypto from the newest stored quotes."""
+        marked = mark_book(books.get(key), store.latest_market_quote)
+        book = None
+        for item in marked['instruments']:
+            if item.get('mark_source') == 'market' and Decimal(item['quantity']) != 0:
+                book = books.update(key, 'marks', {'instrument_id': item['id'], 'price': item['mark']})
+        return jsonify(book or books.get(key))
 
     @api.get('/v1/portfolio-books/<key>/backtests')
     def reports(key):
