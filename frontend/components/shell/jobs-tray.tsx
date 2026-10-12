@@ -8,7 +8,7 @@ import { JobProgress } from '../ui/job-progress';
 
 type Activity = { backend: 'local' | 'celery'; jobs: Job[] };
 const ACTIVE = new Set(['queued', 'running']);
-const KIND_LABELS: Record<string, string> = { research: 'Backtest', paper: 'Paper', research_eval: 'Research', research_stats: 'Statistics', ml_train: 'ML training' };
+const KIND_LABELS: Record<string, string> = { research: 'Backtest', paper: 'Paper', research_eval: 'Research', research_stats: 'Statistics', ml_train: 'ML training', forecast: 'Forecast' };
 
 /** Status-bar summary of background jobs. Polls faster only while jobs are active. */
 export function JobsTray() {
@@ -48,7 +48,7 @@ export function JobsTray() {
 
   async function cancel(job: Job) {
     try {
-      const base = job.kind === 'paper' ? 'v1/paper-jobs' : job.kind?.startsWith('research_') || job.kind === 'ml_train' ? 'v1/research/jobs' : 'v1/jobs';
+      const base = job.kind === 'paper' ? 'v1/paper-jobs' : job.kind?.startsWith('research_') || job.kind === 'ml_train' || job.kind === 'forecast' ? 'v1/research/jobs' : 'v1/jobs';
       await api(`${base}/${job.id}/cancel`, { method: 'POST', body: '{}' });
     } catch (error) { setError(errorMessage(error)); }
     setRevision(value => value + 1);

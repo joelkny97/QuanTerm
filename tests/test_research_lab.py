@@ -211,3 +211,20 @@ def test_default_fetch_clamps_end_date_to_exchange_today(monkeypatch) -> None:
     monkeypatch.setattr('quanterm.feeds.workspace.ResearchDataHub', Hub)
     lab.default_fetch('SPY', '2020-01-01', '2999-01-01')
     assert seen['end'] < '2999-01-01' and seen['start'] == '2020-01-01'
+
+
+def test_long_ranges_are_fetched_in_provider_sized_chunks(monkeypatch) -> None:
+    from datetime import date
+    from quanterm.research import lab
+    calls = []
+    class Hub:
+        def history(self, payload):
+            calls.append((payload['start'], payload['end']))
+            assert (date.fromisoformat(payload['end']) - date.fromisoformat(payload['start'])).days <= 2800
+            day = payload['start']
+            return {'source': 'yahoo_daily', 'rows': [{'timestamp': day, 'close': 1.0}, {'timestamp': payload['end'], 'close': 2.0}]}
+    monkeypatch.setattr('quanterm.feeds.workspace.ResearchDataHub', Hub)
+    result = lab.default_fetch('SPY', '2000-01-01', '2020-01-01')
+    assert len(calls) == 3 and calls[-1][0] == '2000-01-01'
+    stamps = [row['timestamp'] for row in result['rows']]
+    assert stamps == sorted(set(stamps)) and stamps[0] == '2000-01-01'

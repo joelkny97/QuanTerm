@@ -3,6 +3,7 @@ const PATHS: Record<string, string> = {
   backtest: 'M4 4v16h16M8 14l3-3 3 2 5-6',
   research: 'M9 3h6M10 3v6l-5 9a2 2 0 002 3h10a2 2 0 002-3l-5-9V3M7.5 15h9',
   portfolio: 'M4 8h16v11H4zM9 8V5h6v3M4 13h16',
+  forecast: 'M3 20h18M4 16l4-5 4 3 4-6M16 8l4-3M16 8v3M16 8h3',
   data: 'M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zm0 0v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3',
   strategies: 'M6 3v18M18 3v18M6 8h12M6 16h12M10 12h4',
   library: 'M5 4h4v16H5zM10 4h4v16h-4zM15.5 5l3.9-1 3.6 15.5-3.9 1z',

@@ -22,7 +22,7 @@ test('error messages never leak an "Error:" prefix', () => {
 });
 
 test('rail highlights the section for nested routes only', () => {
-  const [markets, , , , data] = NAV;
+  const [markets, , , , , data] = NAV;
   assert.equal(isActive(markets, '/'), true);
   assert.equal(isActive(markets, '/backtest'), false);
   assert.equal(isActive(data, '/data/options'), true);

@@ -5,6 +5,7 @@ export interface NavItem { href: string; label: string; icon: string; match: str
 export const NAV: readonly NavItem[] = [
   { href: '/', label: 'Markets', icon: 'markets', match: ['/'], keywords: ['home', 'markets', 'watchlist'] },
   { href: '/research', label: 'Research', icon: 'research', match: ['/research'], keywords: ['research', 'signals', 'lab', 'stats', 'cointegration'] },
+  { href: '/forecast', label: 'Forecast', icon: 'forecast', match: ['/forecast'], keywords: ['forecast', 'projection', 'monte carlo', 'stress', 'scenario', 'var'] },
   { href: '/backtest', label: 'Backtest', icon: 'backtest', match: ['/backtest'], keywords: ['backtest', 'lab', 'run'] },
   { href: '/portfolio', label: 'Portfolio', icon: 'portfolio', match: ['/portfolio'], keywords: ['portfolio', 'paper', 'orders', 'book'] },
   { href: '/data/historical', label: 'Data', icon: 'data', match: ['/data'], keywords: ['data', 'history', 'live', 'options', 'ticks', 'stream', 'import', 'fred', 'crypto', 'connectors'] },
@@ -28,6 +29,7 @@ export const isSymbol = (value: string) => SYMBOL.test(value);
 const PAGES: readonly Command[] = [
   { code: 'MKT', label: 'Markets overview', href: '/' },
   { code: 'RS', label: 'Research lab', href: '/research' },
+  { code: 'FC', label: 'Forecast lab', href: '/forecast' },
   { code: 'BT', label: 'Backtest lab', href: '/backtest' },
   { code: 'PORT', label: 'Paper portfolio', href: '/portfolio' },
   { code: 'HIST', label: 'Historical data', href: '/data/historical' },

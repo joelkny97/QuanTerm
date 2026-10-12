@@ -92,7 +92,28 @@ ML_TRAIN = JobKind(name='ml_train', queue='ml', encode=lambda rows, request: {'r
                    describe=lambda request: {'symbol': request['instruments'][0]['symbol'], 'strategy': f"ml:{request['model']['type']}"},
                    run=_ml_run, complete=lambda store, key, result: _results(store).save(key, 'ml_train', result), load=lambda store, key: _results(store).get(key))
 
-KINDS: Dict[str, JobKind] = {kind.name: kind for kind in (RESEARCH, PAPER, _lab('research_eval'), _lab('research_stats'), ML_TRAIN)}
+def _forecast_run(params: Dict[str, Any], progress: Progress, store: Any = None) -> Dict[str, Any]:
+    from quanterm import forecast
+    request = dict(params['request'])
+    builder = None
+    if request['type'] == 'replay':
+        from quanterm.storage.strategies import StrategyStore
+        resolved = StrategyStore(store).resolve(request['config'])
+        request['config'] = resolved
+    return forecast.run(request, store=store, progress=progress, config_builder=builder)
+
+
+def _forecast_complete(store: Any, key: str, result: Dict[str, Any]) -> None:
+    from quanterm.forecast import ForecastIndex
+    _results(store).save(key, 'forecast', result)
+    ForecastIndex(store).add(key, result)
+
+
+FORECAST = JobKind(name='forecast', queue='research', encode=lambda rows, request: {'request': request},
+                   describe=lambda request: {'symbol': str(request.get('symbol') or (request.get('instrument') or {}).get('symbol') or request['type'])[:60], 'strategy': f"forecast:{request['type']}"},
+                   run=_forecast_run, complete=_forecast_complete, load=lambda store, key: _results(store).get(key))
+
+KINDS: Dict[str, JobKind] = {kind.name: kind for kind in (RESEARCH, PAPER, _lab('research_eval'), _lab('research_stats'), ML_TRAIN, FORECAST)}
 
 SAFE_ERRORS = (ValueError, KeyError, TypeError, OverflowError)
 

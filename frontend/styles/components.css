@@ -169,3 +169,4 @@ td.text, th.text { text-align: left; font-family: var(--font-ui); }
 .run-state.cancelled { background: var(--surface-3); color: var(--muted); }
 .job-bar { display: inline-block; width: 56px; height: 4px; border-radius: 2px; background: var(--surface-3); overflow: hidden; }
 .job-bar i { display: block; height: 100%; background: var(--accent); transition: width .3s; }
+.workspace fieldset.form-body, .workspace fieldset.book-form { padding: 14px; }

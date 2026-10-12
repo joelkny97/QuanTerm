@@ -2,7 +2,7 @@
 from flask import Blueprint, jsonify, request
 
 from quanterm.research import blocks, lab
-from quanterm.storage.results import SessionStore
+from quanterm.storage.results import ResultStore, SessionStore
 from quanterm.storage.strategies import StrategyStore
 
 from .jobs import JobCapacityError, make_jobs
@@ -18,7 +18,7 @@ TESTS = [
 
 def research_routes(store):
     api = Blueprint('research', __name__)
-    queues = {'research_eval': make_jobs(store, 'research_eval'), 'research_stats': make_jobs(store, 'research_stats'), 'ml_train': make_jobs(store, 'ml_train')}
+    queues = {'research_eval': make_jobs(store, 'research_eval'), 'research_stats': make_jobs(store, 'research_stats'), 'ml_train': make_jobs(store, 'ml_train'), 'forecast': make_jobs(store, 'forecast')}
     sessions, strategies = SessionStore(store), StrategyStore(store)
 
     @api.record_once
@@ -129,5 +129,37 @@ def research_routes(store):
         record, data = models.get(key), body()
         definition = {'kind': 'model', 'model_id': key, **({'threshold': data['threshold']} if data.get('threshold') is not None else {})}
         return jsonify(strategies.save(data.get('name') or record['name'], definition)), 201
+
+    # Projections, forecasts and stress tests -----------------------------------------------
+    from quanterm import forecast as forecast_tools
+    from quanterm.forecast import ForecastIndex, scenarios
+    index = ForecastIndex(store)
+
+    @api.get('/v1/forecasts/catalog')
+    def forecast_catalog():
+        return jsonify(types=list(forecast_tools.TYPES), projection_methods=list(forecast_tools.projections.METHODS),
+                       models=[{'key': k, 'label': v['label'], 'params': [{'name': n, 'default': d, 'min': lo, 'max': hi} for n, (d, lo, hi) in v['params'].items()]} for k, v in forecast_tools.forecasts.MODELS.items()],
+                       episodes=[{'key': k, **v} for k, v in scenarios.EPISODES.items()], asset_classes=list(scenarios.ASSET_CLASSES))
+
+    @api.post('/v1/forecasts')
+    def forecast_submit():
+        request_ = forecast_tools.validate(body())
+        if request_['type'] == 'replay':
+            strategies.resolve(request_['config'])  # Unknown saved strategies fail now, not in the worker.
+        return jsonify(queues['forecast'].submit([], request_)), 202
+
+    @api.get('/v1/forecasts')
+    def forecast_list():
+        return jsonify(forecasts=index.list())
+
+    @api.route('/v1/forecasts/<key>', methods=['GET', 'DELETE'])
+    def forecast_detail(key):
+        if request.method == 'DELETE':
+            index.delete(key)
+            return jsonify(deleted=key)
+        result = ResultStore(store).get(key)
+        if result is None:
+            raise KeyError(key)
+        return jsonify(result)
 
     return api
