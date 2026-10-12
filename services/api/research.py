@@ -18,7 +18,7 @@ TESTS = [
 
 def research_routes(store):
     api = Blueprint('research', __name__)
-    queues = {'research_eval': make_jobs(store, 'research_eval'), 'research_stats': make_jobs(store, 'research_stats')}
+    queues = {'research_eval': make_jobs(store, 'research_eval'), 'research_stats': make_jobs(store, 'research_stats'), 'ml_train': make_jobs(store, 'ml_train')}
     sessions, strategies = SessionStore(store), StrategyStore(store)
 
     @api.record_once
@@ -96,5 +96,38 @@ def research_routes(store):
         pipeline = blocks.validate(current['state'].get('pipeline'))
         name = body().get('name') or current['name']
         return jsonify(strategies.save(name, lab.to_definition(pipeline))), 201
+
+    # Machine-learning models -------------------------------------------------------------
+    from quanterm.ml import labels as ml_labels, models as ml_models, train as ml_train, validation as ml_validation
+    from quanterm.ml.registry import ModelStore
+    models = ModelStore(store)
+
+    @api.get('/v1/ml/catalog')
+    def ml_catalog():
+        return jsonify(models=ml_models.catalog(), labels=[{'type': key, **value} for key, value in ml_labels.LABELS.items()], schemes=list(ml_validation.SCHEMES))
+
+    @api.post('/v1/ml/train')
+    def ml_submit():
+        return jsonify(queues['ml_train'].submit([], ml_train.validate_request(body()))), 202
+
+    @api.get('/v1/ml/models')
+    def ml_list():
+        return jsonify(models=models.list())
+
+    @api.route('/v1/ml/models/<key>', methods=['GET', 'DELETE'])
+    def ml_model(key):
+        return jsonify(models.delete(key) if request.method == 'DELETE' else models.get(key))
+
+    @api.post('/v1/ml/models/<key>/predict')
+    def ml_predict(key):
+        models.get(key)
+        data = request.get_json(silent=True) or {}
+        return jsonify(ml_train.predict_latest(key, store=store, instruments=data.get('instruments')))
+
+    @api.post('/v1/ml/models/<key>/to-strategy')
+    def ml_to_strategy(key):
+        record, data = models.get(key), body()
+        definition = {'kind': 'model', 'model_id': key, **({'threshold': data['threshold']} if data.get('threshold') is not None else {})}
+        return jsonify(strategies.save(data.get('name') or record['name'], definition)), 201
 
     return api

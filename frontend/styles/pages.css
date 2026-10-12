@@ -225,3 +225,12 @@
 .recent-import strong { display: block; font: 600 12px var(--font-mono); }
 .recent-import div span { display: block; font-size: 11px; color: var(--muted); }
 .mono-small { font: 500 12px var(--font-mono) !important; }
+
+/* ML lab */
+.feature-pick { padding: 0 14px 12px; }
+.confusion { display: grid; grid-template-columns: auto 1fr 1fr; gap: 4px; padding: 12px 14px; font-size: 12px; }
+.confusion b { font-weight: 600; color: var(--muted); font-size: 11px; padding: 6px; }
+.confusion span { padding: 10px; text-align: center; border-radius: var(--radius-sm); font: 600 14px var(--font-mono); }
+.confusion span.ok { background: var(--up-soft); color: var(--up); }
+.confusion span.bad { background: var(--down-soft); color: var(--down); }
+.book-form fieldset, fieldset.book-form { border: 0; margin: 0; min-width: 0; }

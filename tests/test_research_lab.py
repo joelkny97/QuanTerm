@@ -51,6 +51,7 @@ EVERY_OP = {'blocks': [
     {'id': 'spr', 'op': 'spread', 'input': 'close', 'params': {'symbol': 'BBB', 'window': 30}},
     {'id': 'cor', 'op': 'corr', 'input': 'close', 'params': {'symbol': 'CCC', 'window': 30}},
     {'id': 'bet', 'op': 'beta', 'input': 'close', 'params': {'symbol': 'CCC', 'window': 30}},
+    {'id': 'ext', 'op': 'external', 'params': {'symbol': 'CCC', 'field': 'close'}},
     {'id': 'gap', 'op': 'sub', 'input': 'fast', 'params': {'other': 'slow'}},
     {'id': 'half', 'op': 'div', 'input': 'gap', 'params': {'value': 2}},
     {'id': 'sum', 'op': 'add', 'input': 'fast', 'params': {'other': 'slow'}},

@@ -81,6 +81,17 @@ class StrategyBuilder:
         if not isinstance(definition, dict) or not isinstance(definition.get('kind'), str):
             raise ValueError('strategy definition requires a kind')
         kind = definition['kind']
+        if kind == 'model':
+            if set(definition) - {'kind', 'model_id', 'threshold'}:
+                raise ValueError('unknown model strategy fields')
+            key, threshold = definition.get('model_id'), definition.get('threshold')
+            if not isinstance(key, str) or len(key) != 32:
+                raise ValueError('model strategies need a registered model_id')
+            if threshold is not None and (type(threshold) not in (int, float) or not isfinite(threshold)):
+                raise ValueError('threshold must be a finite number')
+            from .model import ModelStrategy
+            ModelStrategy(key, threshold)  # Fail early if the artifact is missing, incompatible or cross-instrument.
+            return {'kind': 'model', 'model_id': key, **({'threshold': float(threshold)} if threshold is not None else {})}
         if kind == 'pipeline':
             from quanterm.research import blocks
             if set(definition) - {'kind', 'blocks', 'signal', 'score'}:
@@ -119,7 +130,7 @@ class StrategyBuilder:
 
     @staticmethod
     def mode_of(definition):
-        return 'single' if definition['kind'] in ('combine', 'pipeline') else REGISTRY[definition['kind']].mode
+        return 'single' if definition['kind'] in ('combine', 'pipeline', 'model') else REGISTRY[definition['kind']].mode
 
     @property
     def mode(self):
@@ -133,6 +144,9 @@ class StrategyBuilder:
 
     @classmethod
     def _build(cls, definition):
+        if definition['kind']=='model':
+            from .model import ModelStrategy
+            return ModelStrategy(definition['model_id'], definition.get('threshold'))
         if definition['kind']=='pipeline':
             from .pipeline import PipelineStrategy
             return PipelineStrategy({key: value for key, value in definition.items() if key != 'kind'})

@@ -112,6 +112,8 @@ BLOCKS: Dict[str, BlockType] = {block.op: block for block in (
     BlockType('spread', 'Rolling OLS spread', 'cross', 'series', CROSS_ARGS + (_window(default=60),), fn=lambda x, other, window: _spread(x, other, window), description='Residual of a rolling regression on another instrument.'),
     BlockType('corr', 'Rolling return correlation', 'cross', 'series', CROSS_ARGS + (_window(default=60),), fn=lambda x, other, window: x.pct_change(fill_method=None).rolling(window).corr(other.pct_change(fill_method=None))),
     BlockType('beta', 'Rolling return beta', 'cross', 'series', CROSS_ARGS + (_window(default=60),), fn=lambda x, other, window: _rolling_beta(x.pct_change(fill_method=None), other.pct_change(fill_method=None), window)),
+    BlockType('external', 'External series', 'cross', 'series', CROSS_ARGS, takes_input=False, overlay=False,
+              fn=lambda x, other: other.ffill(), description='Another dataset (e.g. a FRED macro series) aligned to these dates; last known value carried forward.'),
     # Arithmetic
     BlockType('add', 'Add', 'arithmetic', 'series', OTHER, fn=lambda x, other: x + other),
     BlockType('sub', 'Subtract', 'arithmetic', 'series', OTHER, fn=lambda x, other: x - other),
@@ -252,12 +254,17 @@ def evaluate(pipeline: Mapping[str, Any], frame: pd.DataFrame, panel: Optional[M
             stack = pd.concat([values[name].fillna(False).astype(bool) for name in params['inputs']], axis=1)
             values[spec['id']] = stack.all(axis=1) if spec['op'] == 'all' else stack.any(axis=1)
             continue
-        x = values[spec['input']]
+        x = values[spec.get('input', 'close')]
         if block.category == 'cross':
             other_frame = (panel or {}).get(params.pop('symbol'))
             if other_frame is None:
                 raise ValueError(f'block "{spec["id"]}" needs data for its other instrument')
-            other = other_frame[params.pop('field')].astype(float).reindex(x.index)
+            other = other_frame[params.pop('field')].astype(float)
+            if spec['op'] == 'external':
+                # Carry the latest known value onto these dates (e.g. monthly macro data on daily bars).
+                other = other.reindex(other.index.union(x.index)).ffill().reindex(x.index)
+            else:
+                other = other.reindex(x.index)
             values[spec['id']] = block.fn(x, other, **params)
         elif any(p.name == 'other' for p in block.params):
             other = values[params['other']] if 'other' in params else pd.Series(params['value'], index=x.index)

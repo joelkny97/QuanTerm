@@ -83,7 +83,16 @@ def _lab(kind: str) -> JobKind:
                    complete=lambda store, key, result: _results(store).save(key, kind, result), load=lambda store, key: _results(store).get(key))
 
 
-KINDS: Dict[str, JobKind] = {kind.name: kind for kind in (RESEARCH, PAPER, _lab('research_eval'), _lab('research_stats'))}
+def _ml_run(params: Dict[str, Any], progress: Progress, store: Any = None) -> Dict[str, Any]:
+    from quanterm.ml.train import train
+    return train(params['request'], store=store, progress=progress)
+
+
+ML_TRAIN = JobKind(name='ml_train', queue='ml', encode=lambda rows, request: {'request': request},
+                   describe=lambda request: {'symbol': request['instruments'][0]['symbol'], 'strategy': f"ml:{request['model']['type']}"},
+                   run=_ml_run, complete=lambda store, key, result: _results(store).save(key, 'ml_train', result), load=lambda store, key: _results(store).get(key))
+
+KINDS: Dict[str, JobKind] = {kind.name: kind for kind in (RESEARCH, PAPER, _lab('research_eval'), _lab('research_stats'), ML_TRAIN)}
 
 SAFE_ERRORS = (ValueError, KeyError, TypeError, OverflowError)
 

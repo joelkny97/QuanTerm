@@ -59,3 +59,39 @@ test('research lab evaluates a pipeline, runs statistics and sends a strategy to
   await expect(page.getByRole('button', { name: 'Evaluate pipeline' })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
+
+function arBars(symbol: string, n = 520) {
+  let seed = 42;
+  const random = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647 - 0.5; };
+  let previous = 0, price = 100;
+  return Array.from({ length: n }, (_, i) => {
+    previous = 0.35 * previous + random() * 0.02;
+    price *= Math.exp(previous);
+    const date = new Date(Date.UTC(2023, 0, 2) + i * 864e5).toISOString().slice(0, 10);
+    return { symbol, timestamp: date, open: price, high: price * 1.002, low: price * 0.998, close: price, volume: 1000 };
+  });
+}
+
+test('ML mode trains a validated model and backtests it as a strategy', async ({ page, request }) => {
+  const symbol = `ML${Date.now() % 100000}`;
+  const created = await request.post('/api/v1/datasets', { data: { symbol, interval: '1d', backtest_ready: true, rows: arBars(symbol) } });
+  const datasetId = (await created.json()).id;
+  await page.goto(`/research?symbols=${symbol}&datasets=${datasetId}`);
+  await page.getByRole('button', { name: 'ML model', exact: true }).click();
+  await page.getByLabel('Label horizon').fill('1');
+  await page.getByLabel('Model type').selectOption('logistic');
+  await page.getByLabel('Signal threshold').fill('0.5');
+  await page.getByRole('button', { name: 'Train & validate' }).click();
+  await expect(page.getByText('Mean AUC (CV)')).toBeVisible({ timeout: 30000 });
+  await expect(page.getByRole('heading', { name: 'Cross-validation folds' })).toBeVisible();
+  await expect(page.getByRole('table', { name: 'Confusion matrix' })).toBeVisible();
+  await expect(page.getByRole('figure', { name: /out-of-sample equity/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Score latest bar' }).click();
+  await expect(page.getByRole('status')).toContainText(/score 0\.\d{3}/);
+  await page.getByRole('button', { name: 'Backtest as strategy →' }).click();
+  await expect(page).toHaveURL(/\/backtest\?strategy=/);
+  await expect(page.getByLabel('Symbol', { exact: true })).toHaveValue(symbol);
+  await page.getByRole('button', { name: 'Run backtest' }).click();
+  await expect(page.getByRole('status')).toHaveText('Run complete', { timeout: 30000 });
+  await expect(page.getByRole('heading', { name: `${symbol} · model` })).toBeVisible();
+});

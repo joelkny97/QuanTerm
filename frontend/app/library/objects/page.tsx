@@ -17,6 +17,7 @@ const groups = [
   { name: 'Execution books', list: 'v1/books', field: 'orderbooks', detail: 'v1/books/orderbooks', create: '/library' },
   { name: 'Research reports', list: 'v1/reports', field: 'reports', detail: 'v1/runs', create: '/backtest' },
   { name: 'Paper reports', list: 'v1/paper-runs', field: 'reports', detail: 'v1/paper-runs', create: '/portfolio' },
+  { name: 'ML models', list: 'v1/ml/models', field: 'models', detail: 'v1/ml/models', create: '/research', readonly: true },
 ];
 const PAPER_BOOKS = 2;
 
@@ -104,7 +105,7 @@ export default function ObjectsPage() {
           {selected ? <>
             <label>Editable fields JSON<textarea rows={18} value={editor} disabled={busy} onChange={e => setEditor(e.target.value)} spellCheck={false} /></label>
             <div className="order-actions">
-              <button className="primary" disabled={busy} onClick={() => void mutate()}>Save changes</button>
+              {!('readonly' in current) && <button className="primary" disabled={busy} onClick={() => void mutate()}>Save changes</button>}
               <button className="secondary" disabled={busy} onClick={() => void mutate(true)}>Delete {component ? 'item' : 'record'}</button>
               {component && <button className="secondary" disabled={busy} onClick={() => void choose(selected)}>Back to book</button>}
             </div>

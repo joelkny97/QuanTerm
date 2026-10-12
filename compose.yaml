@@ -32,6 +32,7 @@ services:
       ALPHAVANTAGE_API_KEY: ${ALPHAVANTAGE_API_KEY:-}
       QUANTERM_SOURCES_CONFIG: /app/configs/api_sources.yaml
       QUANTERM_BROKER_URL: redis://redis:6379/0
+    volumes: [model-artifacts:/app/artifacts/models]
     depends_on: &api-deps
       db:
         condition: service_healthy
@@ -47,6 +48,13 @@ services:
     build: *api-build
     environment: *api-env
     command: ["celery", "-A", "quanterm.tasks.celery_app", "worker", "-Q", "backtest,research,data", "-c", "2", "--loglevel", "INFO"]
+    depends_on: *api-deps
+    restart: unless-stopped
+  worker-ml:
+    build: *api-build
+    environment: *api-env
+    command: ["celery", "-A", "quanterm.tasks.celery_app", "worker", "-Q", "ml", "-c", "1", "--loglevel", "INFO", "-n", "ml@%h"]
+    volumes: [model-artifacts:/app/artifacts/models]
     depends_on: *api-deps
     restart: unless-stopped
   beat:
@@ -96,3 +104,4 @@ services:
         condition: service_healthy
 volumes:
   postgres-data:
+  model-artifacts:
