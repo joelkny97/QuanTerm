@@ -8,6 +8,7 @@ import { JobProgress } from '../ui/job-progress';
 
 type Activity = { backend: 'local' | 'celery'; jobs: Job[] };
 const ACTIVE = new Set(['queued', 'running']);
+const KIND_LABELS: Record<string, string> = { research: 'Backtest', paper: 'Paper', research_eval: 'Research', research_stats: 'Statistics' };
 
 /** Status-bar summary of background jobs. Polls faster only while jobs are active. */
 export function JobsTray() {
@@ -47,7 +48,8 @@ export function JobsTray() {
 
   async function cancel(job: Job) {
     try {
-      await api(`${job.kind === 'paper' ? 'v1/paper-jobs' : 'v1/jobs'}/${job.id}/cancel`, { method: 'POST', body: '{}' });
+      const base = job.kind === 'paper' ? 'v1/paper-jobs' : job.kind?.startsWith('research_') ? 'v1/research/jobs' : 'v1/jobs';
+      await api(`${base}/${job.id}/cancel`, { method: 'POST', body: '{}' });
     } catch (error) { setError(errorMessage(error)); }
     setRevision(value => value + 1);
   }
@@ -61,7 +63,7 @@ export function JobsTray() {
       <div className="jobs-panel-head"><strong>Background jobs</strong><span>{activity?.backend === 'celery' ? 'Celery workers' : 'Local API queue'}</span></div>
       {error && <p className="empty-small negative">{error}</p>}
       {activity && activity.jobs.length ? <ul>{activity.jobs.slice(0, 8).map(job => <li key={job.id}>
-        <div><strong>{job.symbol}</strong><span>{job.kind === 'paper' ? 'Paper' : 'Backtest'} · {job.strategy}</span>{job.error && job.status === 'failed' && <small className="negative">{job.error}</small>}</div>
+        <div><strong>{job.symbol}</strong><span>{KIND_LABELS[job.kind ?? 'research'] ?? 'Job'} · {job.strategy}</span>{job.error && job.status === 'failed' && <small className="negative">{job.error}</small>}</div>
         <JobProgress job={job} />
         {ACTIVE.has(job.status) && <button type="button" className="text-button" onClick={() => void cancel(job)} aria-label={`Cancel ${job.symbol} job`}>Cancel</button>}
       </li>)}</ul> : <p className="empty-small">No recent jobs.</p>}

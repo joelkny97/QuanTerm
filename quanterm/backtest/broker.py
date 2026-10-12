@@ -47,6 +47,8 @@ class NextOpenBroker(BaseBroker):
             proceeds = price * (1 - self.commission_bps / 10000)
             # Costs reduce NAV, so a constrained sale can require another share.
             requested = -ceil((book.quantity * bar.open - weight * equity) / (bar.open - weight * (bar.open - proceeds)))
+            # Floating-point rounding (e.g. q·p/p = q + ε) must never turn an exit into a short sale.
+            requested = max(requested, -book.quantity)
             quantity = requested
         if quantity == 0:
             return None

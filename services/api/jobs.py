@@ -47,6 +47,7 @@ class ResearchJobs:
         runner: Callable[..., Dict[str, Any]] = research_backtest,
         on_complete: Optional[Callable[[str, Dict[str, Any]], None]] = None,
         kind: str = 'research',
+        describe: Optional[Callable[[Any], Dict[str, str]]] = None,
     ) -> None:
         if any(type(value) is not int or value < 1 for value in (max_workers, max_inflight, max_retained)):
             raise ValueError("job limits must be positive integers")
@@ -61,6 +62,7 @@ class ResearchJobs:
         self._runner = runner
         self._on_complete = on_complete
         self._kind = kind
+        self._describe = describe or (lambda config: {'symbol': config.symbol, 'strategy': config.strategy})
         self._closed = False
 
     def submit(self, rows: Sequence[Mapping[str, Any]], config: Any) -> Dict[str, Any]:
@@ -78,7 +80,7 @@ class ResearchJobs:
             job = {
                 "id": job_id, "kind": self._kind, "status": "queued", "created_at": _now(),
                 "started_at": None, "completed_at": None, "error": None,
-                "symbol": config.symbol, "strategy": config.strategy,
+                **self._describe(config),
                 "progress": 0.0, "stage": "queued", "result": None,
             }
             self._jobs[job_id] = job
@@ -206,9 +208,16 @@ class CeleryJobs:
 
 
 def make_jobs(store: Any, kind: str, **local: Any) -> JobQueue:
-    """Celery-backed jobs when QUANTERM_BROKER_URL is set, otherwise the local thread pool."""
+    """Celery-backed jobs when QUANTERM_BROKER_URL is set, otherwise the local thread pool.
+
+    Without an explicit runner, the local pool runs the job kind's own definition.
+    """
     if os.environ.get('QUANTERM_BROKER_URL'):
         return CeleryJobs(store, kind)
+    if 'runner' not in local:
+        spec = KINDS[kind]
+        local.update(runner=lambda rows, config, **_: spec.run(spec.encode(rows, config), lambda *_: None, store),
+                     on_complete=lambda key, result: spec.complete(store, key, result), describe=spec.describe)
     return ResearchJobs(kind=kind, **local)
 
 

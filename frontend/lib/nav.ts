@@ -4,6 +4,7 @@ export interface NavItem { href: string; label: string; icon: string; match: str
 
 export const NAV: readonly NavItem[] = [
   { href: '/', label: 'Markets', icon: 'markets', match: ['/'], keywords: ['home', 'markets', 'watchlist'] },
+  { href: '/research', label: 'Research', icon: 'research', match: ['/research'], keywords: ['research', 'signals', 'lab', 'stats', 'cointegration'] },
   { href: '/backtest', label: 'Backtest', icon: 'backtest', match: ['/backtest'], keywords: ['backtest', 'lab', 'run'] },
   { href: '/portfolio', label: 'Portfolio', icon: 'portfolio', match: ['/portfolio'], keywords: ['portfolio', 'paper', 'orders', 'book'] },
   { href: '/data/historical', label: 'Data', icon: 'data', match: ['/data'], keywords: ['data', 'history', 'live', 'options', 'ticks', 'stream'] },
@@ -26,6 +27,7 @@ export const isSymbol = (value: string) => SYMBOL.test(value);
 /** Fixed commands; symbol commands are built from the typed arguments. */
 const PAGES: readonly Command[] = [
   { code: 'MKT', label: 'Markets overview', href: '/' },
+  { code: 'RS', label: 'Research lab', href: '/research' },
   { code: 'BT', label: 'Backtest lab', href: '/backtest' },
   { code: 'PORT', label: 'Paper portfolio', href: '/portfolio' },
   { code: 'HIST', label: 'Historical data', href: '/data/historical' },
@@ -51,6 +53,9 @@ export function suggest(input: string, limit = 7): Command[] {
   const [head, ...rest] = text.split(/\s+/);
   const out: Command[] = [];
   if (rest.length === 1 && WITH_SYMBOL[head] && SYMBOL.test(rest[0])) out.push(WITH_SYMBOL[head](rest[0]));
+  if (head === 'RS' && rest.length >= 1 && rest.length <= 8 && rest.every(value => SYMBOL.test(value))) {
+    out.push({ code: `RS ${rest.join(' ')}`, label: `Research ${rest.join(', ')}`, href: `/research?symbols=${rest.map(encodeURIComponent).join(',')}` });
+  }
   if (!rest.length) {
     out.push(...PAGES.filter(item => item.code.startsWith(head)));
     const lower = text.toLowerCase();

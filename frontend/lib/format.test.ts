@@ -22,7 +22,7 @@ test('error messages never leak an "Error:" prefix', () => {
 });
 
 test('rail highlights the section for nested routes only', () => {
-  const [markets, , , data] = NAV;
+  const [markets, , , , data] = NAV;
   assert.equal(isActive(markets, '/'), true);
   assert.equal(isActive(markets, '/backtest'), false);
   assert.equal(isActive(data, '/data/options'), true);
@@ -36,6 +36,7 @@ test('command bar resolves pages and symbol commands', () => {
   assert.equal(suggest('^gspc')[0].href, '/?symbol=%5EGSPC');
   assert.equal(suggest('eurusd=x')[1].href, '/data/historical?symbol=EURUSD%3DX');
   assert.equal(suggest('opt msft')[0].href, '/data/options?symbol=MSFT');
+  assert.equal(suggest('rs spy qqq')[0].href, '/research?symbols=SPY,QQQ');
   assert.ok(suggest('library').some(item => item.href === '/library'));
   assert.deepEqual(suggest('BT not a symbol!'), []);
 });

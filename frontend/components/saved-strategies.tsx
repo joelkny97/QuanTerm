@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api } from '../lib/api';
 import { errorMessage } from '../lib/format';
 import { Panel } from './ui/panel';
@@ -22,9 +22,13 @@ function readCatalog(value:unknown):CatalogEntry[] {
   }
   return value.catalog as CatalogEntry[];
 }
-export function SavedStrategyPicker({value,onChange,mode,disabled=false}:{value:string;onChange:(value:SavedStrategy|null)=>void;mode?:'single'|'pair';disabled?:boolean}) {
+export function SavedStrategyPicker({value,onChange,mode,disabled=false,initialId}:{value:string;onChange:(value:SavedStrategy|null)=>void;mode?:'single'|'pair';disabled?:boolean;initialId?:string|null}) {
   const [items,setItems]=useState<SavedStrategy[]>([]);const [error,setError]=useState('');
   useEffect(()=>{let active=true;void api<unknown>('v1/strategies').then(r=>{const items=readSaved(r);if(active)setItems(items);}).catch(e=>{if(active)setError(errorMessage(e));});return()=>{active=false;};},[]);
+  const applied=useRef(false);
+  // Preselect once when both the requested ID and the list are available.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(()=>{if(applied.current||!initialId||!items.length)return;const initial=items.find(i=>i.id===initialId);applied.current=true;if(initial)onChange(initial);},[initialId,items]);
   return <><label>Saved strategy<select disabled={disabled} value={value} onChange={e=>onChange(items.find(i=>i.id===e.target.value)||null)}><option value="">Use built-in settings</option>{items.filter(i=>!mode||i.mode===mode).map(i=><option key={i.id} value={i.id}>{i.name} · {i.mode}</option>)}</select></label>{error&&<p role="alert" className="error">{error}</p>}</>;
 }
 export function StrategyLibrary() {

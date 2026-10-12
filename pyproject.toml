@@ -16,10 +16,10 @@ dependencies = [
 [project.optional-dependencies]
 postgres = ["psycopg[binary]>=3.2,<4"]
 data = ["pyarrow>=15.0"]
-research = ["numpy>=1.24"]
+research = ["numpy>=1.24", "pandas>=2.2,<3", "statsmodels>=0.14,<0.15", "scipy>=1.11"]
 web = ["numpy>=1.24", "Flask>=3.0"]
 worker = ["celery[redis]>=5.4,<6"]
-dev = ["pytest>=8.0", "pyarrow>=15.0", "numpy>=1.24", "Flask>=3.0", "celery[redis]>=5.4,<6"]
+dev = ["pytest>=8.0", "pyarrow>=15.0", "numpy>=1.24", "Flask>=3.0", "celery[redis]>=5.4,<6", "pandas>=2.2,<3", "statsmodels>=0.14,<0.15", "scipy>=1.11"]
 
 [tool.setuptools.packages.find]
 include = ["quanterm*"]

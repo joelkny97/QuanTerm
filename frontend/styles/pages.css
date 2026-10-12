@@ -161,3 +161,55 @@
 .exposure span { text-transform: capitalize; }
 .exposure i { display: block; height: 6px; border-radius: 3px; background: var(--chart-1); }
 .exposure b { font: 500 11px var(--font-mono); color: var(--ink-2); text-align: right; }
+
+/* Research lab */
+.research-layout.lab { grid-template-columns: 290px minmax(0, 1fr); }
+.chip-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.chip { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-2); font-size: 12px; }
+.chip b { font: 600 12px var(--font-mono); }
+.chip span { font-size: 10px; }
+.workspace .chip select { margin-top: 0; height: 26px; font-size: 11px; }
+.chip .remove { border: 0; background: none; color: var(--muted); font-size: 15px; }
+.chip .remove:hover:not(:disabled) { color: var(--down); }
+.inline-form { display: flex; gap: 8px; }
+.workspace .inline-form input { margin-top: 0; }
+.template-picker { display: flex !important; align-items: center; gap: 8px; }
+.workspace .template-picker select { margin-top: 0; width: 180px; }
+.pipeline { padding: 12px 14px; display: flex; flex-direction: column; gap: 12px; }
+.block-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.block-card { border: 1px solid var(--line); border-left: 3px solid var(--chart-1); border-radius: var(--radius-sm); background: var(--surface-2); padding: 8px 10px; display: flex; flex-direction: column; gap: 8px; }
+.block-card.cross { border-left-color: var(--chart-3); }
+.block-card.arithmetic { border-left-color: var(--chart-2); }
+.block-card.condition, .block-card.logic { border-left-color: var(--up); }
+.block-head { display: grid; grid-template-columns: auto 150px minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+.workspace .block-head input, .workspace .block-head select { margin-top: 0; }
+.block-index { font: 600 10px var(--font-mono); color: var(--muted); }
+.workspace .block-id { font-family: var(--font-mono); color: var(--accent-text); }
+.block-actions { display: flex; gap: 4px; }
+.block-actions .icon-button { width: 24px; height: 24px; font-size: 12px; }
+.block-params { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.block-card .fineprint { font-size: 10px; }
+.check-list { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; font-size: 11px; }
+.check-list legend { font-size: 11px; font-weight: 600; color: var(--ink-2); padding: 0; margin-bottom: 4px; }
+.workspace .check { display: inline-flex; align-items: center; gap: 0; font-weight: 400; font-family: var(--font-mono); }
+.add-block { display: flex; gap: 8px; align-items: center; }
+.workspace .add-block select { margin-top: 0; max-width: 260px; }
+.signal-settings { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; align-items: end; padding-top: 12px; border-top: 1px solid var(--line); }
+.signal-settings .section-label { grid-column: 1 / -1; }
+.research-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+.research-chart-container.small { height: 220px; }
+.heatmap td { text-align: center; background: color-mix(in srgb, var(--chart-1) calc(var(--strength, 0) * 70%), transparent); }
+.heatmap td.neg { background: color-mix(in srgb, var(--down) calc(var(--strength, 0) * 70%), transparent); }
+.heatmap th[scope="row"] { position: static; text-align: left; }
+.notes { margin: 0; padding: 10px 14px 12px 30px; font-size: 11px; color: var(--muted); line-height: 1.6; border-top: 1px solid var(--line); }
+
+@media (max-width: 1180px) {
+  .research-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 760px) {
+  .block-head { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .block-head select { grid-column: 1 / -1; grid-row: 2; }
+}
+@media (max-width: 900px) {
+  .research-layout.lab { grid-template-columns: minmax(0, 1fr); }
+}

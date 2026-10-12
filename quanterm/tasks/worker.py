@@ -61,7 +61,7 @@ def execute(store: ResearchStore, job_id: str, publisher: Optional[EventPublishe
     try:
         if kind is None or params is None:
             raise ValueError('job input is unavailable; resubmit the job')
-        result = kind.run(params, progress)
+        result = kind.run(params, progress, store)
         if jobs.get(job_id)['status'] != 'running':
             return jobs.get(job_id)['status']
         progress(0.9, 'saving')

@@ -37,3 +37,18 @@ def test_caps_are_enforced_after_costs_and_rounding(bar: Bar) -> None:
 def test_broker_rejects_unavailable_signal(bar: Bar) -> None:
     with pytest.raises(ValueError, match="not available"):
         NextOpenBroker().rebalance(PortfolioBook("TEST"), bar, Signal("TEST", bar.close_time, 1, "fixture"))
+
+
+def test_exits_never_oversell_due_to_float_rounding():
+    from datetime import datetime, timedelta, timezone
+    from quanterm.backtest.broker import NextOpenBroker
+    from quanterm.core.market import Bar
+    from quanterm.portfolio.book import PortfolioBook
+    from quanterm.strategies.base import Signal
+    from quanterm.backtest.broker import Fill
+    opened = datetime(2024, 7, 29, 13, 30, tzinfo=timezone.utc)
+    book = PortfolioBook('AAA', 10000)
+    book.apply_fill(Fill('AAA', opened - timedelta(days=5), opened - timedelta(days=6), 99, 99, 100.12, 0))
+    bar = Bar('AAA', opened, opened + timedelta(hours=6, minutes=30), opened + timedelta(hours=6, minutes=30), 107.17, 108, 106, 107, 1000)
+    fill = NextOpenBroker(5, 0).rebalance(book, bar, Signal('AAA', opened - timedelta(hours=1), 0.0, 'exit'))
+    assert fill.quantity == -99 and book.quantity == 0

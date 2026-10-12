@@ -1,0 +1,100 @@
+"""Research lab routes: block catalog, background evaluate/stats jobs, sessions and strategy export."""
+from flask import Blueprint, jsonify, request
+
+from quanterm.research import blocks, lab
+from quanterm.storage.results import SessionStore
+from quanterm.storage.strategies import StrategyStore
+
+from .jobs import JobCapacityError, make_jobs
+
+TESTS = [
+    {'name': 'stationarity', 'label': 'Stationarity (ADF, KPSS, Hurst, half-life)', 'min_instruments': 1, 'params': ['transform']},
+    {'name': 'cointegration', 'label': 'Cointegration (Engle–Granger, Johansen)', 'min_instruments': 2, 'params': ['transform']},
+    {'name': 'autocorrelation', 'label': 'Autocorrelation (ACF, PACF, Ljung–Box)', 'min_instruments': 1, 'params': ['transform', 'nlags']},
+    {'name': 'regression', 'label': 'Factor regression (first instrument on the rest)', 'min_instruments': 2, 'params': []},
+    {'name': 'clusters', 'label': 'Correlation clustering', 'min_instruments': 3, 'params': []},
+]
+
+
+def research_routes(store):
+    api = Blueprint('research', __name__)
+    queues = {'research_eval': make_jobs(store, 'research_eval'), 'research_stats': make_jobs(store, 'research_stats')}
+    sessions, strategies = SessionStore(store), StrategyStore(store)
+
+    @api.record_once
+    def register(state):
+        state.app.extensions['lab_jobs'] = queues
+
+    @api.errorhandler(ValueError)
+    def invalid(exc):
+        return jsonify(error=str(exc)), 400
+
+    @api.errorhandler(KeyError)
+    def missing(exc):
+        return jsonify(error='research record not found'), 404
+
+    @api.errorhandler(JobCapacityError)
+    def capacity(exc):
+        response = jsonify(error=str(exc))
+        response.headers['Retry-After'] = '2'
+        return response, 503
+
+    def body():
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            raise ValueError('expected a JSON object')
+        return data
+
+    @api.get('/v1/research/blocks')
+    def catalog():
+        return jsonify(blocks=blocks.catalog(), fields=list(blocks.FIELDS), tests=TESTS, max_blocks=blocks.MAX_BLOCKS)
+
+    @api.post('/v1/research/evaluate')
+    def evaluate():
+        return jsonify(queues['research_eval'].submit([], lab.validate_evaluate(body()))), 202
+
+    @api.post('/v1/research/stats')
+    def stats():
+        return jsonify(queues['research_stats'].submit([], lab.validate_stats(body()))), 202
+
+    def find(key):
+        for queue in queues.values():
+            job = queue.get(key, include_result=True)
+            if job is not None:
+                return queue, job
+        raise KeyError(key)
+
+    @api.get('/v1/research/jobs/<key>')
+    def job(key):
+        _, value = find(key)
+        return jsonify(value)
+
+    @api.post('/v1/research/jobs/<key>/cancel')
+    def cancel(key):
+        queue, _ = find(key)
+        return jsonify(queue.cancel(key))
+
+    @api.get('/v1/research/sessions')
+    def list_sessions():
+        return jsonify(sessions=sessions.list())
+
+    @api.post('/v1/research/sessions')
+    def create_session():
+        return jsonify(sessions.create(body())), 201
+
+    @api.route('/v1/research/sessions/<key>', methods=['GET', 'PATCH', 'DELETE'])
+    def session(key):
+        if request.method == 'GET':
+            return jsonify(sessions.get(key))
+        if request.method == 'DELETE':
+            return jsonify(sessions.delete(key))
+        return jsonify(sessions.update(key, body()))
+
+    @api.post('/v1/research/sessions/<key>/to-strategy')
+    def to_strategy(key):
+        current = sessions.get(key)
+        pipeline = blocks.validate(current['state'].get('pipeline'))
+        name = body().get('name') or current['name']
+        return jsonify(strategies.save(name, lab.to_definition(pipeline))), 201
+
+    return api

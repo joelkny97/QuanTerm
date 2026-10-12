@@ -81,6 +81,14 @@ class StrategyBuilder:
         if not isinstance(definition, dict) or not isinstance(definition.get('kind'), str):
             raise ValueError('strategy definition requires a kind')
         kind = definition['kind']
+        if kind == 'pipeline':
+            from quanterm.research import blocks
+            if set(definition) - {'kind', 'blocks', 'signal', 'score'}:
+                raise ValueError('unknown pipeline fields')
+            pipeline = blocks.validate({key: definition[key] for key in ('blocks', 'signal', 'score') if key in definition})
+            if not pipeline.get('signal') or blocks.cross_symbols(pipeline):
+                raise ValueError('saved pipelines need a signal and single-instrument blocks')
+            return {'kind': 'pipeline', **pipeline}
         if kind == 'combine':
             if set(definition) - {'kind','operator','children'}:
                 raise ValueError('unknown combination fields')
@@ -111,7 +119,7 @@ class StrategyBuilder:
 
     @staticmethod
     def mode_of(definition):
-        return 'single' if definition['kind']=='combine' else REGISTRY[definition['kind']].mode
+        return 'single' if definition['kind'] in ('combine', 'pipeline') else REGISTRY[definition['kind']].mode
 
     @property
     def mode(self):
@@ -125,6 +133,9 @@ class StrategyBuilder:
 
     @classmethod
     def _build(cls, definition):
+        if definition['kind']=='pipeline':
+            from .pipeline import PipelineStrategy
+            return PipelineStrategy({key: value for key, value in definition.items() if key != 'kind'})
         if definition['kind']=='combine':
             return CombinedStrategy([cls._build(child) for child in definition['children']], definition['operator'])
         return REGISTRY[definition['kind']].factory(**definition['parameters'])

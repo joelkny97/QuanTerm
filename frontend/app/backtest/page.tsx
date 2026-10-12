@@ -25,6 +25,8 @@ const initial: ResearchConfig = {
 
 export default function BacktestPage() {
   const [savedStrategy, setSavedStrategy] = useState<SavedStrategy | null>(null);
+  // Read in an effect: after router.push the URL updates once the new page has rendered.
+  const [initialStrategy, setInitialStrategy] = useState<string | null>(null);
   const [config, setConfig] = useState(initial);
   const [rawData, setRawData] = useState(SAMPLE_CSV);
   const [dataName, setDataName] = useState("Synthetic sample");
@@ -51,6 +53,7 @@ export default function BacktestPage() {
   }
 
   useEffect(() => {
+    setInitialStrategy(new URLSearchParams(window.location.search).get('strategy'));
     try {
       const saved = sessionStorage.getItem(DATASET_KEY);
       if (saved) {
@@ -141,7 +144,7 @@ export default function BacktestPage() {
       <aside>
         <Panel className="config-panel" title="Configure a backtest">
           <form className="form-body" onSubmit={run}>
-            <SavedStrategyPicker value={savedStrategy?.id || ''} onChange={setSavedStrategy} mode="single" disabled={busy} /><Link href="/strategies">Create or manage saved strategies →</Link>
+            <SavedStrategyPicker value={savedStrategy?.id || ''} onChange={setSavedStrategy} mode="single" disabled={busy} initialId={initialStrategy} /><Link href="/strategies">Create or manage saved strategies →</Link>
             <fieldset disabled={!!savedStrategy}><label>Strategy<select value={config.strategy} onChange={e => update("strategy", e.target.value as ResearchConfig["strategy"])}>{strategyDocs.filter(s => !s.id.startsWith('pair_')).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label></fieldset>
             <div className="field-pair"><label>Symbol<input value={config.symbol} required maxLength={20} onChange={e => update("symbol", e.target.value.toUpperCase())} /></label><label>Initial capital <span>USD</span><input type="number" min="1" step="any" required value={config.initial_cash} onChange={e => update("initial_cash", Number(e.target.value))} /></label></div>
             {!savedStrategy && <><Link href={`/strategies/${config.strategy}`}>How this strategy works →</Link>

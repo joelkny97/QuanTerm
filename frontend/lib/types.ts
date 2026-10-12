@@ -33,7 +33,7 @@ export interface Job {
   id: string;
   symbol: string;
   strategy: string;
-  kind?: "research" | "paper";
+  kind?: "research" | "paper" | "research_eval" | "research_stats";
   status: "queued" | "running" | "succeeded" | "failed" | "cancelled";
   progress?: number;
   stage?: string | null;

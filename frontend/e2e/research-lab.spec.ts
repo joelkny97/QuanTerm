@@ -1,0 +1,61 @@
+import { test, expect, type APIRequestContext } from '@playwright/test';
+
+function bars(symbol: string, phase: number) {
+  return Array.from({ length: 260 }, (_, i) => {
+    const date = new Date(Date.UTC(2024, 0, 1) + i * 864e5).toISOString().slice(0, 10);
+    const close = 100 + i * 0.05 + 6 * Math.sin(i / 9 + phase) + (i % 7) * 0.3;
+    return { symbol, timestamp: date, open: close * 0.998, high: close * 1.01, low: close * 0.99, close, volume: 1000 };
+  });
+}
+
+async function dataset(request: APIRequestContext, symbol: string, phase: number): Promise<string> {
+  const response = await request.post('/api/v1/datasets', { data: { symbol, interval: '1d', backtest_ready: true, rows: bars(symbol, phase) } });
+  expect(response.ok()).toBeTruthy();
+  return (await response.json()).id;
+}
+
+test('research lab evaluates a pipeline, runs statistics and sends a strategy to the backtest lab', async ({ page, request }) => {
+  const stamp = Date.now() % 100000;
+  const [a, b] = [`LA${stamp}`, `LB${stamp}`];
+  const [idA, idB] = [await dataset(request, a, 0), await dataset(request, b, 0.2)];
+  await page.goto(`/research?symbols=${a},${b}`);
+  await page.getByLabel(`${a} data`).selectOption(idA);
+  await page.getByLabel(`${b} data`).selectOption(idB);
+  await page.getByLabel('Pipeline template').selectOption({ label: 'Z-score mean reversion' });
+  await expect(page.getByLabel('Signal entry')).toHaveValue('cheap');
+  await page.getByRole('button', { name: 'Evaluate pipeline' }).click();
+  await expect(page.getByRole('heading', { name: 'Forward returns after entries' })).toBeVisible({ timeout: 20000 });
+  await expect(page.getByRole('figure', { name: `${a} signal chart` })).toBeVisible();
+  await expect(page.getByRole('table', { name: 'Return correlation' })).toContainText(b);
+  await page.getByRole('button', { name: b, exact: true }).click();
+  await expect(page.getByRole('figure', { name: `${b} signal chart` })).toBeVisible();
+
+  await page.getByLabel('New block operation').selectOption('rsi');
+  await page.getByRole('button', { name: 'Add block' }).click();
+  await expect(page.getByLabel('Block 4 name')).toHaveValue('rsi');
+  await page.getByRole('button', { name: 'Remove rsi' }).click();
+
+  await page.getByRole('button', { name: 'Statistics', exact: true }).click();
+  await page.getByLabel('Statistical test').selectOption('cointegration');
+  await page.getByRole('button', { name: 'Run test' }).click();
+  await expect(page.getByRole('columnheader', { name: 'EG p' })).toBeVisible({ timeout: 20000 });
+  await expect(page.getByRole('figure', { name: `${a} vs ${b} spread` })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Rules builder', exact: true }).click();
+  const name = `Lab strategy ${stamp}`;
+  await page.getByLabel('Name', { exact: true }).fill(name);
+  await page.getByRole('button', { name: 'Save session' }).click();
+  await expect(page.getByRole('status')).toContainText('Saved');
+  await page.getByRole('button', { name: 'Send to backtest →' }).click();
+  await expect(page).toHaveURL(/\/backtest\?strategy=[a-f0-9]{32}/);
+  await expect(page.getByRole('combobox', { name: 'Saved strategy', exact: true })).toHaveValue(/[a-f0-9]{32}/);
+  await expect(page.getByLabel('Symbol', { exact: true })).toHaveValue(a);
+  await page.getByRole('button', { name: 'Run backtest' }).click();
+  await expect(page.getByRole('status')).toHaveText('Run complete', { timeout: 20000 });
+  await expect(page.getByRole('heading', { name: `${a} · pipeline` })).toBeVisible();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/research');
+  await expect(page.getByRole('button', { name: 'Evaluate pipeline' })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
