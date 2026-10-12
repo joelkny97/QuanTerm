@@ -8,7 +8,7 @@ for (const [name,response] of [
     const errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));
     await page.route('**/api/v1/strategies',route=>route.fulfill({json:response}));
     await page.route('**/api/v1/data/quotes',route=>route.fulfill({json:{quotes:[]}}));
-    await page.goto('/');
+    await page.goto('/backtest');
     await expect(page.getByRole('combobox',{name:'Saved strategy',exact:true})).toBeVisible();
     await expect(page.getByRole('alert').filter({hasText:'strategies'})).toBeVisible();
     await expect(page.getByRole('button',{name:'Run backtest',exact:true})).toBeEnabled();

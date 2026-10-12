@@ -15,9 +15,10 @@ test('home watchlist is saved and reports create portfolio and execution books',
   await expect(page.getByRole('button', { name: 'Remove TSM yahoo_quotes' })).toBeVisible();
   await page.reload();
   await expect(page.getByRole('button', { name: 'Remove TSM yahoo_quotes' })).toBeVisible();
+  await page.getByRole('link', { name: 'Backtest', exact: true }).click();
   await page.getByRole('button', { name: 'Run backtest' }).click();
   await expect(page.getByRole('status')).toHaveText('Run complete');
-  await page.getByRole('link', { name: 'Books & reports' }).click();
+  await page.getByRole('link', { name: 'Library', exact: true }).click();
   await page.getByRole('button', { name: /DEMO.*moving_average/ }).first().click();
   await expect(page.getByRole('figure', { name: 'Equity comparison for DEMO' })).toBeVisible();
   await page.getByLabel('Save a named portfolio snapshot').fill('Browser research portfolio');
@@ -32,11 +33,13 @@ test('home watchlist is saved and reports create portfolio and execution books',
 
 test('sources and option capture have dedicated screens', async ({ page }) => {
   await page.goto('/sources');
+  await expect(page).toHaveURL('/settings');
   await expect(page.getByRole('heading', { name: 'Yahoo historical prices' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Alpha Vantage historical prices' })).toBeVisible();
   await page.route('**/api/v1/data/options', route => route.fulfill({ json: {
     id: 'a'.repeat(32), symbol: 'AMZN', rows: [{symbol: 'AMZN', option_type: 'call', strike: 100, bid: 1, ask: 2}], fetched_at: '2026-01-05T21:00:00Z',
   } }));
+  await page.getByRole('link', { name: 'Data', exact: true }).click();
   await page.getByRole('link', { name: 'Options', exact: true }).click();
   await page.getByRole('button', { name: 'Fetch options', exact: true }).click();
   await expect(page.getByRole('cell', { name: 'call', exact: true })).toBeVisible();

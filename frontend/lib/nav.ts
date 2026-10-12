@@ -1,0 +1,62 @@
+/** Workspace navigation and command-bar parsing. Pure functions for unit testing. */
+
+export interface NavItem { href: string; label: string; icon: string; match: string[]; keywords: string[] }
+
+export const NAV: readonly NavItem[] = [
+  { href: '/', label: 'Markets', icon: 'markets', match: ['/'], keywords: ['home', 'markets', 'watchlist'] },
+  { href: '/backtest', label: 'Backtest', icon: 'backtest', match: ['/backtest'], keywords: ['backtest', 'lab', 'run'] },
+  { href: '/portfolio', label: 'Portfolio', icon: 'portfolio', match: ['/portfolio'], keywords: ['portfolio', 'paper', 'orders', 'book'] },
+  { href: '/data/historical', label: 'Data', icon: 'data', match: ['/data'], keywords: ['data', 'history', 'live', 'options', 'ticks', 'stream'] },
+  { href: '/strategies', label: 'Strategies', icon: 'strategies', match: ['/strategies'], keywords: ['strategies', 'strategy', 'builder', 'docs'] },
+  { href: '/library', label: 'Library', icon: 'library', match: ['/library'], keywords: ['library', 'reports', 'datasets', 'objects'] },
+  { href: '/settings', label: 'Settings', icon: 'settings', match: ['/settings'], keywords: ['settings', 'sources', 'config'] },
+];
+
+export function isActive(item: NavItem, path: string): boolean {
+  return item.match.some(prefix => prefix === '/' ? path === '/' : path === prefix || path.startsWith(`${prefix}/`));
+}
+
+export interface Command { code: string; label: string; href: string }
+
+const SYMBOL = /^[A-Z^][A-Z0-9.\-=^]{0,19}$/;
+
+/** Fixed commands; symbol commands are built from the typed arguments. */
+const PAGES: readonly Command[] = [
+  { code: 'MKT', label: 'Markets overview', href: '/' },
+  { code: 'BT', label: 'Backtest lab', href: '/backtest' },
+  { code: 'PORT', label: 'Paper portfolio', href: '/portfolio' },
+  { code: 'HIST', label: 'Historical data', href: '/data/historical' },
+  { code: 'LIVE', label: 'Live daily data', href: '/data/live' },
+  { code: 'TICK', label: 'Live tick stream', href: '/data/stream' },
+  { code: 'OPT', label: 'Options chains', href: '/data/options' },
+  { code: 'STRAT', label: 'Strategy library', href: '/strategies' },
+  { code: 'LIB', label: 'Books & reports', href: '/library' },
+  { code: 'SET', label: 'Settings & sources', href: '/settings' },
+];
+
+const WITH_SYMBOL: Record<string, (symbol: string) => Command> = {
+  BT: symbol => ({ code: `BT ${symbol}`, label: `Backtest ${symbol}`, href: `/backtest?symbol=${encodeURIComponent(symbol)}` }),
+  HIST: symbol => ({ code: `HIST ${symbol}`, label: `${symbol} price history`, href: `/data/historical?symbol=${encodeURIComponent(symbol)}` }),
+  LIVE: symbol => ({ code: `LIVE ${symbol}`, label: `${symbol} live daily candle`, href: `/data/live?symbol=${encodeURIComponent(symbol)}` }),
+  OPT: symbol => ({ code: `OPT ${symbol}`, label: `${symbol} options chain`, href: `/data/options?symbol=${encodeURIComponent(symbol)}` }),
+};
+
+/** Suggestions for the typed text, best match first. */
+export function suggest(input: string, limit = 7): Command[] {
+  const text = input.trim().toUpperCase().replace(/\s*<GO>$/, '');
+  if (!text) return PAGES.slice(0, limit);
+  const [head, ...rest] = text.split(/\s+/);
+  const out: Command[] = [];
+  if (rest.length === 1 && WITH_SYMBOL[head] && SYMBOL.test(rest[0])) out.push(WITH_SYMBOL[head](rest[0]));
+  if (!rest.length) {
+    out.push(...PAGES.filter(item => item.code.startsWith(head)));
+    const lower = text.toLowerCase();
+    for (const item of NAV) {
+      if (item.keywords.some(word => word.startsWith(lower)) && !out.some(command => command.href === item.href)) {
+        out.push({ code: item.label.toUpperCase(), label: item.label, href: item.href });
+      }
+    }
+    if (SYMBOL.test(head) && !PAGES.some(item => item.code === head)) out.push(WITH_SYMBOL.HIST(head), WITH_SYMBOL.BT(head));
+  }
+  return out.slice(0, limit);
+}

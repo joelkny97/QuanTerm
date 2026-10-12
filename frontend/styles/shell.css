@@ -1,0 +1,118 @@
+/* Application shell: top bar, left rail, workspace and status bar. */
+.app-shell {
+  display: grid;
+  grid-template-columns: var(--rail-w) minmax(0, 1fr);
+  grid-template-rows: var(--topbar-h) minmax(0, 1fr) var(--statusbar-h);
+  grid-template-areas: "top top" "rail main" "status status";
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+:root[data-rail="collapsed"] .app-shell { grid-template-columns: var(--rail-w-collapsed) minmax(0, 1fr); }
+
+.skip-link { position: absolute; left: 8px; top: -40px; z-index: 50; background: var(--accent); color: var(--accent-ink); padding: 6px 10px; border-radius: var(--radius-sm); }
+.skip-link:focus { top: 8px; }
+
+/* Top bar */
+.topbar {
+  grid-area: top; position: sticky; top: 0; z-index: 20;
+  display: flex; align-items: center; gap: 16px; padding: 0 14px;
+  background: var(--surface); border-bottom: 1px solid var(--line);
+}
+.brand { display: flex; align-items: center; gap: 9px; font-weight: 700; font-size: 15px; letter-spacing: -.2px; white-space: nowrap; }
+.brand-mark { width: 24px; height: 24px; border-radius: 5px; display: grid; place-items: center; background: var(--accent); color: var(--accent-ink); font: 800 13px var(--font-mono); }
+.brand small { font: 600 9px var(--font-mono); letter-spacing: 1.4px; color: var(--muted); }
+.topbar-end { margin-left: auto; display: flex; align-items: center; gap: 14px; }
+
+.icon-button {
+  display: inline-grid; place-items: center; width: 28px; height: 28px;
+  border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-2); color: var(--ink-2);
+}
+.icon-button:hover:not(:disabled) { color: var(--ink); border-color: var(--line-strong); }
+.icon-button svg { width: 15px; height: 15px; }
+
+/* Command bar */
+.command { position: relative; flex: 0 1 460px; min-width: 0; }
+.command input {
+  width: 100%; height: 30px; padding: 0 64px 0 30px;
+  background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius-sm);
+  font: 12px var(--font-mono); letter-spacing: .3px; color: var(--ink); text-transform: uppercase;
+}
+.command input::placeholder { color: var(--muted); text-transform: none; font-family: var(--font-ui); letter-spacing: 0; }
+.command input:focus { border-color: var(--accent); outline: none; }
+.command > svg { position: absolute; left: 9px; top: 8px; width: 14px; height: 14px; color: var(--accent); pointer-events: none; }
+.command kbd { position: absolute; right: 8px; top: 7px; font: 10px var(--font-mono); color: var(--muted); border: 1px solid var(--line); border-radius: 3px; padding: 0 5px; pointer-events: none; }
+.command-menu {
+  position: absolute; top: 34px; left: 0; right: 0; z-index: 30; list-style: none; margin: 0; padding: 4px;
+  background: var(--surface-2); border: 1px solid var(--line-strong); border-radius: var(--radius); box-shadow: 0 8px 24px #0008;
+}
+.command-menu li { display: flex; justify-content: space-between; gap: 12px; padding: 7px 9px; border-radius: var(--radius-sm); font-size: 12px; cursor: pointer; }
+.command-menu li[aria-selected="true"] { background: var(--surface-3); }
+.command-menu li span:first-child { font-family: var(--font-mono); color: var(--accent-text); }
+.command-menu li span:last-child { color: var(--muted); }
+
+/* Market clocks */
+.clocks { display: flex; gap: 12px; font: 11px var(--font-mono); color: var(--ink-2); white-space: nowrap; }
+.clock { display: flex; align-items: center; gap: 5px; }
+.clock b { font-weight: 600; color: var(--muted); }
+.clock i { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); }
+.clock.open i { background: var(--up); }
+
+/* Left rail */
+.rail {
+  grid-area: rail; position: sticky; top: var(--topbar-h); align-self: start;
+  height: calc(100vh - var(--topbar-h) - var(--statusbar-h));
+  height: calc(100dvh - var(--topbar-h) - var(--statusbar-h));
+  display: flex; flex-direction: column; gap: 2px; padding: 10px 8px;
+  background: var(--surface); border-right: 1px solid var(--line); overflow-y: auto;
+}
+.rail a {
+  display: flex; align-items: center; gap: 11px; padding: 8px 9px; border-radius: var(--radius-sm);
+  color: var(--ink-2); font-weight: 550; white-space: nowrap; position: relative;
+}
+.rail a svg { width: 16px; height: 16px; flex: none; }
+.rail a:hover { background: var(--surface-2); color: var(--ink); }
+.rail a.active { background: var(--accent-soft); color: var(--accent-text); }
+.rail a.active::before { content: ""; position: absolute; left: -8px; top: 6px; bottom: 6px; width: 3px; border-radius: 0 2px 2px 0; background: var(--accent); }
+.rail-toggle { margin-top: auto; align-self: flex-start; }
+:root[data-rail="collapsed"] .rail a span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
+:root[data-rail="collapsed"] .rail a { justify-content: center; }
+:root[data-rail="collapsed"] .rail-toggle svg { transform: scaleX(-1); }
+
+/* Workspace */
+.workspace { grid-area: main; min-width: 0; padding: 18px var(--gutter) 28px; }
+.page { max-width: 1600px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+
+/* Status bar */
+.statusbar {
+  grid-area: status; position: sticky; bottom: 0; z-index: 20;
+  display: flex; align-items: center; gap: 18px; padding: 0 14px;
+  background: var(--surface); border-top: 1px solid var(--line);
+  font: 11px var(--font-mono); color: var(--muted); white-space: nowrap; overflow: hidden;
+}
+.statusbar .spacer { margin-left: auto; }
+.api-status { display: flex; align-items: center; gap: 7px; }
+.api-status button { border: 0; background: none; color: var(--muted); padding: 0 2px; font-size: 13px; }
+
+@media (max-width: 1180px) {
+  .clocks { display: none; }
+}
+
+@media (max-width: 760px) {
+  :root { --gutter: 16px; }
+  .app-shell, :root[data-rail="collapsed"] .app-shell {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: var(--topbar-h) auto minmax(0, 1fr) var(--statusbar-h);
+    grid-template-areas: "top" "rail" "main" "status";
+  }
+  .topbar { gap: 10px; padding: 0 10px; }
+  .brand small, .command kbd { display: none; }
+  .command input { padding-right: 10px; }
+  .rail {
+    position: sticky; top: var(--topbar-h); z-index: 15; height: auto; flex-direction: row;
+    padding: 6px 8px; border-right: 0; border-bottom: 1px solid var(--line); overflow-x: auto;
+  }
+  .rail a { padding: 6px 9px; }
+  .rail a.active::before { display: none; }
+  :root[data-rail="collapsed"] .rail a span { position: static; width: auto; height: auto; clip: auto; }
+  .rail-toggle, .statusbar .hide-mobile { display: none; }
+}

@@ -1,5 +1,15 @@
 export type MarketRow = Record<string, string | number | null>;
 
+/** Provider entry from GET v1/sources. */
+export interface DataSource {
+  id: string;
+  label: string;
+  provider: string;
+  kind: string;
+  configured: boolean;
+  reason?: string | null;
+}
+
 export interface ResearchConfig {
   symbol: string;
   strategy: "moving_average" | "buy_and_hold" | "donchian" | "bollinger" | "rsi";

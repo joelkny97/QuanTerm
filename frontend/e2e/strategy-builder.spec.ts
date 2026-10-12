@@ -10,7 +10,7 @@ test('a user strategy is saved and reused by research and paper backtests',async
   await expect(page.getByRole('status')).toContainText('Strategy saved.');
   const catalog=await (await request.get('/api/v1/strategies')).json();
   const saved=catalog.saved.find((s:{name:string})=>s.name===name);
-  await page.goto('/');
+  await page.goto('/backtest');
   await page.getByRole('combobox',{name:'Saved strategy',exact:true}).selectOption(saved.id);
   await page.getByRole('button',{name:'Run backtest',exact:true}).click();
   await expect(page.getByRole('button',{name:'Export JSON'})).toBeVisible();

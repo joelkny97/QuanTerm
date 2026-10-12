@@ -1,6 +1,7 @@
 import type { MarketRow } from './types';
 
 export const DATASET_KEY = 'quanterm.backtest-dataset';
+export const EXPORT_FORMATS = ['csv', 'json', 'jsonl', 'parquet', 'sqlite'] as const;
 export interface Dataset {
   id?: string;
   source?: string;

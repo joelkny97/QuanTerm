@@ -1,28 +1,5 @@
-"use client";
-import { useEffect, useRef, useState } from 'react';
-import Link from 'next/link';
-import { WorkspaceHeader } from '../../components/workspace-header';
-import { api } from '../../lib/api';
-type Item={id:string;name?:string;symbol?:string;strategy?:string;source?:string;created_at?:string};
-const groups=[
-  {name:'Strategies',list:'v1/strategies',field:'saved',detail:'v1/strategies',create:'/strategies'},
-  {name:'Datasets',list:'v1/datasets',field:'datasets',detail:'v1/datasets',create:'/data/historical'},
-  {name:'Paper books',list:'v1/portfolio-books',field:'books',detail:'v1/portfolio-books',create:'/portfolio'},
-  {name:'Saved portfolio books',list:'v1/books',field:'portfolios',detail:'v1/books/portfolios',create:'/library'},
-  {name:'Execution books',list:'v1/books',field:'orderbooks',detail:'v1/books/orderbooks',create:'/library'},
-  {name:'Research reports',list:'v1/reports',field:'reports',detail:'v1/runs',create:'/'},
-  {name:'Paper reports',list:'v1/paper-runs',field:'reports',detail:'v1/paper-runs',create:'/portfolio'},
-];
-export default function ObjectsPage(){
-  const [group,setGroup]=useState(0);const [items,setItems]=useState<Item[]>([]);const [selected,setSelected]=useState('');
-  const [editor,setEditor]=useState('');const [error,setError]=useState('');const [status,setStatus]=useState('');const [busy,setBusy]=useState(false);
-  const [book,setBook]=useState<{instruments:Item[];orders:(Item&{status:string})[]}|null>(null);
-  const [component,setComponent]=useState<{kind:string;id:string}|null>(null);
-  const version=useRef(0);const current=groups[group];
-  useEffect(()=>{const token=++version.current;setSelected('');setEditor('');setBook(null);setComponent(null);setError('');setStatus('');setItems([]);void api<Record<string,Item[]>>(current.list).then(r=>{if(token===version.current)setItems(r[current.field]);}).catch(e=>{if(token===version.current)setError(String(e));});},[current]);
-  async function choose(id:string){const token=++version.current;setBusy(true);setError('');setStatus('');setComponent(null);try{const value=await api<Record<string,unknown>>(`${current.detail}/${id}`);if(token!==version.current)return;setSelected(id);setBook(group===2?value as unknown as typeof book:null);const fields=group===0?['name','definition','revision']:group===1?['name','symbol','source','interval','rows']:['name'];setEditor(JSON.stringify(Object.fromEntries(fields.map(k=>[k,value[k]??(k==='name'?String(value.symbol||value.strategy||current.name):undefined)]).filter(([,v])=>v!==undefined)),null,2));}catch(e){setError(String(e));}finally{setBusy(false);}}
-  async function refresh(){const result=await api<Record<string,Item[]>>(current.list);setItems(result[current.field]);}
-  async function mutate(remove=false){if(!selected)return;if(remove&&!window.confirm(component?'Delete this unexecuted item?':'Delete this record? Deleting a research report also deletes its generated books. Historical reports retain snapshots of deleted source objects.'))return;setBusy(true);setError('');setStatus('');try{const suffix=component?`/${component.kind}/${component.id}`:'';await api(`${current.detail}/${selected}${suffix}`,{method:remove?'DELETE':'PATCH',...(remove?{}:{body:JSON.stringify(JSON.parse(editor))})});await refresh();if(component){await choose(selected);}else if(remove){setSelected('');setBook(null);setEditor('');}else{await choose(selected);}setStatus(remove?'Deleted.':'Changes saved.');}catch(e){setError(String(e));}finally{setBusy(false);}}
-  function editComponent(kind:'instruments'|'orders',item:Item){setComponent({kind,id:item.id});const fields=kind==='instruments'?['symbol','kind','underlying','right','expiry','strike','multiplier']:['instrument_id','side','type','quantity','limit_price'];const raw=item as unknown as Record<string,unknown>;setEditor(JSON.stringify(Object.fromEntries(fields.filter(k=>raw[k]!==undefined).map(k=>[k,raw[k]])),null,2));}
-  return <><WorkspaceHeader/><main><h1>Manage saved objects</h1><p>Edit strategies, replace dataset rows, rename books and reports, or delete saved records. Completed simulations retain their original inputs.</p><label>Object type<select disabled={busy} value={group} onChange={e=>setGroup(Number(e.target.value))}>{groups.map((g,i)=><option value={i} key={g.name}>{g.name}</option>)}</select></label><p><Link href={current.create}>Create {current.name.toLowerCase()} →</Link></p>{error&&<p role="alert" className="error-banner">{error}</p>}<p role="status">{status}</p><div className="portfolio-layout"><section className="panel"><ul className="run-list">{items.map(i=><li key={i.id}><button disabled={busy} onClick={()=>void choose(i.id)}>{i.name||i.symbol||i.strategy||current.name} · {i.id.slice(0,8)}</button></li>)}</ul>{!items.length&&<p>No saved records.</p>}</section><section className="panel strategy-doc">{selected?<><h2>{component?`Edit ${component.kind}`:'Edit saved object'}</h2><p>{selected}</p><label>Editable fields JSON<textarea rows={18} value={editor} disabled={busy} onChange={e=>setEditor(e.target.value)} spellCheck={false}/></label><div className="order-actions"><button className="primary" disabled={busy} onClick={()=>void mutate()}>Save changes</button><button className="secondary" disabled={busy} onClick={()=>void mutate(true)}>Delete {component?'item':'record'}</button>{component&&<button className="secondary" disabled={busy} onClick={()=>void choose(selected)}>Back to book</button>}</div>{book&&!component&&<><h3>Instruments</h3><ul>{book.instruments.map(i=><li key={i.id}><button disabled={busy} onClick={()=>editComponent('instruments',i)}>{i.symbol} · {i.id.slice(0,8)}</button></li>)}</ul><h3>Pending orders</h3><ul>{book.orders.filter(o=>o.status==='pending').map(o=><li key={o.id}><button disabled={busy} onClick={()=>editComponent('orders',o)}>{o.symbol} · {o.id.slice(0,8)}</button></li>)}</ul></>}<p className="fineprint">Filled/cancelled order history and simulation calculations cannot be edited. Cash can only change before the book has orders. Instruments with holdings or order history cannot be edited or removed.</p></>:<p>Select an object to edit.</p>}</section></div></main></>;
+import { redirect } from 'next/navigation';
+
+export default function ObjectsRedirect() {
+  redirect('/library/objects');
 }

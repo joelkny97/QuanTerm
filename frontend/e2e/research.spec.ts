@@ -5,7 +5,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('backtest, Highcharts curves, export, and recent runs use the Python API', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/backtest');
   await expect(page.getByText('API connected')).toBeVisible();
   await page.getByRole('button', { name: 'Run backtest' }).click();
   await expect(page.getByRole('status')).toHaveText('Run complete');
@@ -37,7 +37,7 @@ test('backtest, Highcharts curves, export, and recent runs use the Python API', 
 
 test('mobile layout and service failures stay usable', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/');
+  await page.goto('/backtest');
   await page.route('**/api/v1/backtests/jobs', route => route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'Research service unavailable.' }) }));
   await page.getByRole('button', { name: 'Run backtest' }).click();
   await expect(page.getByRole('alert').filter({ hasText: 'Unable to complete request' })).toContainText('Research service unavailable.');
@@ -52,7 +52,7 @@ test('strategy documentation and a Donchian research book are available', async 
     await expect(page.getByRole('heading', {name: 'Signals', exact: true})).toBeVisible();
     await page.getByRole('link', {name: '← All strategies'}).click();
   }
-  await page.goto('/');
+  await page.goto('/backtest');
   await page.getByRole('combobox', {name: 'Strategy', exact: true}).selectOption('donchian');
   await page.getByLabel('Lookback (bars)').fill('2');
   await page.getByRole('button', {name: 'Run backtest'}).click();

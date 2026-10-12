@@ -1,2 +1,3 @@
-import { CapturePage } from '../../../components/capture-page';
-export default function OptionsPage() { return <CapturePage kind="options" />; }
+import { OptionsCapture } from '../../../components/capture-page';
+
+export default function OptionsPage() { return <OptionsCapture />; }

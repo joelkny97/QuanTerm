@@ -1,0 +1,82 @@
+/* Design tokens. Dark terminal theme is the default; [data-theme=light] overrides. */
+:root {
+  color-scheme: dark;
+  --font-ui: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+
+  --bg: #0a0e13;
+  --surface: #10161e;
+  --surface-2: #151d27;
+  --surface-3: #1c2632;
+  --line: #222e3c;
+  --line-strong: #2f3d4f;
+  --ink: #dce4ed;
+  --ink-2: #a9b6c5;
+  --muted: #7b8a9b;
+
+  --accent: #f2a33a;
+  --accent-ink: #1a1206;
+  --accent-text: #f5b459;
+  --accent-soft: #2a2114;
+  --link: #5aa9ff;
+  --focus: #f2a33a;
+
+  --up: #2ec27e;
+  --up-soft: #12301f;
+  --down: #ff5f5f;
+  --down-soft: #3a1717;
+  --warn: #e8b84a;
+
+  --chart-1: #5aa9ff;
+  --chart-2: #8b97a8;
+  --chart-3: #f2a33a;
+  --chart-grid: #1b2531;
+  --chart-axis: #7b8a9b;
+  --chart-up-volume: #1f6a48;
+  --chart-down-volume: #7a3030;
+
+  --radius: 6px;
+  --radius-sm: 4px;
+  --topbar-h: 44px;
+  --statusbar-h: 26px;
+  --rail-w: 188px;
+  --rail-w-collapsed: 52px;
+  --gutter: 20px;
+  --shadow: 0 1px 2px #0006;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #eef1f5;
+  --surface: #ffffff;
+  --surface-2: #f6f8fa;
+  --surface-3: #edf1f5;
+  --line: #dfe5ec;
+  --line-strong: #c9d2dc;
+  --ink: #15202b;
+  --ink-2: #3d4c5c;
+  --muted: #637184;
+
+  --accent: #f2a33a;
+  --accent-ink: #1a1206;
+  --accent-text: #925400;
+  --accent-soft: #fdf1df;
+  --link: #1660c2;
+  --focus: #c47800;
+
+  --up: #0b8457;
+  --up-soft: #e3f5ec;
+  --down: #c23934;
+  --down-soft: #fbe9e8;
+  --warn: #9a6a00;
+
+  --chart-1: #1f6fd1;
+  --chart-2: #8794a5;
+  --chart-3: #c47800;
+  --chart-grid: #e9edf2;
+  --chart-axis: #637184;
+  --chart-up-volume: #9fd4bb;
+  --chart-down-volume: #e8b0ad;
+
+  --shadow: 0 1px 2px #15202b10;
+}

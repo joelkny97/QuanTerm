@@ -1,5 +1,5 @@
-import { redirect } from "next/navigation";
+import { MarketDataPage } from '../../../components/market-data-page';
 
 export default function LiveData() {
-  redirect("/#live-data");
+  return <MarketDataPage mode="live" />;
 }

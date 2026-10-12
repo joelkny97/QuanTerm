@@ -17,7 +17,8 @@ test.beforeEach(async ({ page }) => {
 test('historical fetch previews a Highcharts chart and transfers data into a Python backtest', async ({ page }) => {
   await page.route('**/api/v1/data/history', route => route.fulfill({ json: dataset }));
   await page.goto('/');
-  await page.getByRole('link', { name: 'Historical data', exact: true }).click();
+  await page.getByRole('link', { name: 'Data', exact: true }).click();
+  await expect(page.getByRole('link', { name: 'Historical', exact: true })).toHaveAttribute('aria-current', 'page');
   await page.getByRole('button', { name: 'Fetch historical data' }).click();
   await expect(page.getByRole('heading', { name: 'AMZN · 6 completed daily bars' })).toBeVisible();
   await expect(page.getByRole('figure', { name: 'AMZN OHLCV candlesticks' })).toBeVisible();
@@ -28,6 +29,7 @@ test('historical fetch previews a Highcharts chart and transfers data into a Pyt
   await expect(stock.locator('.highcharts-navigator')).toBeVisible();
   await page.screenshot({ path: '/private/tmp/quanterm-historical.png', fullPage: true });
   await page.getByRole('button', { name: 'Use in backtest' }).click();
+  await expect(page).toHaveURL('/backtest');
   await expect(page.getByLabel('Symbol', { exact: true })).toHaveValue('AMZN');
   const submitted = page.waitForRequest(request => request.url().endsWith('/api/v1/backtests/jobs'));
   await page.getByRole('button', { name: 'Run backtest' }).click();
@@ -36,13 +38,12 @@ test('historical fetch previews a Highcharts chart and transfers data into a Pyt
   await expect(page.getByRole('heading', { name: 'AMZN · Moving-average trend' })).toBeVisible();
 });
 
-test('home live data redirects, stops polling, and transfers completed bars without navigation', async ({ page }) => {
+test('live daily data stops polling and transfers completed bars to the backtest lab', async ({ page }) => {
   let requests = 0;
   await page.clock.install();
   await page.route('**/api/v1/data/live', route => { requests++; return route.fulfill({ json: dataset }); });
   await page.goto('/data/live');
-  await expect(page).toHaveURL('/#live-data');
-  await expect(page.getByRole('link', {name:'Live data', exact:true})).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Live daily', exact: true })).toHaveAttribute('aria-current', 'page');
   await expect(page.getByRole('main')).toHaveCount(1);
   await page.getByRole('button', { name: 'Start live updates' }).click();
   await expect(page.getByText('Forming · excluded')).toBeVisible();
@@ -55,7 +56,7 @@ test('home live data redirects, stops polling, and transfers completed bars with
   await page.clock.runFor(31000);
   expect(requests).toBe(stoppedRequests);
   await page.getByRole('button', { name: 'Use in backtest' }).click();
-  await expect(page).toHaveURL('/');
+  await expect(page).toHaveURL('/backtest');
   await expect(page.getByLabel('Symbol',{exact:true})).toHaveValue('AMZN');
   await expect(page.getByText('6 daily bars · CSV / JSON')).toBeVisible();
 });

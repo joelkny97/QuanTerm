@@ -8,6 +8,7 @@ test('manage objects edits and deletes strategies datasets and paper books',asyn
   const book=await post('portfolio-books',{name:`Book ${stamp}`,cash:1000});
   page.on('dialog',dialog=>dialog.accept());
   await page.goto('/objects');
+  await expect(page).toHaveURL('/library/objects');
   await page.getByRole('button',{name:new RegExp(strategy.id.slice(0,8))}).click();
   await page.getByLabel('Editable fields JSON').fill(JSON.stringify({name:`Edited ${stamp}`,definition:{kind:'moving_average',parameters:{fast:2,slow:5}},revision:1}));
   await page.getByRole('button',{name:'Save changes',exact:true}).click();
