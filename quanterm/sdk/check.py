@@ -7,7 +7,7 @@ from typing import Any, Dict, Optional
 import numpy as np
 import pandas as pd
 
-from . import Panel, Strategy
+from . import Context, Panel, Strategy
 
 TIME_LIMIT = 20.0
 
@@ -21,6 +21,35 @@ def synthetic_panel(symbols: list[str], bars: int = 600, seed: int = 11) -> Pane
         frames[symbol] = pd.DataFrame({'open': close * (1 + rng.normal(0, 0.002, bars)), 'high': close * 1.01, 'low': close * 0.99, 'close': close,
                                        'volume': rng.integers(1_000, 10_000, bars).astype(float)}, index=index)
     return Panel(frames, symbols[0])
+
+
+def synthetic_context() -> Context:
+    """Offline stand-ins for company data, so the contract check never touches the network.
+
+    Fundamentals step once a quarter (filed ~35 sessions after quarter end); earnings
+    releases fall every 63 sessions, after the close.
+    """
+    base = Context.default()
+
+    def fundamentals(symbol: str, index: pd.DatetimeIndex, metrics=None) -> pd.DataFrame:
+        index = pd.DatetimeIndex(index)
+        step = np.arange(len(index)) // 63
+        growth = 1.02 ** step
+        frame = pd.DataFrame({'revenue_ttm': 4e10 * growth, 'net_income_ttm': 8e9 * growth, 'eps_diluted_ttm': 2.0 * growth,
+                              'equity': 5e10 + 1e9 * step, 'shares_outstanding': 4e9, 'total_liabilities': 6e10}, index=index)
+        frame['market_cap'] = 0.0  # prices are synthetic; use ratios relative to the panel's own close
+        frame['pe_ttm'] = frame['eps_diluted_ttm'].rdiv(1.0) * 100
+        frame['revenue_growth_yoy'] = 1.02 ** 4 - 1
+        return frame
+
+    def events(symbol: str, index: pd.DatetimeIndex, types=('earnings',)) -> pd.DataFrame:
+        index = pd.DatetimeIndex(index)
+        sessions = index[35::63]
+        return pd.DataFrame({'session': [day.date().isoformat() for day in sessions], 'type': 'earnings', 'timing': 'after_close',
+                             'eps_reported': 2.0, 'surprise': np.where(np.arange(len(sessions)) % 2 == 0, 0.05, -0.05)})
+
+    base.fundamentals, base.events = fundamentals, events
+    return base
 
 
 def run(strategy: Strategy, panel: Panel) -> pd.Series:
@@ -39,7 +68,7 @@ def check(strategy_cls: type, params: Optional[Dict[str, Any]] = None, *, bars: 
         return passed
 
     try:
-        instance = strategy_cls(strategy_cls.build_params(params))
+        instance = strategy_cls(strategy_cls.build_params(params), ctx=synthetic_context())
         record('parameters', True, f'{len(strategy_cls.param_schema())} typed parameters')
     except Exception as exc:
         record('parameters', False, str(exc))
@@ -59,7 +88,7 @@ def check(strategy_cls: type, params: Optional[Dict[str, Any]] = None, *, bars: 
     record('range', values.size > 0 and np.isfinite(values).all() and values.min() >= 0 and values.max() <= 1,
            f'{values.size} weights in [{values.min():.3f}, {values.max():.3f}]' if values.size else 'no non-missing weights')
     try:
-        again = run(strategy_cls(strategy_cls.build_params(params)), panel).reindex(panel.index)
+        again = run(strategy_cls(strategy_cls.build_params(params), ctx=synthetic_context()), panel).reindex(panel.index)
         record('deterministic', aligned.equals(again), 'identical on a second run' if aligned.equals(again) else 'results differ between runs (seed any randomness)')
     except Exception as exc:
         record('deterministic', False, str(exc))
@@ -75,7 +104,7 @@ def check(strategy_cls: type, params: Optional[Dict[str, Any]] = None, *, bars: 
             shocked[['open', 'high', 'low', 'close']] = future[['open', 'high', 'low', 'close']].to_numpy() * rng.uniform(0.5, 1.5, (len(future), 1))
             shuffled[symbol] = pd.concat([frame[frame.index <= end], shocked])
         try:
-            altered = run(strategy_cls(strategy_cls.build_params(params)), Panel(shuffled, panel.primary)).reindex(panel.index)
+            altered = run(strategy_cls(strategy_cls.build_params(params), ctx=synthetic_context()), Panel(shuffled, panel.primary)).reindex(panel.index)
         except Exception as exc:
             leaks.append(f'cut {cut}: {exc}')
             continue

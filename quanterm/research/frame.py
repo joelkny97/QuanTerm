@@ -6,14 +6,21 @@ from typing import Any, Callable, Dict, Optional
 import pandas as pd
 
 from quanterm.core.instruments import validate_symbol
+from quanterm.feeds.adjustments import ADJUSTED_KEYS, adjust, has_actions, sort_rows
 
 MAX_INSTRUMENTS = 8
 
 
-def frame_from_rows(rows: list[Dict[str, Any]]) -> pd.DataFrame:
-    """Daily OHLCV rows → frame indexed by session date (UTC midnight), sorted and de-duplicated."""
+def frame_from_rows(rows: list[Dict[str, Any]], adjustment: str = 'total_return') -> pd.DataFrame:
+    """Daily OHLCV rows → frame indexed by session date (UTC midnight), sorted and de-duplicated.
+
+    Prices are total-return adjusted by default (splits and dividends back-adjusted), the same
+    basis backtests use, so research returns include dividends and never jump at a split.
+    """
     if not rows:
         raise ValueError('dataset has no rows')
+    if not all(row.get('adjustment') for row in rows) and (has_actions(rows) or any(key in row for row in rows[:1] for key in ADJUSTED_KEYS)):
+        rows = adjust(sort_rows(rows), adjustment)
     frame = pd.DataFrame(rows)
     stamp = next((key for key in ('timestamp', 'date', 'session_date') if key in frame), None)
     if stamp is None:

@@ -963,6 +963,7 @@ def _parse_yahoo_chart(symbol: str, payload: Mapping[str, Any]) -> Iterable[Dict
                 ratio = float(event["numerator"]) / float(event["denominator"])
                 values["split_ratio"] = values.get("split_ratio", 1.0) * ratio
 
+    rows = []
     for index, epoch in enumerate(timestamps):
         row = {
             "symbol": symbol,
@@ -977,8 +978,18 @@ def _parse_yahoo_chart(symbol: str, payload: Mapping[str, Any]) -> Iterable[Dict
         adjusted_close = _list_get(adjclose, index)
         if adjusted_close is not None:
             row["adjusted_close"] = adjusted_close
-        row.update(actions.get(row["timestamp"][:10], {}))
-        yield row
+        rows.append(row)
+    # An action dated on a day without a bar (a holiday or closure, e.g. 2001-09-12) takes
+    # effect at the next session; dropping it would corrupt every earlier adjustment.
+    days = [row["timestamp"][:10] for row in rows]
+    for day in sorted(actions):
+        target = next((i for i, session in enumerate(days) if session >= day), None)
+        if target is None:
+            continue
+        row = rows[target]
+        for key, value in actions[day].items():
+            row[key] = row.get(key, 1.0 if key == "split_ratio" else 0.0) * value if key == "split_ratio" else row.get(key, 0.0) + value
+    yield from rows
 
 
 def _parse_yahoo_options(symbol: str, payload: Mapping[str, Any]) -> Iterable[Dict[str, Any]]:

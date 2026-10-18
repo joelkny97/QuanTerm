@@ -26,14 +26,19 @@ class DailyBarFeed(BarFeed):
     """Interpret row dates as session labels with explicit assumed session hours.
 
     This adapter does not supply an exchange holiday/early-close calendar.
-    Explicit open_time/close_time override defaults. One symbol is required;
-    corporate-action accounting is unsupported in the first replay engine.
+    Explicit open_time/close_time override defaults. One symbol is required.
+    Unadjusted rows that carry corporate actions are rejected: prepare them with
+    ``quanterm.feeds.adjustments.adjust``. Rows marked ``adjustment='split'`` or
+    ``'total_return'`` already reflect their actions in price; ``'raw'`` rows with
+    actions are accepted only with ``accept_actions=True``, which the engine sets
+    when it accounts for splits and dividends itself.
     """
 
     def __init__(
         self, rows: Iterable[Mapping[str, Any]], *, symbol: str,
         exchange_timezone: str = "America/New_York",
         session_open: time = time(9, 30), session_close: time = time(16),
+        accept_actions: bool = False,
     ) -> None:
         self.rows = rows
         self.symbol = symbol.strip().upper()
@@ -42,6 +47,7 @@ class DailyBarFeed(BarFeed):
         self.zone = ZoneInfo(exchange_timezone)
         self.session_open = session_open
         self.session_close = session_close
+        self.accept_actions = accept_actions
 
     def __iter__(self) -> Iterator[Bar]:
         previous: Optional[Bar] = None
@@ -60,18 +66,22 @@ class DailyBarFeed(BarFeed):
                     self.symbol, opened, closed, available,
                     *(float(row[key]) for key in ("open", "high", "low", "close", "volume")),
                 )
-                for key in ("dividend", "dividends", "split", "split_ratio", "stock_splits"):
+                adjustment = row.get("adjustment")
+                if adjustment not in (None, "", "raw", "split", "total_return"):
+                    raise MarketDataError(f"unknown price adjustment {adjustment!r}")
+                handled = adjustment in ("split", "total_return") or (adjustment == "raw" and self.accept_actions)
+                for key in () if handled else ("dividend", "dividends", "split", "split_ratio", "stock_splits"):
                     if row.get(key) not in (None, "", 0, 0.0, "0", "0.0"):
                         value = float(row[key])
                         if not isfinite(value) or key in ("dividend", "dividends") or value != 1:
-                            raise MarketDataError("corporate actions require accounting not supported by this checkpoint")
+                            raise MarketDataError("corporate actions need an adjustment: choose split-adjusted, total-return or raw with accounting")
                 adjusted = row.get("adjusted_close", row.get("adj_close"))
-                if adjusted not in (None, ""):
+                if adjusted not in (None, "") and not adjustment:
                     factor = float(adjusted) / bar.close
                     if not isfinite(factor) or factor <= 0:
                         raise MarketDataError("invalid adjusted-price factor")
                     if previous_factor is not None and not isclose(factor, previous_factor, rel_tol=1e-5, abs_tol=1e-8):
-                        raise MarketDataError("changing adjustment factors require corporate-action accounting")
+                        raise MarketDataError("changing adjustment factors need an adjustment: choose split-adjusted, total-return or raw with accounting")
                     previous_factor = factor
             except (KeyError, TypeError, ValueError) as exc:
                 raise MarketDataError(f"invalid daily bar for {self.symbol}: {exc}") from exc

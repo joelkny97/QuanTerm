@@ -13,8 +13,6 @@ from .stats import TESTS, run_test
 
 Progress = Callable[[float, str], None]
 MAX_PANES = 6
-CHUNK_DAYS = 2700
-MAX_CHUNKS = 6  # about 44 years of daily history
 
 
 def _dates(payload: Dict[str, Any]) -> tuple[Optional[str], Optional[str]]:
@@ -54,29 +52,9 @@ def validate_stats(payload: Any) -> Dict[str, Any]:
 
 
 def default_fetch(symbol: str, start: str, end: str) -> Dict[str, Any]:
-    """Daily history; the end date is clamped to today in the instrument's exchange time zone."""
-    from zoneinfo import ZoneInfo
-    from quanterm.core.instruments import lookup
-    from quanterm.feeds.workspace import ResearchDataHub
-    today = datetime.now(ZoneInfo(lookup(symbol).timezone)).date().isoformat()
-    end = min(end, today)
-    start = min(start, end)
-    # The provider serves at most ~2,800 calendar days per request; stitch longer ranges from chunks.
-    hub, chunks, cursor = ResearchDataHub(), [], date.fromisoformat(end)
-    first = date.fromisoformat(start)
-    while True:
-        chunk_start = max(first, cursor - timedelta(days=CHUNK_DAYS))
-        try:
-            chunks.append(hub.history({'symbol': symbol, 'start': chunk_start.isoformat(), 'end': cursor.isoformat(), 'interval': '1d', 'source': 'yahoo_daily'}))
-        except Exception:
-            if not chunks:
-                raise
-            break  # Earlier history is unavailable (e.g. before listing); keep what we have.
-        if chunk_start <= first or len(chunks) >= MAX_CHUNKS:
-            break
-        cursor = chunk_start - timedelta(days=1)
-    rows = {row['timestamp'][:10]: row for chunk in reversed(chunks) for row in chunk['rows']}
-    return {**chunks[0], 'rows': [rows[key] for key in sorted(rows)], 'start': start, 'bar_count': len(rows)}
+    """Daily history of any length, via the shared history cache (end is clamped to today in the exchange's time zone)."""
+    from quanterm.feeds.history import HistoryService
+    return HistoryService().fetch(symbol, start, end)
 
 
 def _saving(fetch: Callable, store: Any) -> Callable:

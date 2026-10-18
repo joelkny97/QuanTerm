@@ -27,7 +27,17 @@ export interface ResearchConfig {
   periods_per_year: number;
   risk_free_per_period: number;
   exchange_timezone: string;
+  /** Price basis: total-return (splits + dividends back-adjusted), split-adjusted, or as traded with accounting. */
+  adjustment: PriceAdjustment;
 }
+
+export type PriceAdjustment = "total_return" | "split" | "raw";
+
+export const PRICE_ADJUSTMENTS: { id: PriceAdjustment; label: string; detail: string }[] = [
+  { id: "total_return", label: "Total return", detail: "Splits and dividends back-adjusted; dividends reinvested." },
+  { id: "split", label: "Split-adjusted", detail: "Price return only; dividends ignored." },
+  { id: "raw", label: "As traded", detail: "Real prices; splits rescale shares and dividends are paid in cash." },
+];
 
 export interface Job {
   id: string;
@@ -50,6 +60,7 @@ export interface Metrics {
   sharpe: number | null;
   fees_paid: number;
   turnover: number;
+  dividends_received?: number;
 }
 
 export interface Snapshot {
@@ -62,6 +73,7 @@ export interface Snapshot {
   realized_pnl: number;
   unrealized_pnl: number;
   fees_paid: number;
+  dividends?: number;
 }
 
 export interface Fill {
@@ -81,6 +93,8 @@ export interface Report {
     input_sha256: string;
     bar_count: number;
     assumptions: string[];
+    adjustment?: PriceAdjustment;
+    corporate_actions?: CorporateAction[];
   };
   metrics: Metrics;
   benchmark_metrics: Metrics;
@@ -93,4 +107,42 @@ export interface Report {
     drawdown: number[];
     benchmark_drawdown: number[];
   };
+}
+
+export interface CorporateAction {
+  session: string;
+  dividend?: number;
+  split_ratio?: number;
+  dividend_source?: string;
+}
+
+export interface QualityIssue {
+  code: string;
+  severity: "error" | "warning";
+  message: string;
+  count: number;
+  sessions: string[];
+}
+
+export interface DataQuality {
+  passed: boolean;
+  issues: QualityIssue[];
+  stats: {
+    rows: number;
+    first: string | null;
+    last: string | null;
+    basis?: string;
+    dividends?: number;
+    splits?: number;
+    reconciliation?: { checked: number; max_error: number | null; session: string | null } | null;
+  };
+}
+
+export interface CorporateActionSummary {
+  basis?: string | null;
+  actions: CorporateAction[];
+  dividends?: number;
+  splits?: number;
+  dividends_inferred?: boolean;
+  error?: string;
 }

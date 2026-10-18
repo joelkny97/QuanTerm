@@ -63,16 +63,45 @@ test('live daily data stops polling and transfers completed bars to the backtest
   await expect(page.getByText('6 daily bars · CSV / JSON')).toBeVisible();
 });
 
-test('corporate actions prevent backtesting and fetch failures stay visible on mobile', async ({ page }) => {
+test('validation errors prevent backtesting and fetch failures stay visible on mobile', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.route('**/api/v1/data/history', route => route.fulfill({ json: { ...dataset, backtest_ready: false, validation_error: 'Corporate actions require accounting.' } }));
+  await page.route('**/api/v1/data/history', route => route.fulfill({ json: { ...dataset, backtest_ready: false, validation_error: 'OHLC prices are outside the high/low range.' } }));
   await page.goto('/data/historical');
   await page.getByRole('button', { name: 'Fetch historical data' }).click();
   await expect(page.getByRole('button', { name: 'Use in backtest' })).toBeDisabled();
-  await expect(page.getByText('Corporate actions require accounting.')).toBeVisible();
+  await expect(page.getByText('OHLC prices are outside the high/low range.')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.route('**/api/v1/data/history', route => route.fulfill({ status: 502, json: { error: 'Yahoo data request failed.' } }));
   await page.getByRole('button', { name: 'Fetch historical data' }).click();
   await expect(page.getByText('Yahoo data request failed.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Use in backtest' })).toHaveCount(0);
+});
+
+test('long histories show quality and corporate actions and backtest from the saved dataset', async ({ page }) => {
+  const long = Array.from({ length: 2500 }, (_, index) => ({ ...rows[index % rows.length], timestamp: new Date(Date.UTC(2015, 0, 1) + index * 86400000).toISOString().slice(0, 10) }));
+  const history = {
+    ...dataset, id: 'a'.repeat(32), rows: long, bar_count: long.length, cached: true,
+    quality: { passed: true, issues: [{ code: 'gap', severity: 'warning', message: 'gaps longer than 5 calendar days', count: 1, sessions: ['2001-09-17'] }],
+      stats: { rows: long.length, first: '2015-01-01', last: '2021-11-04', basis: 'split_adjusted', dividends: 2, splits: 1, reconciliation: { checked: 2500, max_error: 1e-7, session: null } } },
+    corporate_actions: { basis: 'split_adjusted', dividends: 2, splits: 1, actions: [{ session: '2020-08-31', split_ratio: 4 }, { session: '2020-11-06', dividend: 0.205 }] },
+  };
+  await page.route('**/api/v1/data/history', route => route.fulfill({ json: history }));
+  await page.goto('/data/historical');
+  await page.getByRole('button', { name: 'Fetch historical data' }).click();
+  const panel = page.locator('section.panel').filter({ hasText: 'Data quality & corporate actions' });
+  await expect(panel.getByText('Checks passed')).toBeVisible();
+  await expect(panel.getByText('gaps longer than 5 calendar days')).toBeVisible();
+  await expect(panel.getByRole('cell', { name: '4:1' })).toBeVisible();
+  await expect(page.getByText('From local cache')).toBeVisible();
+  await page.getByRole('button', { name: 'Use in backtest' }).click();
+  await expect(page).toHaveURL('/backtest');
+  await expect(page.getByText('2500 daily bars · saved dataset')).toBeVisible();
+  await page.getByLabel('Prices').selectOption('raw');
+  await expect(page.getByText('Real prices; splits rescale shares and dividends are paid in cash.')).toBeVisible();
+  const submitted = page.waitForRequest(request => request.url().endsWith('/api/v1/backtests/jobs'));
+  await page.getByRole('button', { name: 'Run backtest' }).click();
+  const body = (await submitted).postDataJSON();
+  expect(body.dataset_id).toBe('a'.repeat(32));
+  expect(body.rows).toBeUndefined();
+  expect(body.config.adjustment).toBe('raw');
 });

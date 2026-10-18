@@ -102,6 +102,7 @@ test('custom code mode checks, evaluates and backtests an SDK strategy module', 
   const datasetId = (await created.json()).id;
   await page.goto(`/research?symbols=${symbol}&datasets=${datasetId}`);
   await page.getByRole('button', { name: 'Custom code', exact: true }).click();
+  await page.getByLabel('Custom strategy').selectOption('trend_vol_filter:TrendVolFilter');
   await expect(page.getByLabel('Custom strategy')).toHaveValue('trend_vol_filter:TrendVolFilter');
   await page.getByLabel('Parameter slow').fill('60');
   await page.getByRole('button', { name: 'Run contract check' }).click();

@@ -4,6 +4,10 @@ QuanTerm is a Python-first quantitative research and backtesting framework with
 configurable data feeds, source materialization, and a planned C++ numerical core.
 
 
+New here? Follow [From idea to tested strategy](docs/research-workflow.md) for the research → build → test loop.
+How history is fetched, cached, quality-checked and adjusted for splits and dividends: [market data engine](docs/market-data-engine.md).
+Point-in-time company fundamentals, valuation ratios, earnings and corporate events: [company data](docs/company-data.md).
+
 Full environment setup, actual Yahoo data, multi-year backtests, and portfolio/order
 book semantics are documented in [Setup and real-data backtesting](docs/setup-and-backtesting.md).
 

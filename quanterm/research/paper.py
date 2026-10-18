@@ -7,6 +7,7 @@ import hashlib
 import json
 
 from quanterm.analytics import performance_metrics, drawdown_series
+from quanterm.feeds.adjustments import has_actions, prepare_rows
 from quanterm.feeds.research import DailyBarFeed
 from quanterm.portfolio.multi import apply_action, value_book
 from quanterm.strategies.pairs import PAIR_STRATEGIES
@@ -82,7 +83,13 @@ def aligned_data(book, datasets, config):
         rows=datasets.get(key)
         if not isinstance(rows,list) or not 1<=len(rows)<=2000:
             raise ValueError('supply 1–2000 daily bars for every active instrument')
-        bars=list(DailyBarFeed(rows,symbol=instruments[key]['symbol']))
+        symbol=instruments[key]['symbol']
+        if instruments[key]['kind'] in ('stock','etf') and has_actions(rows):
+            # Split/dividend history: replay on total-return prices so legs stay continuous.
+            prepared=prepare_rows(rows,symbol,'total_return')
+            if len(prepared)!=len(rows): raise ValueError('dataset symbol must match its selected instrument')
+            rows=prepared
+        bars=list(DailyBarFeed(rows,symbol=symbol))
         if len(bars)!=len(rows): raise ValueError('dataset symbol must match its selected instrument')
         if instruments[key]['kind']=='option' and bars[-1].close_time.date().isoformat()>instruments[key]['expiry']:
             raise ValueError('option replay cannot cross expiry; settlement is not modeled')
@@ -109,7 +116,7 @@ def paper_backtest(book, datasets, config=None):
                         'strategy_definition':None if config.strategy=='orders' else paper_definition(config),
                         'input_sha256':hashlib.sha256(json.dumps(fingerprint,sort_keys=True,allow_nan=False).encode()).hexdigest(),
                         'bar_count':len(next(iter(feeds.values()))),'assumptions':[
-                            'Daily synchronized raw OHLCV; corporate actions are rejected by the daily adapter.',
+                            'Daily synchronized OHLCV; stock and ETF legs with splits or dividends replay on total-return-adjusted prices.',
                             'No exchange calendar, queue position, liquidity limits or partial fills; these are scenario simulations.',
                             'Reports do not alter the working paper portfolio or route broker orders.',
                             *report.pop('assumptions')]}

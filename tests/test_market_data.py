@@ -53,11 +53,16 @@ def test_invalid_request_never_calls_provider(payload: Any) -> None:
     assert data_service.provider.calls == []
 
 
-def test_corporate_actions_retained_and_block_backtest() -> None:
-    data = service([row('2026-01-05', dividend=.5)]).fetch({'symbol': 'AMZN'}, live=True)
-    assert data['rows'][0]['dividend'] == .5
+def test_corporate_actions_are_retained_and_backtestable_after_adjustment() -> None:
+    data = service([row('2026-01-02'), row('2026-01-05', dividend=.5)]).fetch({'symbol': 'AMZN'}, live=True)
+    assert data['rows'][-1]['dividend'] == .5
+    assert data['backtest_ready'], data['validation_error']
+
+
+def test_impossible_dividend_blocks_backtest() -> None:
+    data = service([row('2026-01-02'), row('2026-01-05', dividend=500)]).fetch({'symbol': 'AMZN'}, live=True)
     assert not data['backtest_ready']
-    assert 'corporate actions' in data['validation_error']
+    assert 'dividend' in data['validation_error']
 
 
 def test_no_completed_bars_and_empty_provider() -> None:

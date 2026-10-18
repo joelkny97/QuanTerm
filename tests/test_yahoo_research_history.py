@@ -51,3 +51,14 @@ def test_download_cli_supplies_url_and_retains_actions(tmp_path: Path, monkeypat
     assert float(rows[1]['dividend']) == .5
     with pytest.raises(ValueError, match='corporate actions'):
         list(DailyBarFeed(rows, symbol='TEST'))
+
+
+def test_actions_on_closed_days_move_to_the_next_session() -> None:
+    from quanterm.feeds.api import _parse_yahoo_chart
+    payload = {'chart': {'result': [{
+        'timestamp': [1000000000 - 86400 * 2, 1000000000 + 86400 * 7],  # 2001-09-07 and 2001-09-16 sessions
+        'indicators': {'quote': [{'open': [1, 1], 'high': [1, 1], 'low': [1, 1], 'close': [1, 1], 'volume': [1, 1]}]},
+        'events': {'dividends': {'x': {'date': 1000000000 + 86400 * 3, 'amount': 0.18}}},
+    }]}}
+    rows = list(_parse_yahoo_chart('KO', payload))
+    assert 'dividend' not in rows[0] and rows[1]['dividend'] == 0.18

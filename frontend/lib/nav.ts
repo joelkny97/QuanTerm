@@ -8,7 +8,7 @@ export const NAV: readonly NavItem[] = [
   { href: '/forecast', label: 'Forecast', icon: 'forecast', match: ['/forecast'], keywords: ['forecast', 'projection', 'monte carlo', 'stress', 'scenario', 'var'] },
   { href: '/backtest', label: 'Backtest', icon: 'backtest', match: ['/backtest'], keywords: ['backtest', 'lab', 'run'] },
   { href: '/portfolio', label: 'Portfolio', icon: 'portfolio', match: ['/portfolio'], keywords: ['portfolio', 'paper', 'orders', 'book'] },
-  { href: '/data/historical', label: 'Data', icon: 'data', match: ['/data'], keywords: ['data', 'history', 'live', 'options', 'ticks', 'stream', 'import', 'fred', 'crypto', 'connectors'] },
+  { href: '/data/historical', label: 'Data', icon: 'data', match: ['/data'], keywords: ['data', 'history', 'live', 'options', 'ticks', 'stream', 'import', 'fred', 'crypto', 'connectors', 'fundamentals', 'financials', 'earnings', 'events', 'filings'] },
   { href: '/strategies', label: 'Strategies', icon: 'strategies', match: ['/strategies'], keywords: ['strategies', 'strategy', 'builder', 'docs'] },
   { href: '/library', label: 'Library', icon: 'library', match: ['/library'], keywords: ['library', 'reports', 'datasets', 'objects'] },
   { href: '/settings', label: 'Settings', icon: 'settings', match: ['/settings'], keywords: ['settings', 'sources', 'config'] },
@@ -34,6 +34,8 @@ const PAGES: readonly Command[] = [
   { code: 'PORT', label: 'Paper portfolio', href: '/portfolio' },
   { code: 'HIST', label: 'Historical data', href: '/data/historical' },
   { code: 'LIVE', label: 'Live daily data', href: '/data/live' },
+  { code: 'FA', label: 'Company fundamentals', href: '/data/fundamentals' },
+  { code: 'EVT', label: 'Corporate events & earnings', href: '/data/events' },
   { code: 'TICK', label: 'Live tick stream', href: '/data/stream' },
   { code: 'OPT', label: 'Options chains', href: '/data/options' },
   { code: 'IMPORT', label: 'Data connectors', href: '/data/connectors' },
@@ -46,6 +48,8 @@ const WITH_SYMBOL: Record<string, (symbol: string) => Command> = {
   BT: symbol => ({ code: `BT ${symbol}`, label: `Backtest ${symbol}`, href: `/backtest?symbol=${encodeURIComponent(symbol)}` }),
   HIST: symbol => ({ code: `HIST ${symbol}`, label: `${symbol} price history`, href: `/data/historical?symbol=${encodeURIComponent(symbol)}` }),
   LIVE: symbol => ({ code: `LIVE ${symbol}`, label: `${symbol} live daily candle`, href: `/data/live?symbol=${encodeURIComponent(symbol)}` }),
+  FA: symbol => ({ code: `FA ${symbol}`, label: `${symbol} fundamentals`, href: `/data/fundamentals?symbol=${encodeURIComponent(symbol)}` }),
+  EVT: symbol => ({ code: `EVT ${symbol}`, label: `${symbol} events & earnings`, href: `/data/events?symbol=${encodeURIComponent(symbol)}` }),
   OPT: symbol => ({ code: `OPT ${symbol}`, label: `${symbol} options chain`, href: `/data/options?symbol=${encodeURIComponent(symbol)}` }),
 };
 

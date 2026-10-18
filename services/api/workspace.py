@@ -7,7 +7,7 @@ from typing import Any
 from flask import Blueprint, Response, jsonify, request
 
 from quanterm.feeds.market_data import MarketDataProviderError
-from quanterm.feeds.research import DailyBarFeed
+from quanterm.feeds.history import describe
 from quanterm.feeds.workspace import ResearchDataHub, ticker
 from quanterm.storage import ResearchStore
 from quanterm.storage.export import export_rows
@@ -88,15 +88,9 @@ def workspace_routes(store: ResearchStore, hub: ResearchDataHub) -> Blueprint:
         except (ValueError, UnicodeError) as exc:
             raise ValueError(f'unable to import dataset: {exc}') from exc
         symbol = ticker(rows[0].get('symbol') or request.form.get('symbol'))
-        ready, error = False, None
-        try:
-            bars = list(DailyBarFeed(rows, symbol=symbol))
-            if len(bars) != len(rows):
-                raise ValueError('all bars must belong to the selected symbol')
-            ready = True
-        except ValueError as exc:
-            error = str(exc)
-        data = {'symbol': symbol, 'source': 'imported', 'interval': '1d', 'rows': rows, 'bar_count': len(rows), 'backtest_ready': ready, 'validation_error': error}
+        data = describe({'symbol': symbol, 'source': 'imported', 'interval': '1d', 'rows': rows})
+        if any(str(row.get('symbol', symbol)).strip().upper() != symbol for row in rows):
+            data.update(backtest_ready=False, validation_error='all bars must belong to the selected symbol')
         key = store.save_dataset(data, source='imported', kind='ohlcv')
         return jsonify(id=key, **data)
 
@@ -126,6 +120,11 @@ def workspace_routes(store: ResearchStore, hub: ResearchDataHub) -> Blueprint:
         data = store.dataset(key)
         if data is None:
             return jsonify(error='dataset not found'), 404
+        mode = request.args.get('adjustment')
+        if mode:
+            from quanterm.feeds.adjustments import prepare_rows
+            rows = prepare_rows(data['rows'], data.get('symbol') or data['rows'][0].get('symbol', ''), mode, provider=data.get('source'))
+            return download(rows, format, f'dataset-{key}-{mode}')
         return download(data['rows'], format, f'dataset-{key}')
 
     @api.get('/v1/reports')

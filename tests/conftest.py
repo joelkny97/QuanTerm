@@ -25,3 +25,4 @@ def bar() -> Bar:
 def isolated_research_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Tests never write to the user's persistent research database."""
     monkeypatch.setenv('QUANTERM_DB_PATH', str(tmp_path / 'research.sqlite3'))
+    monkeypatch.setenv('QUANTERM_HISTORY_CACHE', 'off')

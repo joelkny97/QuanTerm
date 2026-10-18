@@ -19,12 +19,15 @@ export function HighchartsChart({ labels, series, title, unit = 'price' }: {
   labels: string[];
   series: Series[];
   title: string;
-  unit?: 'price' | 'percent';
+  /** percent: drawdowns (axis capped at 0); return: signed percentages; number: plain values such as ratios. */
+  unit?: 'price' | 'percent' | 'return' | 'number';
 }) {
   const colors: ChartColors = useChartColors();
   const options = useMemo<ChartOptions>(() => {
-    const format = (value: number) => unit === 'percent'
+    const percentLike = unit === 'percent' || unit === 'return';
+    const format = (value: number) => percentLike
       ? `${value.toFixed(2)}%`
+      : unit === 'number' ? value.toLocaleString('en-US', { maximumFractionDigits: 2 })
       : value.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 });
     const axisLabels = { style: { color: colors.muted, fontSize: '10px' } };
     return {
@@ -40,7 +43,7 @@ export function HighchartsChart({ labels, series, title, unit = 'price' }: {
         labels: { ...axisLabels, formatter() { return format(Number(this.value)); } },
       },
       tooltip: {
-        shared: true, valueDecimals: 2, valuePrefix: unit === 'price' ? '$' : '', valueSuffix: unit === 'percent' ? '%' : '',
+        shared: true, valueDecimals: 2, valuePrefix: unit === 'price' ? '$' : '', valueSuffix: percentLike ? '%' : '',
         backgroundColor: colors.surface2, borderColor: colors.line, style: { color: colors.ink },
       },
       plotOptions: { series: { animation: false, connectNulls: false, lineWidth: 1.6, marker: { enabled: labels.length === 1, radius: 3 }, states: { hover: { lineWidthPlus: 0 } } } },
@@ -49,7 +52,7 @@ export function HighchartsChart({ labels, series, title, unit = 'price' }: {
       series: series.map(item => ({
         type: 'line', name: item.label, color: colors[item.color],
         dashStyle: item.dashed ? 'Dash' : 'Solid',
-        data: item.values.map(value => value === null ? null : unit === 'percent' ? value * 100 : value),
+        data: item.values.map(value => value === null ? null : percentLike ? value * 100 : value),
       })),
     };
   }, [labels, series, title, unit, colors]);

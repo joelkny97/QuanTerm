@@ -7,12 +7,14 @@ from dataclasses import asdict, dataclass
 from datetime import datetime
 from math import isfinite
 from typing import Any, Dict, Iterable, Iterator, Mapping
+from zoneinfo import ZoneInfo
 
 import numpy as np
 
 from quanterm.analytics import drawdown_series, rolling_volatility, simple_returns, sma
 from quanterm.backtest import NextOpenBroker, run_backtest
 from quanterm.core.market import Bar
+from quanterm.feeds.adjustments import MODES as ADJUSTMENTS, accounting_plan, prepare_rows
 from quanterm.feeds.research import BarFeed, DailyBarFeed
 from quanterm.strategies import BuyAndHold, MovingAverageCross, build_strategy
 from quanterm.strategies.catalog import definition_from_config
@@ -38,6 +40,7 @@ class ResearchConfig:
     exchange_timezone: str = "America/New_York"
     strategy_definition: dict = None
     strategy_id: str = None
+    adjustment: str = "total_return"
 
     def __post_init__(self) -> None:
         if not isinstance(self.symbol, str) or not self.symbol.strip():
@@ -59,6 +62,8 @@ class ResearchConfig:
             raise ValueError("periods_per_year must be a positive integer")
         if not isfinite(self.risk_free_per_period) or self.risk_free_per_period <= -1:
             raise ValueError("risk_free_per_period must be finite and greater than -1")
+        if self.adjustment not in ADJUSTMENTS:
+            raise ValueError(f"adjustment must be one of {', '.join(ADJUSTMENTS)}")
 
 
 def _json_value(value: Any) -> Any:
@@ -73,10 +78,27 @@ def _json_value(value: Any) -> Any:
     return value
 
 
+ADJUSTMENT_NOTES = {
+    "total_return": "total-return prices: splits and dividends are back-adjusted into OHLC, so dividends are reinvested",
+    "split": "split-adjusted prices: dividends are ignored (price return only)",
+    "raw": "as-traded prices: splits rescale the position and dividends are paid as cash at the ex-date open; signals use total-return prices",
+}
+
+
+def _actions(rows: Iterable[Mapping[str, Any]]) -> Iterator[Dict[str, Any]]:
+    for row in rows:
+        action = {key: row[key] for key in ("dividend", "split_ratio", "dividend_source") if row.get(key)}
+        if action:
+            yield {"session": str(row.get("timestamp") or row.get("date") or row.get("session_date"))[:10], **action}
+
+
 def research_backtest(
     rows: Iterable[Mapping[str, Any]], config: ResearchConfig, *, source: str = "provided_rows",
 ) -> Dict[str, Any]:
-    bars = tuple(DailyBarFeed(rows, symbol=config.symbol, exchange_timezone=config.exchange_timezone))
+    prepared = prepare_rows(rows, config.symbol, config.adjustment)
+    raw = config.adjustment == "raw"
+    plan = accounting_plan(prepared) if raw else None
+    bars = tuple(DailyBarFeed(prepared, symbol=config.symbol, exchange_timezone=config.exchange_timezone, accept_actions=raw))
 
     class SnapshotFeed(BarFeed):
         def __iter__(self) -> Iterator[Bar]:
@@ -87,13 +109,17 @@ def research_backtest(
         SnapshotFeed(), strategy, symbol=config.symbol, initial_cash=config.initial_cash,
         broker=NextOpenBroker(config.commission_bps, config.slippage_bps, config.max_weight),
         periods_per_year=config.periods_per_year, risk_free_per_period=config.risk_free_per_period,
+        accounting=plan, exchange_timezone=config.exchange_timezone,
     )
     benchmark = run_backtest(
         SnapshotFeed(), BuyAndHold(), symbol=config.symbol, initial_cash=config.initial_cash,
         broker=NextOpenBroker(config.commission_bps, config.slippage_bps, config.max_weight),
         periods_per_year=config.periods_per_year, risk_free_per_period=config.risk_free_per_period,
+        accounting=plan, exchange_timezone=config.exchange_timezone,
     )
-    closes = np.fromiter((bar.close for bar in bars), dtype=np.float64)
+    # Features follow the strategy's view: adjusted closes, even when trading raw prices.
+    scale = [plan.signal_scale[bar.open_time.astimezone(ZoneInfo(config.exchange_timezone)).date()] if plan else 1.0 for bar in bars]
+    closes = np.fromiter((bar.close * factor for bar, factor in zip(bars, scale)), dtype=np.float64)
     snapshot = _json_value([asdict(bar) for bar in bars])
     data_hash = hashlib.sha256(json.dumps(snapshot, sort_keys=True, allow_nan=False).encode()).hexdigest()
     report = {
@@ -102,8 +128,10 @@ def research_backtest(
             "strategy_definition": definition_from_config(config),
             "source": source, "input_sha256": data_hash, "bar_count": len(bars),
             "numpy_version": np.__version__,
+            "adjustment": config.adjustment,
+            "corporate_actions": [dict(row_action) for row_action in _actions(prepared)],
             "assumptions": [
-                "raw prices; corporate actions are not accounted for",
+                ADJUSTMENT_NOTES[config.adjustment],
                 "session dates use configured timezone and 09:30–16:00 unless explicit times supplied",
                 "exchange holidays, missing sessions and early closes are not inferred",
                 "close decisions fill no earlier than the next supplied session open",

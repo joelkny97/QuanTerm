@@ -73,16 +73,66 @@ class Panel:
 
 @dataclass
 class Context:
-    """Helpers available to strategies as ``self.ctx``."""
+    """Helpers available to strategies as ``self.ctx``.
+
+    ``fundamentals(symbol, index)`` returns point-in-time fundamentals and valuation ratios
+    (pe_ttm, ps_ttm, pb, market_cap, margins, growth…) on each date of ``index``; a value is
+    visible only from the day after it was filed. ``events(symbol, index, types=('earnings',))``
+    returns the company's events whose reaction session falls in ``index``. Both cache in memory,
+    so calling them from ``signals`` on every bar is cheap.
+    """
     blocks: Any = None   # quanterm.research.blocks (evaluate declarative blocks inside code)
     stats: Any = None    # quanterm.research.stats
     load_model: Any = None  # load a registered ML model artifact by ID
+    fundamentals: Any = None
+    events: Any = None
 
     @classmethod
     def default(cls) -> 'Context':
         from quanterm.ml.registry import load_artifact
         from quanterm.research import blocks, stats
-        return cls(blocks=blocks, stats=stats, load_model=load_artifact)
+        return cls(blocks=blocks, stats=stats, load_model=load_artifact, fundamentals=_fundamentals, events=_events)
+
+
+_MEMO: Dict[tuple, Any] = {}
+
+
+def _memo(key: tuple, build: Any) -> Any:
+    if key not in _MEMO:
+        _MEMO[key] = build()
+    return _MEMO[key]
+
+
+def _fundamentals(symbol: str, index: pd.DatetimeIndex, metrics: Optional[tuple] = None) -> pd.DataFrame:
+    from quanterm.feeds.history import HistoryService
+    from quanterm.fundamentals import DEFAULT_DAILY, FundamentalsService
+    target = pd.DatetimeIndex(index)
+    target = target.tz_localize('UTC') if target.tz is None else target
+    metrics = tuple(metrics or DEFAULT_DAILY)
+    key = ('fundamentals', symbol.upper(), metrics)
+    cached = _MEMO.get(key)
+    if cached is None or cached.index.min() > target.min():
+        # Computed once over all history through today; engine calls on growing prefixes just slice it.
+        first = min(target.min(), cached.index.min()) if cached is not None else target.min()
+        rows = HistoryService().fetch(symbol, first.date().isoformat(), pd.Timestamp.now(tz='UTC').date().isoformat())['rows']
+        sessions = pd.DatetimeIndex([pd.Timestamp(str(row['timestamp'])[:10], tz='UTC') for row in rows])
+        service = _memo(('fundamentals-service',), FundamentalsService)
+        cached = _MEMO[key] = service.daily(symbol, sessions.union(target), metrics=metrics, price_rows=rows)
+    if target.isin(cached.index).all():
+        return cached.loc[target]
+    return cached.reindex(cached.index.union(target)).ffill().reindex(target)
+
+
+def _events(symbol: str, index: pd.DatetimeIndex, types: tuple = ('earnings',)) -> pd.DataFrame:
+    from quanterm.events import EventsService
+    index = pd.DatetimeIndex(index)
+    key = ('events', symbol.upper(), tuple(types))
+    found = _memo(key, lambda: EventsService().events(symbol, '1994-01-01', pd.Timestamp.now(tz='UTC').date().isoformat(), types=list(types))['events'])
+    frame = pd.DataFrame(found)
+    if frame.empty:
+        return frame
+    sessions = pd.to_datetime(frame['session'], utc=True)
+    return frame[(sessions >= index.min()) & (sessions <= index.max())].reset_index(drop=True)
 
 
 class Strategy(ABC):

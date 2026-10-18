@@ -209,7 +209,8 @@ def test_default_fetch_clamps_end_date_to_exchange_today(monkeypatch) -> None:
             seen.update(payload)
             return {'rows': []}
     monkeypatch.setattr('quanterm.feeds.workspace.ResearchDataHub', Hub)
-    lab.default_fetch('SPY', '2020-01-01', '2999-01-01')
+    with pytest.raises(ValueError, match='no completed daily bars'):
+        lab.default_fetch('SPY', '2020-01-01', '2999-01-01')
     assert seen['end'] < '2999-01-01' and seen['start'] == '2020-01-01'
 
 
@@ -222,7 +223,8 @@ def test_long_ranges_are_fetched_in_provider_sized_chunks(monkeypatch) -> None:
             calls.append((payload['start'], payload['end']))
             assert (date.fromisoformat(payload['end']) - date.fromisoformat(payload['start'])).days <= 2800
             day = payload['start']
-            return {'source': 'yahoo_daily', 'rows': [{'timestamp': day, 'close': 1.0}, {'timestamp': payload['end'], 'close': 2.0}]}
+            bar = lambda stamp, price: {'symbol': 'SPY', 'timestamp': stamp, 'open': price, 'high': price, 'low': price, 'close': price, 'volume': 1}
+            return {'source': 'yahoo_daily', 'rows': [bar(day, 1.0), bar(payload['end'], 2.0)]}
     monkeypatch.setattr('quanterm.feeds.workspace.ResearchDataHub', Hub)
     result = lab.default_fetch('SPY', '2000-01-01', '2020-01-01')
     assert len(calls) == 3 and calls[-1][0] == '2000-01-01'

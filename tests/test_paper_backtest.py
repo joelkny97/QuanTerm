@@ -68,14 +68,14 @@ def test_pair_warmup_uses_prior_window_and_tiny_capital_does_not_open_one_leg():
     assert report['fills']==[]
 
 
-def test_reject_missing_sessions_and_corporate_actions():
+def test_reject_missing_sessions_and_adjust_corporate_actions():
     book,ids,data=fixture()
     config=PaperConfig(strategy='pair_ratio',leg_a=ids[0],leg_b=ids[1])
     with pytest.raises(ValueError,match='identical'):
         paper_backtest(book,{**data,ids[1]:data[ids[1]][1:]},config)
-    data[ids[0]][0]['split_ratio']=2
-    with pytest.raises(ValueError,match='corporate'):
-        paper_backtest(book,data,config)
+    data[ids[0]][1]['dividend']=0.5
+    report=paper_backtest(book,data,config)
+    assert any('total-return' in note for note in report['manifest']['assumptions'])
 
 
 def test_option_replay_multiplier_and_expiry():

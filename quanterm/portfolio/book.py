@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
-from math import isfinite
+from math import floor, isfinite
 
 from quanterm.core.market import require_aware
 
@@ -42,6 +42,7 @@ class BookSnapshot:
     realized_pnl: float
     unrealized_pnl: float
     fees_paid: float
+    dividends: float = 0.0
 
 
 class PortfolioBook:
@@ -55,6 +56,37 @@ class PortfolioBook:
         self.cost_basis = 0.0
         self.realized_pnl = 0.0
         self.fees_paid = 0.0
+        self.dividends = 0.0
+
+    def apply_split(self, ratio: float, price: float) -> float:
+        """Rescale shares on a split's ex-date; fractional shares are paid as cash in lieu at ``price``.
+
+        Returns the cash paid in lieu. ``price`` is the post-split price used for the fraction.
+        """
+        if not isfinite(ratio) or ratio <= 0 or not isfinite(price) or price <= 0:
+            raise ValueError("split ratio and price must be finite and positive")
+        if self.quantity == 0:
+            return 0.0
+        total_cost = self.cost_basis * self.quantity
+        shares = self.quantity * ratio
+        whole = floor(shares + 1e-9)
+        fraction = max(0.0, shares - whole)
+        per_share = total_cost / shares
+        cash = fraction * price
+        self.cash += cash
+        self.realized_pnl += fraction * (price - per_share)
+        self.quantity = whole
+        self.cost_basis = per_share if whole else 0.0
+        return cash
+
+    def apply_dividend(self, amount: float) -> float:
+        """Credit a cash dividend per share to the shares held before the ex-date; returns the cash."""
+        if not isfinite(amount) or amount < 0:
+            raise ValueError("dividend must be finite and nonnegative")
+        cash = self.quantity * amount
+        self.cash += cash
+        self.dividends += cash
+        return cash
 
     def apply_fill(self, fill: Fill) -> None:
         if fill.symbol != self.symbol:
@@ -86,4 +118,5 @@ class PortfolioBook:
             timestamp, self.cash, self.quantity, price,
             self.cash + self.quantity * price, self.cost_basis,
             self.realized_pnl, self.quantity * (price - self.cost_basis), self.fees_paid,
+            self.dividends,
         )

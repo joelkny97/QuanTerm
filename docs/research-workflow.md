@@ -1,0 +1,151 @@
+# From idea to tested strategy
+
+This is a practical walkthrough of the loop a quant runs on QuanTerm: get data, explore
+it, write a hypothesis down as a strategy, try to break it, and only then trust it.
+Each step lists the UI route and, where one exists, the code or CLI equivalent.
+
+## 0. Start the platform
+
+```bash
+# Terminal 1 — API
+QUANTERM_DB_PATH=artifacts/quanterm.sqlite3 .venv/bin/python -m flask --app services.api run --port 5001
+# Terminal 2 — live prices for the Markets home (optional for research)
+.venv/bin/python -m services.stream.server
+# Terminal 3 — UI on http://localhost:3000
+cd frontend && npm run dev
+```
+
+If `.venv/bin/quanterm-sdk` is missing, run `.venv/bin/pip install -e .` once, or use
+`.venv/bin/python -m quanterm.sdk` in its place.
+
+## 1. Get data
+
+| Need | UI | Code / CLI |
+|---|---|---|
+| Daily stock/ETF/index/FX/crypto history | **Data › Historical**, or the command bar `HIST AAPL` | `.venv/bin/python -m quanterm.cli.data fetch AAPL MSFT --start 2000-01-01` (cached; splits and dividends included) |
+| Fundamentals & valuation (point-in-time) | **Data › Fundamentals** (`FA AAPL`) | `quanterm-data fundamentals AAPL --daily --out data/aapl-fa.csv` |
+| Earnings & corporate events | **Data › Events** (`EVT AAPL`) | `quanterm-data events AAPL --types earnings` |
+| Macro series (rates, CPI, spreads) | **Data › Connectors › FRED** (set `FRED_API_KEY`) | `quanterm/feeds/connectors.py` |
+| Crypto | **Data › Connectors › Crypto** (CCXT) | same |
+| Your own CSV/Excel/URL | **Data › Connectors › File / URL** (browser upload ≤ 900 KB, URL ≤ 25 MB) | — |
+
+Use at least 5–10 years for daily strategies so the test covers more than one market regime.
+Check the **Data quality** panel (or `quanterm-data check file.csv`) before trusting a dataset;
+see [the market data engine](market-data-engine.md) for how splits and dividends are handled.
+The research lab fetches history itself when you press **Fetch daily history**, and saves it
+as a dataset so the run can be reproduced.
+
+## 2. Explore before you build (Research › Statistics)
+
+Ask what kind of behaviour the series has before choosing a strategy family:
+
+- **Autocorrelation** of returns: positive suggests momentum, negative suggests short-term mean reversion.
+- **Hurst exponent**: above 0.5 trends, below 0.5 mean-reverts.
+- **Stationarity (ADF)**: needed before trading a level, such as a spread or z-score, back to its mean.
+- **Cointegration + half-life** for pairs (`RS KO PEP` in the command bar): a short half-life means faster round trips.
+- **Factor regression** against SPY or another benchmark: separates alpha from repackaged beta.
+- **Correlation clusters** across a universe: which names are really the same bet.
+
+Write the hypothesis down in one sentence, for example "MSFT mean-reverts over 2–5 days
+when its long-term trend is up". Each later step tests that sentence.
+
+## 3. Prototype the signal (Research › Rules builder)
+
+Chain blocks without writing code: transforms (SMA, EMA, RSI, z-score, Bollinger %B,
+volatility, rank, momentum), cross-asset blocks (ratio, OLS spread, beta, correlation,
+an external FRED series), arithmetic, conditions (crosses above, between, …) and logic.
+Every block is causal, so a value at bar t uses only bars up to t.
+
+Read the diagnostics, not just the equity curve:
+
+- **Forward returns after entries vs baseline** at several horizons. The edge is the gap between them.
+- **Hit rate** and the **return histogram**: is the result one outlier or many small wins?
+- **Decay curve**: how long the edge lasts, which tells you the holding period.
+- **IC / rank IC** of the score against next-bar returns. Around 0.02–0.05 is realistic for a daily single-name signal.
+- **Exposure and turnover**: high turnover means costs will dominate.
+
+## 4. Write it as code (Strategy SDK)
+
+Move to code once the rules builder can't express the idea (state machines, custom maths,
+fitted parameters, ML models).
+
+```bash
+.venv/bin/python -m quanterm.sdk new my_idea          # scaffolds user_strategies/my_idea.py
+.venv/bin/python -m quanterm.sdk check my_idea:MyIdea # shape, determinism, speed, lookahead
+```
+
+The contract: `signals(panel)` returns a target weight in [0, 1] per date, using data up
+to that date only. `features()` series are charted in **Research › Custom code**, and
+`fit()` lets you estimate state from history. The `no lookahead` check re-runs the
+strategy on truncated history and fails if past weights change. Treat a failure as a
+bug, never as noise.
+
+`user_strategies/pullback_in_trend.py` is a worked example: buy 3-day RSI dips while
+price is above its 100-day average, and exit on recovery or when the trend breaks.
+
+## 5. Try to break it
+
+The lab script runs the standard battery against any SDK strategy:
+
+```bash
+.venv/bin/python scripts/strategy_lab.py pullback_in_trend:PullbackInTrend \
+    data/msft.csv data/yahoo_history.csv \
+    --split 2025-01-01 --grid '{"entry_rsi": [10, 20, 30], "exit_rsi": [55, 70, 85]}'
+```
+
+| Step | Question | Kill criterion |
+|---|---|---|
+| 1 Baseline | Does it beat buy-and-hold on a risk-adjusted basis? | Lower Sharpe with no drawdown benefit |
+| 2 Cost sensitivity | Does the edge survive 0 → 5 → 20 bps? | Positive only at 0 bps |
+| 3 In-sample sweep | Is performance smooth across neighbouring parameters? | One lucky cell surrounded by losers |
+| 4 Held-out period | Does the in-sample winner hold up on unseen data? | Out-of-sample Sharpe collapses |
+| 5 Other instruments | Does it work on related names? | Works only on the one you tuned on |
+
+The example strategy fails steps 1, 2 and 4 on MSFT for 2023–2025: −9.9% against +110%
+buy-and-hold, already negative before costs, and the in-sample winner has a Sharpe of
+0.00 on the held-out 2025 data. That is a successful research outcome. The idea was
+rejected cheaply, before any money was at risk.
+
+Rules worth keeping:
+
+- Decide the split date **before** looking at results, and only look at the held-out period once per idea.
+- Count every variant you tried. The more you test, the higher a Sharpe has to be before it means anything.
+- Prefer few parameters with round values. If `entry_rsi=17` works but 15 and 20 don't, it isn't real.
+
+## 6. ML signals (Research › ML model)
+
+Pick features from rule blocks, then a label:
+
+- `direction`: up over the horizon.
+- `forward_return`: regression on the forward return.
+- `triple_barrier`: profit target hit before the stop.
+
+Then pick a scikit-learn model and **walk-forward** or **purged k-fold + embargo**
+validation, which purges label overlap so the folds don't leak. Judge the out-of-fold
+metrics against the baseline hit rate. **Backtest as strategy →** turns the registered
+model into a tradeable strategy, and SDK code can load it with `self.ctx.load_model(id)`.
+
+## 7. Full backtest (Backtest page, `BT MSFT`)
+
+**Send to backtest →** from any research mode, or pick a saved strategy under
+**Strategies**. The engine fills at the next session's open, uses integer shares, charges
+commission and slippage, compares against a cost-matched buy-and-hold, and records an
+input SHA-256 so every report can be reproduced. Pair ideas (`Pair OLS spread` /
+`log-ratio mean reversion`) use the **paper backtest** with a simulated order book.
+
+## 8. Stress it (Forecast, `FC`)
+
+- **Projection**: block-bootstrap Monte Carlo of a saved backtest's returns. Read the 5th-percentile path and the probability of breaching your drawdown limit, not the median.
+- **Replay**: rerun the strategy through the COVID crash or the 2022 rate shock.
+- **Shock**: apply beta-scaled market moves to the current portfolio.
+
+## 9. Size it and monitor it
+
+- **Sizing**: Kelly calculators (`POST /v1/risk/kelly`, `quanterm.risk.binary_kelly`). Use half-Kelly or less, because estimated edges are noisy.
+- **Monitoring**: paper-trade with **Portfolio** live marks and compare live results against the backtest's distribution from step 8.
+
+## Current limitations to design around
+
+- Long-only, with weights in [0, 1]. Shorts and multi-instrument backtests arrive in phase 7, so cross-asset and `universe` strategies can be researched but not yet backtested.
+- Backtests default to total-return prices (dividends reinvested). Use `--adjustment raw` / **Prices › As traded** for real prices with share splits and cash dividends, or `split` for price-only returns.
+- Custom, pipeline and model strategies re-evaluate history on every bar, about 1 s per 750 bars, so keep sweeps to a few dozen cells.

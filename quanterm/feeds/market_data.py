@@ -8,6 +8,7 @@ from typing import Any, Callable, Dict, Optional
 from zoneinfo import ZoneInfo
 
 from .api import YahooFinanceProvider
+from .adjustments import prepare_rows
 from .research import DailyBarFeed
 
 
@@ -92,7 +93,8 @@ class YahooResearchData:
             issue = "No completed daily bars yet. Extend the range or wait for the session to close."
         else:
             try:
-                list(DailyBarFeed(completed, symbol=symbol))
+                # Backtests adjust for splits and dividends, so readiness is judged on total-return rows.
+                list(DailyBarFeed(prepare_rows(completed, symbol, "total_return"), symbol=symbol))
             except ValueError as exc:
                 issue = str(exc)
         return {
@@ -105,6 +107,6 @@ class YahooResearchData:
                 f"{instrument.asset_class} on {venue['name']}, daily bars, {instrument.timezone}; provider data may be delayed",
                 f"completed after the assumed {close.strftime('%H:%M')} local close plus a 15-minute buffer; holidays and early closes not modeled",
                 "fetch time is not the last trade time; latest candle may be from a previous session",
-                "corporate-action accounting is not supported; action metadata is retained",
+                "splits and dividends are retained as provided; backtests choose total-return, split-adjusted or as-traded prices",
             ],
         }

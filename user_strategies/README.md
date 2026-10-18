@@ -17,6 +17,10 @@ Contract (see `quanterm/sdk/__init__.py`):
 - Optional `features(panel)` returns named series that research charts display.
 - Optional `fit(panel)` estimates state from history before `signals` runs.
 - Declare extra instruments you read in `universe = ("SPY",)`.
+- Company data: `self.ctx.fundamentals("AAPL", panel.index)` gives point-in-time
+  fundamentals and ratios (`pe_ttm`, `ps_ttm`, `pb`, `market_cap`, `revenue_growth_yoy`, …);
+  `self.ctx.events("AAPL", panel.index)` gives earnings releases and other events with their
+  reaction `session`. Both need `QUANTERM_SEC_USER_AGENT` for US companies.
 
 Modules are trusted local code and run with the server's permissions. They are
 never uploaded through the browser.

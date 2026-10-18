@@ -13,14 +13,14 @@ import { api, pause } from "../../lib/api";
 import { parseMarketData, SAMPLE_CSV } from "../../lib/data";
 import { downloadJson } from "../../lib/download";
 import { dateUTC, errorMessage, money, percent, tone } from "../../lib/format";
-import type { Job, Report, ResearchConfig } from "../../lib/types";
+import { PRICE_ADJUSTMENTS, type Job, type Report, type ResearchConfig } from "../../lib/types";
 
 const strategyName = (value: string) => strategyDocs.find(item => item.id === value)?.name ?? value;
 
 const initial: ResearchConfig = {
   symbol: "DEMO", strategy: "moving_average", fast: 2, slow: 3, lookback: 20, bollinger_entry: 2, bollinger_exit: 0, rsi_entry: 30, rsi_exit: 70, initial_cash: 10000,
   commission_bps: 5, slippage_bps: 5, max_weight: 1, periods_per_year: 252,
-  risk_free_per_period: 0, exchange_timezone: "America/New_York",
+  risk_free_per_period: 0, exchange_timezone: "America/New_York", adjustment: "total_return",
 };
 
 export default function BacktestPage() {
@@ -30,6 +30,8 @@ export default function BacktestPage() {
   const [config, setConfig] = useState(initial);
   const [rawData, setRawData] = useState(SAMPLE_CSV);
   const [dataName, setDataName] = useState("Synthetic sample");
+  // A fetched history too long to send inline runs from its saved server-side copy.
+  const [savedData, setSavedData] = useState<{ id: string; bars: number } | null>(null);
   const [jobs, setJobs] = useState<Job[]>([]);
   const [report, setReport] = useState<Report | null>(null);
   const [reportId, setReportId] = useState<string | null>(null);
@@ -41,9 +43,10 @@ export default function BacktestPage() {
   const controller = useRef<AbortController | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const parsed = useMemo(() => {
+    if (savedData) return { rows: [], error: "" };
     try { return { rows: parseMarketData(rawData), error: "" }; }
     catch (error) { return { rows: [], error: errorMessage(error, "Invalid data.") }; }
-  }, [rawData]);
+  }, [rawData, savedData]);
 
   async function refresh() {
     try {
@@ -58,10 +61,15 @@ export default function BacktestPage() {
       const saved = sessionStorage.getItem(DATASET_KEY);
       if (saved) {
         const dataset = JSON.parse(saved);
-        const text = JSON.stringify(dataset.rows);
-        const rows = parseMarketData(text);
-        setRawData(text); setDataName(String(dataset.name));
-        setConfig(current => ({ ...current, symbol: String(rows[0].symbol ?? dataset.symbol), fast: 20, slow: 50 }));
+        if (typeof dataset.dataset_id === "string") {
+          setSavedData({ id: dataset.dataset_id, bars: Number(dataset.bar_count) }); setDataName(String(dataset.name));
+          setConfig(current => ({ ...current, symbol: String(dataset.symbol), fast: 20, slow: 50 }));
+        } else {
+          const text = JSON.stringify(dataset.rows);
+          const rows = parseMarketData(text);
+          setRawData(text); setDataName(String(dataset.name));
+          setConfig(current => ({ ...current, symbol: String(rows[0].symbol ?? dataset.symbol), fast: 20, slow: 50 }));
+        }
         sessionStorage.removeItem(DATASET_KEY);
       } else {
         const symbol = new URLSearchParams(window.location.search).get("symbol");
@@ -103,7 +111,7 @@ export default function BacktestPage() {
     const abort = new AbortController(); controller.current = abort;
     setBusy(true); setError(""); setStatus("Submitting backtest…");
     try {
-      const job = await api<Job>("v1/backtests/jobs", { method: "POST", signal: abort.signal, body: JSON.stringify({ rows: parsed.rows, config: { ...config, ...(savedStrategy ? { strategy_id: savedStrategy.id } : {}) } }) });
+      const job = await api<Job>("v1/backtests/jobs", { method: "POST", signal: abort.signal, body: JSON.stringify({ ...(savedData ? { dataset_id: savedData.id } : { rows: parsed.rows }), config: { ...config, ...(savedStrategy ? { strategy_id: savedStrategy.id } : {}) } }) });
       await refresh();
       await watchJob(job.id, abort.signal);
     } catch (error) {
@@ -131,7 +139,7 @@ export default function BacktestPage() {
     try {
       if (file.size > 900_000) throw new Error("Use a data file under 900 KB.");
       const text = await file.text(); const rows = parseMarketData(text);
-      setRawData(text); setDataName(file.name); setError("");
+      setRawData(text); setDataName(file.name); setSavedData(null); setError("");
       if (typeof rows[0].symbol === "string") update("symbol", rows[0].symbol.toUpperCase());
     } catch (error) { setError(errorMessage(error, "Unable to import this file.")); }
     event.target.value = "";
@@ -156,14 +164,16 @@ export default function BacktestPage() {
             <div className="form-divider" />
             <div className="section-label">Execution &amp; risk</div>
             <div className="field-pair"><label>Commission <span>bps</span><input type="number" min="0" max="9999" step="0.1" required value={config.commission_bps} onChange={e => update("commission_bps", Number(e.target.value))} /></label><label>Slippage <span>bps</span><input type="number" min="0" max="9999" step="0.1" required value={config.slippage_bps} onChange={e => update("slippage_bps", Number(e.target.value))} /></label></div>
+            <label>Prices<select value={config.adjustment} onChange={e => update("adjustment", e.target.value as ResearchConfig["adjustment"])}>{PRICE_ADJUSTMENTS.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
+            <p className="fineprint">{PRICE_ADJUSTMENTS.find(item => item.id === config.adjustment)?.detail}</p>
             <label>Maximum allocation <span>%</span><input type="number" min="0" max="100" step="0.1" required value={Number((config.max_weight * 100).toFixed(6))} onChange={e => update("max_weight", Number(e.target.value) / 100)} /></label>
             <details className="data-details"><summary>Advanced research settings</summary><div className="advanced-fields"><label>Periods per year<input type="number" min="1" required value={config.periods_per_year} onChange={e => update("periods_per_year", Number(e.target.value))} /></label><label>Risk-free return per period <span>decimal</span><input type="number" min="-0.999" step="any" value={config.risk_free_per_period} onChange={e => update("risk_free_per_period", Number(e.target.value))} /></label><label>Exchange timezone<input required value={config.exchange_timezone} onChange={e => update("exchange_timezone", e.target.value)} /></label></div></details>
             <div className="form-divider" /><div className="section-label">Market data</div>
-            <div className="data-source"><span className="file-symbol" aria-hidden="true">▤</span><div><strong title={dataName}>{dataName}</strong><small>{parsed.rows.length} daily bars · CSV / JSON</small></div><button type="button" className="text-button" onClick={() => fileInput.current?.click()}>Import</button></div>
+            <div className="data-source"><span className="file-symbol" aria-hidden="true">▤</span><div><strong title={dataName}>{dataName}</strong><small>{savedData ? `${savedData.bars} daily bars · saved dataset` : `${parsed.rows.length} daily bars · CSV / JSON`}</small></div><button type="button" className="text-button" onClick={() => fileInput.current?.click()}>Import</button></div>
             <input ref={fileInput} type="file" accept=".csv,.json,text/csv,application/json" aria-label="Import market data" className="visually-hidden" onChange={importFile} />
-            <details className="data-details"><summary>View or paste data</summary><label className="visually-hidden" htmlFor="market-data">Market data CSV or JSON</label><textarea id="market-data" value={rawData} spellCheck={false} onChange={e => { setRawData(e.target.value); setDataName("Pasted data"); }} /><button type="button" className="text-button" onClick={() => { setRawData(SAMPLE_CSV); setDataName("Synthetic sample"); update("symbol", "DEMO"); }}>Reset sample</button></details>
+            <details className="data-details"><summary>View or paste data</summary><label className="visually-hidden" htmlFor="market-data">Market data CSV or JSON</label><textarea id="market-data" value={rawData} spellCheck={false} onChange={e => { setRawData(e.target.value); setDataName("Pasted data"); setSavedData(null); }} /><button type="button" className="text-button" onClick={() => { setRawData(SAMPLE_CSV); setDataName("Synthetic sample"); setSavedData(null); update("symbol", "DEMO"); }}>Reset sample</button></details>
             {parsed.error && <p className="error">{parsed.error}</p>}
-            <p className="fineprint">Up to 2,000 bars. Use raw daily data without corporate actions. Decisions fill at the next supplied open. <Link href="/data/historical">Fetch market history →</Link></p>
+            <p className="fineprint">Paste or import up to 2,000 bars, or send a fetched history of any length. Splits and dividends follow the Prices setting. Decisions fill at the next supplied open. <Link href="/data/historical">Fetch market history →</Link></p>
             <button className="primary" type="submit" disabled={busy || !!parsed.error}>{busy ? "Running…" : "Run backtest"}<span aria-hidden="true">↗</span></button>
           </form>
         </Panel>
@@ -175,17 +185,17 @@ export default function BacktestPage() {
       <div className="results-column">
         {error && <ErrorBanner title="Unable to complete request" onDismiss={() => setError("")}>{error}</ErrorBanner>}
         <div className="results-heading"><div><span className="section-label">Research results</span><h2>{report ? `${report.manifest.config.symbol} · ${strategyName(report.manifest.config.strategy)}` : "Your next experiment starts here"}</h2></div>{activeJob && <button className="secondary" onClick={() => void cancelRun()}>Cancel run</button>}{report && !activeJob && <button className="secondary" onClick={() => downloadJson(`quanterm-${report.manifest.config.symbol}-${reportId || "run"}.json`, report)}>Export JSON <span aria-hidden="true">↓</span></button>}</div>
-        <div className={`run-progress ${busy ? "is-running" : ""}`} role="status" aria-live="polite">{busy && <span className="spinner" />}{status || (report ? `${report.manifest.bar_count} observations · ${report.manifest.config.exchange_timezone}` : "Choose a strategy and run the synthetic sample, or import your data.")}</div>
+        <div className={`run-progress ${busy ? "is-running" : ""}`} role="status" aria-live="polite">{busy && <span className="spinner" />}{status || (report ? `${report.manifest.bar_count} observations · ${report.manifest.config.exchange_timezone}${report.manifest.adjustment ? ` · ${PRICE_ADJUSTMENTS.find(item => item.id === report.manifest.adjustment)?.label} prices` : ""}` : "Choose a strategy and run the synthetic sample, or import your data.")}</div>
         {report && finalBook ? <>
           <div className="metrics-grid">
             <KpiTile label="Total return" value={percent(report.metrics.total_return)} detail={`Buy & hold ${percent(report.benchmark_metrics.total_return)}`} tone={tone(report.metrics.total_return) || 'positive'} />
             <KpiTile label="Sharpe ratio" value={report.metrics.sharpe?.toFixed(2) ?? "—"} detail={report.metrics.sharpe === null ? "Insufficient variation or observations" : `${report.manifest.config.periods_per_year} periods / year`} />
             <KpiTile label="Max drawdown" value={percent(report.metrics.max_drawdown)} detail={`Buy & hold ${percent(report.benchmark_metrics.max_drawdown)}`} />
-            <KpiTile label="Ending equity" value={money(finalBook.equity)} detail={`${money(report.manifest.config.initial_cash)} starting capital`} />
+            <KpiTile label="Ending equity" value={money(finalBook.equity)} detail={report.metrics.dividends_received ? `${money(report.metrics.dividends_received)} dividends received` : `${money(report.manifest.config.initial_cash)} starting capital`} />
           </div>
           <EquityChart report={report} />
           <Panel title="Portfolio book" subtitle={`Final close · ${dateUTC(finalBook.timestamp)}`} actions={<span className="subtle-badge">Simulated</span>}>
-            <div className="book-grid"><div><span>Cash</span><strong>{money(finalBook.cash)}</strong></div><div><span>Position</span><strong>{finalBook.quantity} <small>shares</small></strong></div><div><span>Realized P&amp;L</span><strong className={tone(finalBook.realized_pnl)}>{money(finalBook.realized_pnl)}</strong></div><div><span>Unrealized P&amp;L</span><strong className={tone(finalBook.unrealized_pnl)}>{money(finalBook.unrealized_pnl)}</strong></div></div>
+            <div className="book-grid"><div><span>Cash</span><strong>{money(finalBook.cash)}</strong></div><div><span>Position</span><strong>{finalBook.quantity} <small>shares</small></strong></div><div><span>Realized P&amp;L</span><strong className={tone(finalBook.realized_pnl)}>{money(finalBook.realized_pnl)}</strong></div><div><span>Unrealized P&amp;L</span><strong className={tone(finalBook.unrealized_pnl)}>{money(finalBook.unrealized_pnl)}</strong></div>{report.manifest.adjustment === "raw" && <div><span>Dividends</span><strong>{money(finalBook.dividends ?? 0)}</strong></div>}</div>
           </Panel>
           <Panel title="Execution ledger" subtitle={`${report.fills.length} fills · ${money(report.metrics.fees_paid)} commissions`} actions={<span className="subtle-badge">Next open</span>}>
             <div className="table-scroll"><table><thead><tr><th>Date (UTC)</th><th>Side</th><th>Shares</th><th>Fill price</th><th>Fee</th></tr></thead><tbody>{report.fills.map((fill, index) => <tr key={index}><td>{dateUTC(fill.timestamp)}</td><td><span className={`side ${fill.quantity > 0 ? "buy" : "sell"}`}>{fill.quantity > 0 ? "Buy" : "Sell"}</span></td><td>{Math.abs(fill.quantity)}</td><td>{money(fill.price)}</td><td>{money(fill.fee)}</td></tr>)}</tbody></table>{!report.fills.length && <p className="empty-small">No fills. Check the strategy warm-up, signals, and available capital.</p>}</div>
