@@ -13,6 +13,7 @@ from quanterm.feeds.adjustments import AccountingPlan
 from quanterm.feeds.research import BarFeed
 from quanterm.portfolio import BookSnapshot, Fill, PortfolioBook
 from quanterm.strategies import BaseStrategy, Signal, StrategyRunner
+from quanterm.strategies.base import ReplayStrategy
 
 from .broker import BaseBroker, NextOpenBroker
 
@@ -24,6 +25,7 @@ class BacktestResult:
     fills: Tuple[Fill, ...]
     metrics: Dict[str, Optional[float]]
     pending_signal: Optional[Signal]
+    evaluation: str = "per_bar"  # or "batch": signals computed in one causality-checked pass
 
 
 def run_backtest(
@@ -41,24 +43,34 @@ def run_backtest(
     """
     zone = ZoneInfo(exchange_timezone)
     book = PortfolioBook(symbol, initial_cash)
-    runner = StrategyRunner(strategy, symbol)
     execution = broker or NextOpenBroker()
+    bars = list(feed)
+    sessions = [bar.open_time.astimezone(zone).date() for bar in bars]
+    if accounting is not None:
+        missing = [session for session in sessions if session not in accounting.signal_scale]
+        if missing:
+            raise MarketDataError(f"no adjustment factor for session {missing[0]}")
+        signal_bars = [_scaled(bar, accounting.signal_scale[session], accounting.volume_scale.get(session, 1.0)) for bar, session in zip(bars, sessions)]
+    else:
+        signal_bars = bars
+    evaluation = "per_bar"
+    if bars and all(bar.symbol == symbol for bar in bars):
+        strategy.reset()
+        precomputed = strategy.precompute(signal_bars)
+        if precomputed is not None:
+            strategy, evaluation = ReplayStrategy(precomputed, signal_bars), "batch"
+    runner = StrategyRunner(strategy, symbol)
     snapshots, signals, fills = [], [], []
     pending: Optional[Signal] = None
-    for bar in feed:
+    for bar, signal_bar, session in zip(bars, signal_bars, sessions):
         if bar.symbol != symbol or (runner.last_bar and bar.open_time <= runner.last_bar.available_time):
             raise MarketDataError("backtest requires ordered, timely single-symbol bars")
-        signal_bar = bar
         if accounting is not None:
-            session = bar.open_time.astimezone(zone).date()
-            if session not in accounting.signal_scale:
-                raise MarketDataError(f"no adjustment factor for session {session}")
             action = accounting.actions.get(session)
             if action and action.split_ratio != 1.0:
                 book.apply_split(action.split_ratio, bar.open)
             if action and action.dividend:
                 book.apply_dividend(action.dividend)
-            signal_bar = _scaled(bar, accounting.signal_scale[session], accounting.volume_scale.get(session, 1.0))
         if pending:
             fill = execution.rebalance(book, bar, pending)
             if fill:
@@ -74,7 +86,7 @@ def run_backtest(
     metrics["fees_paid"] = book.fees_paid
     metrics["dividends_received"] = book.dividends
     metrics["turnover"] = sum(abs(fill.quantity) * fill.price for fill in fills) / initial_cash
-    return BacktestResult(tuple(snapshots), tuple(signals), tuple(fills), metrics, pending)
+    return BacktestResult(tuple(snapshots), tuple(signals), tuple(fills), metrics, pending, evaluation)
 
 
 def _scaled(bar: Bar, price: float, volume: float) -> Bar:

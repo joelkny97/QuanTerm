@@ -5,7 +5,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from datetime import datetime
 from math import isfinite
-from typing import Optional
+from typing import List, Optional, Sequence
 
 from quanterm.core.market import Bar, MarketDataError, require_aware
 
@@ -31,6 +31,33 @@ class BaseStrategy(ABC):
     @abstractmethod
     def on_bar(self, bar: Bar) -> Optional[Signal]:
         raise NotImplementedError
+
+    def precompute(self, bars: Sequence[Bar]) -> Optional[List[Optional[Signal]]]:
+        """Optional backtest shortcut: every bar's signal in one pass, or None to replay bar by bar.
+
+        Implementations must return exactly what ``on_bar`` would return for each bar
+        (see ``quanterm.strategies.batch.causal_batch`` for the causality check).
+        """
+        return None
+
+
+class ReplayStrategy(BaseStrategy):
+    """Feeds precomputed signals through the normal runner, so ordering and clock checks still apply."""
+
+    def __init__(self, signals: Sequence[Optional[Signal]], bars: Sequence[Bar]) -> None:
+        self.signals = list(signals)
+        self.expected = [bar.available_time for bar in bars]
+        self.reset()
+
+    def reset(self) -> None:
+        self.position = 0
+
+    def on_bar(self, bar: Bar) -> Optional[Signal]:
+        if self.position >= len(self.signals) or bar.available_time != self.expected[self.position]:
+            raise MarketDataError("precomputed signals do not match the replayed bars")
+        signal = self.signals[self.position]
+        self.position += 1
+        return signal
 
 
 class StrategyRunner:

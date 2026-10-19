@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, fields
 from datetime import datetime
 from math import isfinite
 from typing import Any, Dict, Iterable, Iterator, Mapping
@@ -66,6 +66,11 @@ class ResearchConfig:
             raise ValueError(f"adjustment must be one of {', '.join(ADJUSTMENTS)}")
 
 
+def _record(item: Any) -> Dict[str, Any]:
+    """Shallow dataclass → dict; bars, snapshots, signals and fills hold only flat values (asdict deep-copies)."""
+    return {field.name: getattr(item, field.name) for field in fields(item)}
+
+
 def _json_value(value: Any) -> Any:
     if isinstance(value, datetime):
         return value.isoformat()
@@ -82,6 +87,12 @@ ADJUSTMENT_NOTES = {
     "total_return": "total-return prices: splits and dividends are back-adjusted into OHLC, so dividends are reinvested",
     "split": "split-adjusted prices: dividends are ignored (price return only)",
     "raw": "as-traded prices: splits rescale the position and dividends are paid as cash at the ex-date open; signals use total-return prices",
+}
+
+
+EVALUATION_NOTES = {
+    "batch": "signals computed in one pass over the feed after verifying that history prefixes give identical signals (no lookahead)",
+    "per_bar": "signals computed bar by bar from the history available at each bar",
 }
 
 
@@ -125,7 +136,7 @@ def research_backtest(
     # Features follow the strategy's view: adjusted closes, even when trading raw prices.
     scale = [plan.signal_scale[bar.open_time.astimezone(ZoneInfo(config.exchange_timezone)).date()] if plan else 1.0 for bar in bars]
     closes = np.fromiter((bar.close * factor for bar, factor in zip(bars, scale)), dtype=np.float64)
-    snapshot = _json_value([asdict(bar) for bar in bars])
+    snapshot = _json_value([_record(bar) for bar in bars])
     data_hash = hashlib.sha256(json.dumps(snapshot, sort_keys=True, allow_nan=False).encode()).hexdigest()
     report = {
         "manifest": {
@@ -134,9 +145,11 @@ def research_backtest(
             "source": source, "input_sha256": data_hash, "bar_count": len(bars),
             "numpy_version": np.__version__,
             "adjustment": config.adjustment,
+            "evaluation": result.evaluation,
             "corporate_actions": [dict(row_action) for row_action in _actions(prepared)],
             "assumptions": [
                 ADJUSTMENT_NOTES[config.adjustment],
+                EVALUATION_NOTES[result.evaluation],
                 "session dates use configured timezone and 09:30–16:00 unless explicit times supplied",
                 "exchange holidays, missing sessions and early closes are not inferred",
                 "close decisions fill no earlier than the next supplied session open",
@@ -162,9 +175,9 @@ def research_backtest(
             "drawdown": drawdown_series([config.initial_cash, *(point.equity for point in result.snapshots)])[1:],
             "benchmark_drawdown": drawdown_series([config.initial_cash, *(point.equity for point in benchmark.snapshots)])[1:],
         },
-        "snapshots": [asdict(row) for row in result.snapshots],
-        "signals": [asdict(row) for row in result.signals],
-        "fills": [asdict(row) for row in result.fills],
-        "pending_signal": asdict(result.pending_signal) if result.pending_signal else None,
+        "snapshots": [_record(row) for row in result.snapshots],
+        "signals": [_record(row) for row in result.signals],
+        "fills": [_record(row) for row in result.fills],
+        "pending_signal": _record(result.pending_signal) if result.pending_signal else None,
     }
     return _json_value(report)

@@ -1,21 +1,22 @@
 """Run a research-lab pipeline bar by bar inside the backtester."""
 from __future__ import annotations
 
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional, Sequence
 
 import pandas as pd
 
 from quanterm.core.market import Bar
 
 from .base import BaseStrategy, Signal
+from .batch import causal_batch, frame_of, signals_from
 
 
 class PipelineStrategy(BaseStrategy):
-    """Re-evaluates the pipeline on completed bars only, so it cannot see future data.
+    """Evaluates the pipeline on completed bars only, so it cannot see future data.
 
-    `state` signals depend only on recent bars, so evaluation uses a bounded tail
-    (enough for every window to warm up). `event` signals carry state forward and
-    are evaluated on the full history.
+    Live use re-evaluates the full history on each bar. Backtests evaluate the
+    whole feed once (``precompute``) after checking that prefixes agree, which
+    gives the same signals as the research lab.
     """
 
     def __init__(self, pipeline: Dict[str, Any]) -> None:
@@ -25,7 +26,6 @@ class PipelineStrategy(BaseStrategy):
             raise ValueError('cross-instrument pipelines need multi-instrument execution')
         if not self.pipeline.get('signal'):
             raise ValueError('pipeline strategies need a signal')
-        self.tail = None if self.pipeline['signal']['mode'] == 'event' else max(300, 4 * blocks.max_window(self.pipeline))
         self.reset()
 
     def reset(self) -> None:
@@ -36,8 +36,13 @@ class PipelineStrategy(BaseStrategy):
         from quanterm.research import blocks
         self.rows.append({'open': bar.open, 'high': bar.high, 'low': bar.low, 'close': bar.close, 'volume': bar.volume})
         self.index.append(pd.Timestamp(bar.available_time))
-        rows, index = (self.rows, self.index) if self.tail is None else (self.rows[-self.tail:], self.index[-self.tail:])
-        position = blocks.evaluate(self.pipeline, pd.DataFrame(rows, index=index))['position'].iloc[-1]
+        position = blocks.evaluate(self.pipeline, pd.DataFrame(self.rows, index=self.index))['position'].iloc[-1]
         if pd.isna(position):
             return None
         return Signal(bar.symbol, bar.available_time, float(position), 'pipeline')
+
+    def precompute(self, bars: Sequence[Bar]) -> Optional[List[Optional[Signal]]]:
+        from quanterm.research import blocks
+        frame = frame_of(bars)
+        positions = causal_batch(lambda end: blocks.evaluate(self.pipeline, frame.iloc[:end])['position'].to_numpy(dtype=float), len(bars))
+        return None if positions is None else signals_from(bars, positions, 'pipeline')

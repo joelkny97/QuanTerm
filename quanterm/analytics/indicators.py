@@ -57,6 +57,8 @@ def rolling_volatility(prices: Sequence[float], window: int, *, periods_per_year
         raise ValueError("sample volatility requires at least two returns")
     returns = simple_returns(prices)
     result = np.full(returns.size, np.nan)
-    for index in range(window, returns.size):
-        result[index] = np.std(returns[index - window + 1:index + 1], ddof=1) * math.sqrt(periods_per_year)
+    if returns.size > window:
+        # Windows end at index >= window, so they never include the undefined first return.
+        view = np.lib.stride_tricks.sliding_window_view(returns[1:], window)
+        result[window:] = view.std(axis=1, ddof=1) * math.sqrt(periods_per_year)
     return result

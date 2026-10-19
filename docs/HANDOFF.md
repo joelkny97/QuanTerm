@@ -1,6 +1,6 @@
 # QuanTerm terminal redesign — handoff
 
-_Last updated: 2026-10-11 · branch `redesign/phase-1-shell` (not pushed, not merged)_
+_Last updated: 2026-10-19 · branch `redesign/phase-1-shell` (not pushed, not merged)_
 
 ## Status at a glance
 
@@ -15,7 +15,8 @@ _Last updated: 2026-10-11 · branch `redesign/phase-1-shell` (not pushed, not me
 | 6b ML model lab + model registry | `7b08047` | done |
 | 6c Forecast lab (projections, forecasts, stress tests) | `40e1b6e` | done |
 | 6d Strategy SDK (local Python modules) | `bf693fa` | done |
-| 6e C++ acceleration | — | **profiling done, no code yet** |
+| Data engine: adjusted prices, history cache, fundamentals, corporate events | `59b2c23`, `3291a75` | done (see docs/market-data-engine.md, docs/company-data.md) |
+| 6e Acceleration (batch evaluation; C++ not needed) | see git log | done (see quanterm/native/README.md) |
 | 7 Backtest + live signals, shorts, multi-instrument | — | not started |
 
 Working tree was clean at handoff. Test status at `bf693fa`: backend 320 passed / 1 skipped;
@@ -92,36 +93,16 @@ harmless matmul RuntimeWarnings on macOS.
 - **SDK** `quanterm/sdk/{__init__,loader,check,cli}.py`, `quanterm/strategies/custom.py`, `user_strategies/`.
 - **Native kernels** `quanterm/native/__init__.py` (NumPy references; optional `_core` extension hook, not built yet).
 
-## Phase 6e — where it stopped
+## Phase 6e — outcome
 
-Profiling (NumPy/Python, Apple Silicon, `QUANTERM_DISABLE_NATIVE=1`):
+The O(n²) per-bar re-evaluation is gone. Backtests call `BaseStrategy.precompute` once over the feed,
+guarded by `strategies/batch.py:causal_batch`. That guard re-runs the strategy on four history prefixes and
+requires identical outputs; any lookahead falls back to exact bar-by-bar replay (`manifest.evaluation`).
+The `rank` block and event positions use the `native` kernels, and report records are shallow.
 
-| Kernel | Size | Time |
-|---|---|---|
-| rolling rank (current pandas `apply`) | 5k bars, w=252 | 9.1 ms |
-| rolling rank (NumPy sliding window, in `native`) | same | 1.2 ms |
-| event-position loop | 20k bars | 1.2 ms |
-| triple-barrier labels (Python loop) | 5k bars, h=20 | 13.2 ms |
-| path max drawdowns | 10k × 252 | 13.3 ms |
-| block-bootstrap indices | 10k × 252 | 27.5 ms |
-| evaluate pipeline once | 5k bars | 11.5 ms |
-| **backtest event-mode pipeline strategy** | **1,500 bars** | **4,408 ms** |
-| backtest built-in MA | 1,500 bars | 108 ms |
-
-Conclusion so far: the individual numeric kernels are already milliseconds — C++ would give small absolute gains.
-The real hotspot is the **per-bar re-evaluation** in `PipelineStrategy` / `ModelStrategy` / `CustomStrategy`
-(O(n²): pandas evaluates the whole history on every bar; event mode can't use the bounded tail).
-
-Suggested next steps for 6e:
-1. Swap the `rank` block to `native.rolling_rank` and `positions()` to `native.event_positions` (cheap wins, keep tests green).
-2. Fix the O(n²) path algorithmically: because every block is causal (enforced by `test_every_block_is_causal`),
-   evaluate the pipeline once per backtest on the bars available and read positions incrementally — e.g. evaluate
-   on the full feed inside the engine with an explicit causality assertion, or cache by prefix. Measure before/after.
-3. Then, only if profiling still justifies it: header-only C++17 kernels in `CppCore/compute/` (rolling rank,
-   event positions, triple barrier, path drawdowns) + pybind11 module in `CppCore/bindings/` building
-   `quanterm.native._core`; a build script (e.g. `python -m quanterm.native.build`), NumPy fallback kept, equality tests
-   between both backends, benchmark table in `quanterm/native/README.md`. Keep RNG-based bootstrap in NumPy
-   (C++ RNG can't match NumPy streams). `CppCore/CMakeLists.txt` is currently empty.
+A 1,500-bar pipeline backtest went from 2.66 s to 0.08 s with identical fills. The remaining time is
+data preparation and serialization, so no C++ module was built. The full table and the conditions to
+revisit are in `quanterm/native/README.md`.
 
 ## Phase 7 (not started)
 

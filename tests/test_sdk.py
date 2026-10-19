@@ -136,3 +136,17 @@ def test_sdk_api_lists_checks_evaluates_and_saves(tmp_path):
     report = client.post('/v1/backtests', json={'rows': rows(), 'config': {'symbol': 'AAA', 'strategy_id': saved['id']}}).json
     assert report['manifest']['config']['strategy'] == 'custom' and report['fills']
     assert client.post('/v1/sdk/to-strategy', json={'key': 'trend:SmaCross', 'params': {'nope': 1}}).status_code == 400
+
+
+def test_backtests_batch_causal_strategies_and_replay_lookahead_bar_by_bar(monkeypatch):
+    from quanterm.strategies.custom import CustomStrategy
+    bars = rows(n=400)
+    config = ResearchConfig('AAA', strategy_definition={'kind': 'custom', 'key': 'trend:SmaCross', 'params': {'fast': 10, 'slow': 30}}, commission_bps=5)
+    batch = research_backtest(bars, config)
+    assert batch['manifest']['evaluation'] == 'batch'
+    cheat = research_backtest(bars, ResearchConfig('AAA', strategy_definition={'kind': 'custom', 'key': 'cheat:PeekAhead'}))
+    assert cheat['manifest']['evaluation'] == 'per_bar', 'prefix check detects lookahead and falls back to exact replay'
+    monkeypatch.setattr(CustomStrategy, 'precompute', lambda self, bars: None)
+    reference = research_backtest(bars, config)
+    assert reference['manifest']['evaluation'] == 'per_bar'
+    assert batch['fills'] == reference['fills'] and batch['signals'] == reference['signals']

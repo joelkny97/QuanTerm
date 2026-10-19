@@ -73,7 +73,8 @@ def _spread(y: pd.Series, x: pd.Series, window: int) -> pd.Series:
 
 
 def _rank(x: pd.Series, window: int) -> pd.Series:
-    return x.rolling(window).apply(lambda values: (values <= values[-1]).mean(), raw=True)
+    from quanterm import native
+    return pd.Series(native.rolling_rank(x.to_numpy(dtype=float), window), index=x.index)
 
 
 def _cross(direction: int) -> Callable[..., pd.Series]:
@@ -286,15 +287,9 @@ def positions(pipeline: Mapping[str, Any], values: pd.DataFrame) -> pd.Series:
     if signal['mode'] == 'state':
         result = entry.astype(float)
     else:
+        from quanterm import native
         exit_ = values[signal['exit']].fillna(False).astype(bool)
-        state, held = [], 0.0
-        for enter, leave in zip(entry.to_numpy(), exit_.to_numpy()):
-            if held and leave:
-                held = 0.0
-            elif not held and enter:
-                held = 1.0
-            state.append(held)
-        result = pd.Series(state, index=values.index)
+        result = pd.Series(native.event_positions(entry.to_numpy(), exit_.to_numpy()), index=values.index)
     # Positions are undefined until every referenced block has warmed up.
     warm = pd.Series(True, index=values.index)
     for spec in pipeline['blocks']:
