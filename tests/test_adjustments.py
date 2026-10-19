@@ -161,3 +161,8 @@ def test_cleaning_drops_unpriced_rows_and_repairs_only_small_range_errors() -> N
     repaired, sessions = repair_ranges(kept)
     assert sessions == [DAYS[2]] and repaired[1]['high'] == repaired[1]['close']
     assert not assess(repaired)['passed'], 'a 5% range violation is left for a human'
+
+
+def test_backtest_names_the_symbols_in_mismatched_data(daily_rows) -> None:
+    with pytest.raises(ValueError, match='no bars for MSFT; it contains TEST'):
+        research_backtest(daily_rows, ResearchConfig('MSFT', strategy='buy_and_hold'))

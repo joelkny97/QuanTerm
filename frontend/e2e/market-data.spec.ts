@@ -105,3 +105,21 @@ test('long histories show quality and corporate actions and backtest from the sa
   expect(body.rows).toBeUndefined();
   expect(body.config.adjustment).toBe('raw');
 });
+
+test('backtesting a symbol without loaded data fetches its history first', async ({ page }) => {
+  let fetched: Record<string, unknown> = {};
+  await page.route('**/api/v1/data/history', async route => {
+    fetched = route.request().postDataJSON();
+    await route.fulfill({ json: { ...dataset, id: 'b'.repeat(32), symbol: 'MSFT', rows: rows.map(row => ({ ...row, symbol: 'MSFT' })) } });
+  });
+  await page.goto('/backtest');
+  await page.getByLabel('Symbol', { exact: true }).fill('MSFT');
+  await expect(page.getByRole('note')).toContainText('The loaded data is DEMO');
+  const submitted = page.waitForRequest(request => request.url().endsWith('/api/v1/backtests/jobs'));
+  await page.getByRole('button', { name: 'Fetch MSFT & run backtest' }).click();
+  const body = (await submitted).postDataJSON();
+  expect(fetched).toMatchObject({ symbol: 'MSFT', interval: '1d' });
+  expect(body.dataset_id).toBe('b'.repeat(32));
+  expect(body.config.symbol).toBe('MSFT');
+  await expect(page.getByText('6 daily bars · saved dataset')).toBeVisible();
+});

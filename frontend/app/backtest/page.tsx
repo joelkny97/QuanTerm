@@ -8,7 +8,7 @@ import { ErrorBanner, KpiTile } from "../../components/ui/feedback";
 import { JobProgress } from "../../components/ui/job-progress";
 import { PageHeading, Panel } from "../../components/ui/panel";
 import { strategyDocs } from "../../lib/strategies";
-import { DATASET_KEY } from "../../lib/dataset";
+import { DATASET_KEY, type Dataset } from "../../lib/dataset";
 import { api, pause } from "../../lib/api";
 import { parseMarketData, SAMPLE_CSV } from "../../lib/data";
 import { downloadJson } from "../../lib/download";
@@ -31,7 +31,10 @@ export default function BacktestPage() {
   const [rawData, setRawData] = useState(SAMPLE_CSV);
   const [dataName, setDataName] = useState("Synthetic sample");
   // A fetched history too long to send inline runs from its saved server-side copy.
-  const [savedData, setSavedData] = useState<{ id: string; bars: number } | null>(null);
+  const [savedData, setSavedData] = useState<{ id: string; bars: number; symbol: string } | null>(null);
+  // Range used when the Symbol has no loaded data and the lab fetches its history.
+  const [fetchStart, setFetchStart] = useState(() => { const day = new Date(); day.setFullYear(day.getFullYear() - 10); return day.toISOString().slice(0, 10); });
+  const [fetchEnd, setFetchEnd] = useState(() => new Date().toISOString().slice(0, 10));
   const [jobs, setJobs] = useState<Job[]>([]);
   const [report, setReport] = useState<Report | null>(null);
   const [reportId, setReportId] = useState<string | null>(null);
@@ -62,7 +65,7 @@ export default function BacktestPage() {
       if (saved) {
         const dataset = JSON.parse(saved);
         if (typeof dataset.dataset_id === "string") {
-          setSavedData({ id: dataset.dataset_id, bars: Number(dataset.bar_count) }); setDataName(String(dataset.name));
+          setSavedData({ id: dataset.dataset_id, bars: Number(dataset.bar_count), symbol: String(dataset.symbol).toUpperCase() }); setDataName(String(dataset.name));
           setConfig(current => ({ ...current, symbol: String(dataset.symbol), fast: 20, slow: 50 }));
         } else {
           const text = JSON.stringify(dataset.rows);
@@ -103,15 +106,30 @@ export default function BacktestPage() {
     throw new Error("This run is still active. Open it in Recent runs to check again.");
   }
 
+  // The symbol the loaded data belongs to (null when rows carry no symbol column).
+  const dataSymbol = savedData?.symbol ?? (typeof parsed.rows[0]?.symbol === "string" ? parsed.rows[0].symbol.toUpperCase() : null);
+  const needsFetch = !!dataSymbol && !!config.symbol && dataSymbol !== config.symbol.toUpperCase();
+
+  async function fetchHistory(signal: AbortSignal) {
+    setStatus(`Fetching ${config.symbol} daily history…`);
+    const fetched = await api<Dataset>("v1/data/history", { method: "POST", signal, body: JSON.stringify({ symbol: config.symbol, start: fetchStart, end: fetchEnd, interval: "1d", source: "yahoo_daily" }) });
+    if (!fetched.id || !fetched.backtest_ready) throw new Error(fetched.validation_error || `No usable daily history for ${config.symbol}.`);
+    const loaded = { id: fetched.id, bars: fetched.bar_count, symbol: fetched.symbol.toUpperCase() };
+    setSavedData(loaded); setDataName(`${fetched.provider} · ${fetched.symbol} · ${fetched.start}–${fetched.end}`);
+    return loaded;
+  }
+
   async function run(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (parsed.error) { setError(parsed.error); return; }
+    if (parsed.error && !needsFetch) { setError(parsed.error); return; }
     if (config.fast >= config.slow) { setError("The fast window must be smaller than the slow window."); return; }
     controller.current?.abort();
     const abort = new AbortController(); controller.current = abort;
     setBusy(true); setError(""); setStatus("Submitting backtest…");
     try {
-      const job = await api<Job>("v1/backtests/jobs", { method: "POST", signal: abort.signal, body: JSON.stringify({ ...(savedData ? { dataset_id: savedData.id } : { rows: parsed.rows }), config: { ...config, ...(savedStrategy ? { strategy_id: savedStrategy.id } : {}) } }) });
+      const data = needsFetch ? await fetchHistory(abort.signal) : savedData;
+      setStatus("Submitting backtest…");
+      const job = await api<Job>("v1/backtests/jobs", { method: "POST", signal: abort.signal, body: JSON.stringify({ ...(data ? { dataset_id: data.id } : { rows: parsed.rows }), config: { ...config, ...(savedStrategy ? { strategy_id: savedStrategy.id } : {}) } }) });
       await refresh();
       await watchJob(job.id, abort.signal);
     } catch (error) {
@@ -172,9 +190,11 @@ export default function BacktestPage() {
             <div className="data-source"><span className="file-symbol" aria-hidden="true">▤</span><div><strong title={dataName}>{dataName}</strong><small>{savedData ? `${savedData.bars} daily bars · saved dataset` : `${parsed.rows.length} daily bars · CSV / JSON`}</small></div><button type="button" className="text-button" onClick={() => fileInput.current?.click()}>Import</button></div>
             <input ref={fileInput} type="file" accept=".csv,.json,text/csv,application/json" aria-label="Import market data" className="visually-hidden" onChange={importFile} />
             <details className="data-details"><summary>View or paste data</summary><label className="visually-hidden" htmlFor="market-data">Market data CSV or JSON</label><textarea id="market-data" value={rawData} spellCheck={false} onChange={e => { setRawData(e.target.value); setDataName("Pasted data"); setSavedData(null); }} /><button type="button" className="text-button" onClick={() => { setRawData(SAMPLE_CSV); setDataName("Synthetic sample"); setSavedData(null); update("symbol", "DEMO"); }}>Reset sample</button></details>
-            {parsed.error && <p className="error">{parsed.error}</p>}
+            {needsFetch && <><p className="fineprint" role="note">The loaded data is {dataSymbol}. Running fetches {config.symbol} daily history for this range and backtests it.</p>
+              <div className="field-pair"><label>History from<input type="date" required value={fetchStart} max={fetchEnd} onChange={e => setFetchStart(e.target.value)} /></label><label>To<input type="date" required value={fetchEnd} min={fetchStart} onChange={e => setFetchEnd(e.target.value)} /></label></div></>}
+            {parsed.error && !needsFetch && <p className="error">{parsed.error}</p>}
             <p className="fineprint">Paste or import up to 2,000 bars, or send a fetched history of any length. Splits and dividends follow the Prices setting. Decisions fill at the next supplied open. <Link href="/data/historical">Fetch market history →</Link></p>
-            <button className="primary" type="submit" disabled={busy || !!parsed.error}>{busy ? "Running…" : "Run backtest"}<span aria-hidden="true">↗</span></button>
+            <button className="primary" type="submit" disabled={busy || (!!parsed.error && !needsFetch)}>{busy ? "Running…" : needsFetch ? `Fetch ${config.symbol} & run backtest` : "Run backtest"}<span aria-hidden="true">↗</span></button>
           </form>
         </Panel>
         <Panel title="Recent runs" actions={<button className="text-button" onClick={refresh}>Refresh</button>}>

@@ -95,7 +95,12 @@ def _actions(rows: Iterable[Mapping[str, Any]]) -> Iterator[Dict[str, Any]]:
 def research_backtest(
     rows: Iterable[Mapping[str, Any]], config: ResearchConfig, *, source: str = "provided_rows",
 ) -> Dict[str, Any]:
+    rows = list(rows)
     prepared = prepare_rows(rows, config.symbol, config.adjustment)
+    if not prepared:
+        present = sorted({str(row.get("symbol") or row.get("SYMBOL") or "").strip().upper() for row in rows} - {""})
+        raise ValueError(f"the market data has no bars for {config.symbol}" + (f"; it contains {', '.join(present[:5])}" if present else "")
+                         + ". Load or fetch data for this symbol first.")
     raw = config.adjustment == "raw"
     plan = accounting_plan(prepared) if raw else None
     bars = tuple(DailyBarFeed(prepared, symbol=config.symbol, exchange_timezone=config.exchange_timezone, accept_actions=raw))

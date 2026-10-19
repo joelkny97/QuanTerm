@@ -78,3 +78,25 @@ test('command bar opens company data for a symbol', async ({ page }) => {
   await bar.fill('EVT MSFT');
   await expect(page.getByRole('option', { name: /MSFT events & earnings/ })).toBeVisible();
 });
+
+test('company data routes pass through the API proxy to the Python service', async ({ page, request }) => {
+  // Unmocked: the proxy must forward these routes (an unknown route returns "Unknown research endpoint").
+  const catalog = await request.get('/api/v1/fundamentals/catalog');
+  expect(catalog.ok()).toBeTruthy();
+  expect((await catalog.json()).ratios.map((ratio: { key: string }) => ratio.key)).toContain('pe_ttm');
+  expect((await request.get('/api/v1/data/cache')).ok()).toBeTruthy();
+  // The test server has no SEC contact configured, so these reach Python and explain the setting.
+  for (const response of [
+    await request.get('/api/v1/fundamentals/AAPL?period=Q&source=sec'),
+    await request.get('/api/v1/fundamentals/AAPL/daily?source=sec'),
+    await request.get('/api/v1/events/AAPL'),
+    await request.post('/api/v1/events/study', { data: { symbol: 'AAPL', type: 'earnings' } }),
+  ]) {
+    expect(response.status()).toBe(503);
+    expect((await response.json()).configure).toBe('QUANTERM_SEC_USER_AGENT');
+  }
+  await page.goto('/data/fundamentals?symbol=AAPL');
+  await page.getByLabel('Source').selectOption('sec');
+  await page.getByRole('button', { name: 'Load fundamentals' }).click();
+  await expect(page.getByText(/QUANTERM_SEC_USER_AGENT/)).toBeVisible();
+});
