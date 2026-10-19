@@ -17,7 +17,8 @@ _Last updated: 2026-10-19 · branch `redesign/phase-1-shell` (not pushed, not me
 | 6d Strategy SDK (local Python modules) | `bf693fa` | done |
 | Data engine: adjusted prices, history cache, fundamentals, corporate events | `59b2c23`, `3291a75` | done (see docs/market-data-engine.md, docs/company-data.md) |
 | 6e Acceleration (batch evaluation; C++ not needed) | see git log | done (see quanterm/native/README.md) |
-| 7 Backtest + live signals, shorts, multi-instrument | — | not started |
+| 7a Short selling (opt-in, borrow cost, long/short pipelines and SDK) | see git log | done |
+| 7b–7d Multi-instrument, live signals, Signals tab / config rail | — | not started |
 
 Working tree was clean at handoff. Test status at `bf693fa`: backend 320 passed / 1 skipped;
 frontend unit 19/19; Playwright 31/31.

@@ -29,6 +29,9 @@ export interface ResearchConfig {
   exchange_timezone: string;
   /** Price basis: total-return (splits + dividends back-adjusted), split-adjusted, or as traded with accounting. */
   adjustment: PriceAdjustment;
+  allow_short: boolean;
+  /** Annual borrow cost on short market value, in basis points. */
+  borrow_bps: number;
 }
 
 export type PriceAdjustment = "total_return" | "split" | "raw";
@@ -61,6 +64,9 @@ export interface Metrics {
   fees_paid: number;
   turnover: number;
   dividends_received?: number;
+  borrow_paid?: number;
+  short_exposure?: number;
+  ignored_shorts?: number;
 }
 
 export interface Snapshot {
@@ -74,6 +80,7 @@ export interface Snapshot {
   unrealized_pnl: number;
   fees_paid: number;
   dividends?: number;
+  borrow_paid?: number;
 }
 
 export interface Fill {
@@ -84,6 +91,8 @@ export interface Fill {
   requested_quantity: number;
   price: number;
   fee: number;
+  /** Book quantity right after the fill (negative = short). */
+  position_after?: number;
 }
 
 export interface Report {

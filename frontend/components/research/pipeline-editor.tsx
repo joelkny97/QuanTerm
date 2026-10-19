@@ -157,12 +157,21 @@ export function PipelineEditor({ pipeline, catalog, symbols, onChange, disabled 
       <label>Enter long when<select aria-label="Signal entry" value={pipeline.signal?.entry ?? ''} onChange={event => setSignal({ entry: event.target.value })}>
         <option value="">No signal (explore only)</option>{conditions.map(id => <option key={id} value={id}>{id}</option>)}
       </select></label>
-      <label>Mode<select aria-label="Signal mode" value={pipeline.signal?.mode ?? 'state'} disabled={!pipeline.signal} onChange={event => setSignal({ mode: event.target.value as 'state' | 'event', ...(event.target.value === 'event' && !pipeline.signal?.exit ? { exit: conditions.find(id => id !== pipeline.signal?.entry) } : {}) })}>
+      <label>Mode<select aria-label="Signal mode" value={pipeline.signal?.mode ?? 'state'} disabled={!pipeline.signal} onChange={event => setSignal({ mode: event.target.value as 'state' | 'event', ...(event.target.value === 'event' && !pipeline.signal?.exit ? { exit: conditions.find(id => id !== pipeline.signal?.entry) } : {}),
+          ...(event.target.value === 'event' && pipeline.signal?.short_entry && !pipeline.signal.short_exit ? { short_exit: conditions.find(id => id !== pipeline.signal?.short_entry) } : {}),
+          ...(event.target.value === 'state' ? { short_exit: undefined } : {}) })}>
         <option value="state">Hold while true</option><option value="event">Enter, then hold until exit</option>
       </select></label>
       {pipeline.signal?.mode === 'event' && <label>Exit when<select aria-label="Signal exit" value={pipeline.signal.exit ?? ''} onChange={event => setSignal({ exit: event.target.value || undefined })}>
         {conditions.map(id => <option key={id} value={id}>{id}</option>)}
       </select></label>}
+      <label>Enter short when <span>optional</span><select aria-label="Signal short entry" value={pipeline.signal?.short_entry ?? ''} disabled={!pipeline.signal} onChange={event => setSignal({ short_entry: event.target.value || undefined, ...(pipeline.signal?.mode === 'event' ? { short_exit: event.target.value ? (pipeline.signal?.short_exit ?? conditions.find(id => id !== event.target.value)) : undefined } : {}) })}>
+        <option value="">Never (long only)</option>{conditions.map(id => <option key={id} value={id}>{id}</option>)}
+      </select></label>
+      {pipeline.signal?.mode === 'event' && pipeline.signal.short_entry && <label>Cover short when<select aria-label="Signal short exit" value={pipeline.signal.short_exit ?? ''} onChange={event => setSignal({ short_exit: event.target.value || undefined })}>
+        {conditions.map(id => <option key={id} value={id}>{id}</option>)}
+      </select></label>}
+      {pipeline.signal?.short_entry && <p className="fineprint">Short positions trade only when the backtest enables short selling.</p>}
       <label>Score for IC <span>optional</span><select aria-label="Signal score" value={pipeline.score ?? ''} onChange={event => onChange({ ...pipeline, score: event.target.value || undefined })}>
         <option value="">None</option>{numeric.map(id => <option key={id} value={id}>{id}</option>)}
       </select></label>

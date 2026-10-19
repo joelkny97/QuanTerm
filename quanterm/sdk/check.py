@@ -85,8 +85,10 @@ def check(strategy_cls: type, params: Optional[Dict[str, Any]] = None, *, bars: 
     aligned = full.reindex(panel.index)
     record('index', full.index.isin(panel.index).all() and len(full) > 0, 'indexed by the primary instrument dates' if full.index.isin(panel.index).all() else 'index contains dates outside the panel')
     values = aligned.dropna().to_numpy(dtype=float)
-    record('range', values.size > 0 and np.isfinite(values).all() and values.min() >= 0 and values.max() <= 1,
-           f'{values.size} weights in [{values.min():.3f}, {values.max():.3f}]' if values.size else 'no non-missing weights')
+    lowest = -1.0 if getattr(strategy_cls, 'allow_short', False) else 0.0
+    record('range', values.size > 0 and np.isfinite(values).all() and values.min() >= lowest and values.max() <= 1,
+           (f'{values.size} weights in [{values.min():.3f}, {values.max():.3f}]' + ('' if values.min() >= lowest else ' (set allow_short = True to emit negative weights)'))
+           if values.size else 'no non-missing weights')
     try:
         again = run(strategy_cls(strategy_cls.build_params(params), ctx=synthetic_context()), panel).reindex(panel.index)
         record('deterministic', aligned.equals(again), 'identical on a second run' if aligned.equals(again) else 'results differ between runs (seed any randomness)')

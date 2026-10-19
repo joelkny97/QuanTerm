@@ -45,7 +45,8 @@ def causal_batch(evaluate: Callable[[int], np.ndarray], n: int, *, cuts: Sequenc
     return full
 
 
-def signals_from(bars: Sequence[Bar], weights: np.ndarray, reason: str) -> List[Optional['Signal']]:
+def signals_from(bars: Sequence[Bar], weights: np.ndarray, reason: str, *, lowest: float = 0.0) -> List[Optional['Signal']]:
+    """One signal per finite weight, clamped to [lowest, 1] (lowest is −1 for strategies that may short)."""
     from .base import Signal
-    return [None if not np.isfinite(weight) else Signal(bar.symbol, bar.available_time, float(min(max(weight, 0.0), 1.0)), reason)
+    return [None if not np.isfinite(weight) else Signal(bar.symbol, bar.available_time, float(min(max(weight, lowest), 1.0)), reason)
             for bar, weight in zip(bars, weights)]

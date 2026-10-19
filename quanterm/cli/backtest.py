@@ -35,6 +35,8 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
     parser.add_argument("--periods-per-year", type=int, default=252)
     parser.add_argument("--risk-free-per-period", type=float, default=0)
     parser.add_argument("--exchange-timezone", default="America/New_York")
+    parser.add_argument("--allow-short", action="store_true", help="let negative target weights open short positions")
+    parser.add_argument("--borrow-bps", type=float, default=0.0, help="annual borrow cost on short market value (basis points)")
     parser.add_argument("--adjustment", choices=("total_return", "split", "raw"), default="total_return",
                         help="price basis: total-return (default), split-adjusted, or as-traded with split/dividend accounting")
     parser.add_argument("--output", type=Path, help="Full JSON report (otherwise stdout)")

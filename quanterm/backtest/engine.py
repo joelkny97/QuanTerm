@@ -26,13 +26,14 @@ class BacktestResult:
     metrics: Dict[str, Optional[float]]
     pending_signal: Optional[Signal]
     evaluation: str = "per_bar"  # or "batch": signals computed in one causality-checked pass
+    positions_after: Tuple[int, ...] = ()  # book quantity right after each fill (labels sells as shorts, buys as covers)
 
 
 def run_backtest(
     feed: BarFeed, strategy: BaseStrategy, *, symbol: str, initial_cash: float = 10000.0,
     broker: Optional[BaseBroker] = None, periods_per_year: int = 252,
     risk_free_per_period: float = 0.0, accounting: Optional[AccountingPlan] = None,
-    exchange_timezone: str = "America/New_York",
+    exchange_timezone: str = "America/New_York", allow_short: bool = False, borrow_rate_per_period: float = 0.0,
 ) -> BacktestResult:
     """Replay bars through a strategy and broker.
 
@@ -42,7 +43,7 @@ def run_backtest(
     jump at actions.
     """
     zone = ZoneInfo(exchange_timezone)
-    book = PortfolioBook(symbol, initial_cash)
+    book = PortfolioBook(symbol, initial_cash, allow_short=allow_short)
     execution = broker or NextOpenBroker()
     bars = list(feed)
     sessions = [bar.open_time.astimezone(zone).date() for bar in bars]
@@ -60,7 +61,7 @@ def run_backtest(
         if precomputed is not None:
             strategy, evaluation = ReplayStrategy(precomputed, signal_bars), "batch"
     runner = StrategyRunner(strategy, symbol)
-    snapshots, signals, fills = [], [], []
+    snapshots, signals, fills, positions = [], [], [], []
     pending: Optional[Signal] = None
     for bar, signal_bar, session in zip(bars, signal_bars, sessions):
         if bar.symbol != symbol or (runner.last_bar and bar.open_time <= runner.last_bar.available_time):
@@ -72,9 +73,17 @@ def run_backtest(
             if action and action.dividend:
                 book.apply_dividend(action.dividend)
         if pending:
-            fill = execution.rebalance(book, bar, pending)
-            if fill:
-                fills.append(fill)
+            result = execution.rebalance(book, bar, pending)
+            executed = result if isinstance(result, list) else [result] if result else []
+            # The book applies each fill as it is created, so walk back from the final quantity.
+            quantity = book.quantity
+            after = []
+            for fill in reversed(executed):
+                after.append(quantity)
+                quantity -= fill.quantity
+            fills.extend(executed)
+            positions.extend(reversed(after))
+        book.accrue_borrow(borrow_rate_per_period, bar.close)
         snapshots.append(book.mark(bar.close, bar.close_time))
         pending = runner.on_bar(signal_bar, now=bar.available_time)
         if pending:
@@ -85,8 +94,11 @@ def run_backtest(
     metrics = performance_metrics(equity, periods_per_year=periods_per_year, risk_free_per_period=risk_free_per_period)
     metrics["fees_paid"] = book.fees_paid
     metrics["dividends_received"] = book.dividends
+    metrics["borrow_paid"] = book.borrow_paid
+    metrics["short_exposure"] = sum(1 for point in snapshots if point.quantity < 0) / len(snapshots)
+    metrics["ignored_shorts"] = getattr(execution, "ignored_shorts", 0)
     metrics["turnover"] = sum(abs(fill.quantity) * fill.price for fill in fills) / initial_cash
-    return BacktestResult(tuple(snapshots), tuple(signals), tuple(fills), metrics, pending, evaluation)
+    return BacktestResult(tuple(snapshots), tuple(signals), tuple(fills), metrics, pending, evaluation, tuple(positions))
 
 
 def _scaled(bar: Bar, price: float, volume: float) -> Bar:

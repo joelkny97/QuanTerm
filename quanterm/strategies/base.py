@@ -19,8 +19,8 @@ class Signal:
 
     def __post_init__(self) -> None:
         require_aware(self.decision_time)
-        if not isfinite(self.target_weight) or not 0 <= self.target_weight <= 1:
-            raise ValueError("target_weight must be in [0, 1]")
+        if not isfinite(self.target_weight) or not -1 <= self.target_weight <= 1:
+            raise ValueError("target_weight must be in [-1, 1] (negative = short)")
 
 
 class BaseStrategy(ABC):

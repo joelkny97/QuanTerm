@@ -45,4 +45,4 @@ class PipelineStrategy(BaseStrategy):
         from quanterm.research import blocks
         frame = frame_of(bars)
         positions = causal_batch(lambda end: blocks.evaluate(self.pipeline, frame.iloc[:end])['position'].to_numpy(dtype=float), len(bars))
-        return None if positions is None else signals_from(bars, positions, 'pipeline')
+        return None if positions is None else signals_from(bars, positions, 'pipeline', lowest=-1.0)

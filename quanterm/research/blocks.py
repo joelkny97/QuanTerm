@@ -216,20 +216,25 @@ def validate(pipeline: Any, *, symbols: Optional[set] = None) -> Dict[str, Any]:
     signal = pipeline.get('signal')
     result: Dict[str, Any] = {'blocks': blocks}
     if signal is not None:
-        if not isinstance(signal, dict) or set(signal) - {'entry', 'exit', 'mode'}:
-            raise ValueError('signal requires entry, optional exit and mode')
+        if not isinstance(signal, dict) or set(signal) - {'entry', 'exit', 'mode', 'short_entry', 'short_exit'}:
+            raise ValueError('signal requires entry, optional exit, optional short_entry / short_exit and mode')
         mode = signal.get('mode', 'state')
         if mode not in ('state', 'event'):
             raise ValueError('signal mode must be state or event')
-        for role in ('entry', 'exit'):
+        for role in ('entry', 'exit', 'short_entry', 'short_exit'):
             value = signal.get(role)
-            if value is None and role == 'exit':
+            if value is None and role != 'entry':
                 continue
             if value not in outputs or outputs[value] != 'bool':
                 raise ValueError(f'signal {role} must reference a condition block')
         if mode == 'event' and not signal.get('exit'):
             raise ValueError('event signals need an exit condition')
-        result['signal'] = {'entry': signal['entry'], 'mode': mode, **({'exit': signal['exit']} if signal.get('exit') else {})}
+        if mode == 'event' and bool(signal.get('short_entry')) != bool(signal.get('short_exit')):
+            raise ValueError('event signals with a short side need both short_entry and short_exit')
+        if mode == 'state' and signal.get('short_exit'):
+            raise ValueError('state signals are short while short_entry holds; short_exit applies to event mode')
+        result['signal'] = {'entry': signal['entry'], 'mode': mode,
+                            **{role: signal[role] for role in ('exit', 'short_entry', 'short_exit') if signal.get(role)}}
     score = pipeline.get('score')
     if score is not None:
         if score not in outputs or outputs[score] != 'series' or score in FIELDS:
@@ -247,7 +252,7 @@ def max_window(pipeline: Mapping[str, Any]) -> int:
 
 
 def evaluate(pipeline: Mapping[str, Any], frame: pd.DataFrame, panel: Optional[Mapping[str, pd.DataFrame]] = None) -> pd.DataFrame:
-    """Evaluate a validated pipeline on one instrument. Returns block columns plus `position` (0/1)."""
+    """Evaluate a validated pipeline on one instrument. Returns block columns plus `position` (1 long, 0 flat, −1 short)."""
     values: Dict[str, pd.Series] = {name: frame[name].astype(float) for name in FIELDS if name in frame}
     for spec in pipeline['blocks']:
         block, params = BLOCKS[spec['op']], dict(spec['params'])
@@ -284,8 +289,20 @@ def positions(pipeline: Mapping[str, Any], values: pd.DataFrame) -> pd.Series:
     if not signal:
         return pd.Series(np.nan, index=values.index)
     entry = values[signal['entry']].fillna(False).astype(bool)
+    short = values[signal['short_entry']].fillna(False).astype(bool) if signal.get('short_entry') else None
     if signal['mode'] == 'state':
-        result = entry.astype(float)
+        # Long while entry holds, short while short_entry holds (long wins a tie), flat otherwise.
+        result = entry.astype(float) if short is None else entry.astype(float).where(entry, -short.astype(float))
+    elif short is not None:
+        leave, cover = values[signal['exit']].fillna(False).astype(bool).to_numpy(), values[signal['short_exit']].fillna(False).astype(bool).to_numpy()
+        state, held = [], 0.0
+        for enter, leave_now, sell, cover_now in zip(entry.to_numpy(), leave, short.to_numpy(), cover):
+            if (held > 0 and leave_now) or (held < 0 and cover_now):
+                held = 0.0
+            if held == 0.0:
+                held = 1.0 if enter else -1.0 if sell else 0.0
+            state.append(held)
+        result = pd.Series(state, index=values.index)
     else:
         from quanterm import native
         exit_ = values[signal['exit']].fillna(False).astype(bool)

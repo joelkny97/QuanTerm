@@ -146,6 +146,7 @@ input SHA-256 so every report can be reproduced. Pair ideas (`Pair OLS spread` /
 
 ## Current limitations to design around
 
-- Long-only, with weights in [0, 1]. Shorts and multi-instrument backtests arrive in phase 7, so cross-asset and `universe` strategies can be researched but not yet backtested.
+- Shorting is opt-in: enable **Allow short selling** (`allow_short`, optional `borrow_bps`) on the backtest, and let the strategy emit negative weights (pipeline `short_entry` / `short_exit`, or `allow_short = True` on an SDK class). No leverage: short value may not exceed equity.
+- Single-instrument backtests: cross-asset pipelines and SDK strategies with a `universe` can be researched but not yet backtested (phase 7b).
 - Backtests default to total-return prices (dividends reinvested). Use `--adjustment raw` / **Prices › As traded** for real prices with share splits and cash dividends, or `split` for price-only returns.
-- Custom, pipeline and model strategies re-evaluate history on every bar, about 1 s per 750 bars, so keep sweeps to a few dozen cells.
+- Backtests evaluate causal strategies in one pass (about 0.1 s per 1,500 bars); SDK strategies that override `fit()` still run bar by bar.

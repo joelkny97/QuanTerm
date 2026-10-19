@@ -123,3 +123,15 @@ test('backtesting a symbol without loaded data fetches its history first', async
   expect(body.config.symbol).toBe('MSFT');
   await expect(page.getByText('6 daily bars · saved dataset')).toBeVisible();
 });
+
+test('short selling is opt-in on the backtest page', async ({ page }) => {
+  await page.goto('/backtest');
+  await expect(page.getByText('USD · Long-only · Daily bars')).toBeVisible();
+  await page.getByLabel('Allow short selling').check();
+  await page.getByLabel('Borrow cost').fill('300');
+  await expect(page.getByText('USD · Long / short · Daily bars')).toBeVisible();
+  const submitted = page.waitForRequest(request => request.url().endsWith('/api/v1/backtests/jobs'));
+  await page.getByRole('button', { name: 'Run backtest' }).click();
+  expect((await submitted).postDataJSON().config).toMatchObject({ allow_short: true, borrow_bps: 300 });
+  await expect(page.getByRole('status')).toHaveText('Run complete');
+});

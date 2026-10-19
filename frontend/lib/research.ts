@@ -6,7 +6,8 @@ export interface TestSpec { name: string; label: string; min_instruments: number
 export interface Catalog { blocks: BlockSpec[]; fields: string[]; tests: TestSpec[]; max_blocks: number }
 
 export interface Block { id: string; op: string; input?: string; params: Record<string, unknown> }
-export interface Signal { entry: string; exit?: string; mode: 'state' | 'event' }
+/** short_entry opens a short (state: short while it holds); short_exit covers it in event mode. */
+export interface Signal { entry: string; exit?: string; short_entry?: string; short_exit?: string; mode: 'state' | 'event' }
 export interface Pipeline { blocks: Block[]; signal?: Signal; score?: string }
 export interface Instrument { symbol: string; dataset_id?: string }
 
@@ -58,7 +59,8 @@ export function renameBlock(pipeline: Pipeline, from: string, to: string): Pipel
   const swap = (value: unknown) => value === from ? to : Array.isArray(value) ? value.map(item => item === from ? to : item) : value;
   return {
     blocks: pipeline.blocks.map(block => ({ ...block, id: block.id === from ? to : block.id, input: swap(block.input) as string | undefined, params: Object.fromEntries(Object.entries(block.params).map(([key, value]) => [key, swap(value)])) })),
-    signal: pipeline.signal && { ...pipeline.signal, entry: swap(pipeline.signal.entry) as string, exit: swap(pipeline.signal.exit) as string | undefined },
+    signal: pipeline.signal && { ...pipeline.signal, entry: swap(pipeline.signal.entry) as string, exit: swap(pipeline.signal.exit) as string | undefined,
+      short_entry: swap(pipeline.signal.short_entry) as string | undefined, short_exit: swap(pipeline.signal.short_exit) as string | undefined },
     score: swap(pipeline.score) as string | undefined,
   };
 }
@@ -66,8 +68,12 @@ export function renameBlock(pipeline: Pipeline, from: string, to: string): Pipel
 /** Remove a block and any references that would dangle. */
 export function removeBlock(pipeline: Pipeline, id: string): Pipeline {
   const blocks = pipeline.blocks.filter(block => block.id !== id);
-  const signal = pipeline.signal && pipeline.signal.entry !== id ? { ...pipeline.signal, exit: pipeline.signal.exit === id ? undefined : pipeline.signal.exit } : undefined;
-  return { blocks, signal: signal?.mode === 'event' && !signal.exit ? { ...signal, mode: 'state' } : signal, score: pipeline.score === id ? undefined : pipeline.score };
+  const drop = (value?: string) => value === id ? undefined : value;
+  let signal = pipeline.signal && pipeline.signal.entry !== id
+    ? { ...pipeline.signal, exit: drop(pipeline.signal.exit), short_entry: drop(pipeline.signal.short_entry), short_exit: drop(pipeline.signal.short_exit) } : undefined;
+  // A short side needs both legs in event mode; without its entry the exit is meaningless.
+  if (signal && (!signal.short_entry || (signal.mode === 'event' && !signal.short_exit))) signal = { ...signal, short_entry: undefined, short_exit: undefined };
+  return { blocks, signal: signal?.mode === 'event' && !signal.exit ? { ...signal, mode: 'state', short_exit: undefined } : signal, score: pipeline.score === id ? undefined : pipeline.score };
 }
 
 export const TEMPLATES: { name: string; description: string; pipeline: (other?: string) => Pipeline }[] = [

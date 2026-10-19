@@ -30,6 +30,7 @@ class CustomStrategy(BaseStrategy):
         if self.cls.universe:
             raise ValueError('strategies with a universe need multi-instrument execution')
         self.cls.build_params(self.params)
+        self.lowest = -1.0 if getattr(self.cls, 'allow_short', False) else 0.0
         self.reset()
 
     def reset(self) -> None:
@@ -49,7 +50,7 @@ class CustomStrategy(BaseStrategy):
         weight = weights.iloc[-1] if weights.index[-1] == panel.index[-1] else float('nan')
         if pd.isna(weight):
             return None
-        return Signal(bar.symbol, bar.available_time, min(max(float(weight), 0.0), 1.0), f'custom {self.key}')
+        return Signal(bar.symbol, bar.available_time, min(max(float(weight), self.lowest), 1.0), f'custom {self.key}')
 
     def precompute(self, bars: Sequence[Bar]) -> Optional[List[Optional[Signal]]]:
         from quanterm.sdk import Panel, Strategy
@@ -66,4 +67,4 @@ class CustomStrategy(BaseStrategy):
             return result.reindex(prefix.index).to_numpy(dtype=float)
 
         values = causal_batch(weights, len(bars))
-        return None if values is None else signals_from(bars, values, f'custom {self.key}')
+        return None if values is None else signals_from(bars, values, f'custom {self.key}', lowest=self.lowest)

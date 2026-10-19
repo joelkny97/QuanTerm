@@ -41,6 +41,8 @@ class ResearchConfig:
     strategy_definition: dict = None
     strategy_id: str = None
     adjustment: str = "total_return"
+    allow_short: bool = False
+    borrow_bps: float = 0.0  # annual borrow cost on short market value, accrued each period
 
     def __post_init__(self) -> None:
         if not isinstance(self.symbol, str) or not self.symbol.strip():
@@ -64,6 +66,10 @@ class ResearchConfig:
             raise ValueError("risk_free_per_period must be finite and greater than -1")
         if self.adjustment not in ADJUSTMENTS:
             raise ValueError(f"adjustment must be one of {', '.join(ADJUSTMENTS)}")
+        if not isinstance(self.allow_short, bool):
+            raise ValueError("allow_short must be true or false")
+        if isinstance(self.borrow_bps, bool) or not isinstance(self.borrow_bps, (int, float)) or not isfinite(self.borrow_bps) or not 0 <= self.borrow_bps <= 10000:
+            raise ValueError("borrow_bps must be between 0 and 10000 (annual basis points)")
 
 
 def _record(item: Any) -> Dict[str, Any]:
@@ -123,9 +129,10 @@ def research_backtest(
     strategy = build_strategy(config)
     result = run_backtest(
         SnapshotFeed(), strategy, symbol=config.symbol, initial_cash=config.initial_cash,
-        broker=NextOpenBroker(config.commission_bps, config.slippage_bps, config.max_weight),
+        broker=NextOpenBroker(config.commission_bps, config.slippage_bps, config.max_weight, allow_short=config.allow_short),
         periods_per_year=config.periods_per_year, risk_free_per_period=config.risk_free_per_period,
         accounting=plan, exchange_timezone=config.exchange_timezone,
+        allow_short=config.allow_short, borrow_rate_per_period=config.borrow_bps / 10000 / config.periods_per_year,
     )
     benchmark = run_backtest(
         SnapshotFeed(), BuyAndHold(), symbol=config.symbol, initial_cash=config.initial_cash,
@@ -153,7 +160,11 @@ def research_backtest(
                 "session dates use configured timezone and 09:30–16:00 unless explicit times supplied",
                 "exchange holidays, missing sessions and early closes are not inferred",
                 "close decisions fill no earlier than the next supplied session open",
-                "single symbol, integer shares, long-only, cash earns zero interest",
+                (f"single symbol, integer shares; shorting enabled: short sales fill at the next open, proceeds stay in cash, "
+                 f"borrow costs {config.borrow_bps:g} bps a year on short market value, short positions pay dividends; no margin calls beyond positive equity"
+                 if config.allow_short else
+                 "single symbol, integer shares, long-only" + (f"; {result.metrics['ignored_shorts']} short signals were treated as flat" if result.metrics.get('ignored_shorts') else "")),
+                "cash earns zero interest",
                 "risk-free period return is for Sharpe only; periods/year assumes regular observations",
                 "turnover is total filled notional divided by initial capital",
                 "benchmark uses the same costs, weight cap and next-open convention",
@@ -177,7 +188,7 @@ def research_backtest(
         },
         "snapshots": [_record(row) for row in result.snapshots],
         "signals": [_record(row) for row in result.signals],
-        "fills": [_record(row) for row in result.fills],
+        "fills": [{**_record(row), "position_after": after} for row, after in zip(result.fills, result.positions_after)],
         "pending_signal": _record(result.pending_signal) if result.pending_signal else None,
     }
     return _json_value(report)

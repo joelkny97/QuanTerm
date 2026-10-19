@@ -13,14 +13,19 @@ import { api, pause } from "../../lib/api";
 import { parseMarketData, SAMPLE_CSV } from "../../lib/data";
 import { downloadJson } from "../../lib/download";
 import { dateUTC, errorMessage, money, percent, tone } from "../../lib/format";
-import { PRICE_ADJUSTMENTS, type Job, type Report, type ResearchConfig } from "../../lib/types";
+import { PRICE_ADJUSTMENTS, type Fill, type Job, type Report, type ResearchConfig } from "../../lib/types";
+
+/** Buy / Sell, or Sell short / Buy to cover when the fill opens or closes a short. */
+const fillSide = (fill: Fill) => fill.quantity > 0
+  ? ((fill.position_after ?? 1) <= 0 ? "Buy to cover" : "Buy")
+  : ((fill.position_after ?? 0) < 0 ? "Sell short" : "Sell");
 
 const strategyName = (value: string) => strategyDocs.find(item => item.id === value)?.name ?? value;
 
 const initial: ResearchConfig = {
   symbol: "DEMO", strategy: "moving_average", fast: 2, slow: 3, lookback: 20, bollinger_entry: 2, bollinger_exit: 0, rsi_entry: 30, rsi_exit: 70, initial_cash: 10000,
   commission_bps: 5, slippage_bps: 5, max_weight: 1, periods_per_year: 252,
-  risk_free_per_period: 0, exchange_timezone: "America/New_York", adjustment: "total_return",
+  risk_free_per_period: 0, exchange_timezone: "America/New_York", adjustment: "total_return", allow_short: false, borrow_bps: 0,
 };
 
 export default function BacktestPage() {
@@ -165,7 +170,7 @@ export default function BacktestPage() {
 
   const finalBook = report?.snapshots.at(-1);
   return <div className="page">
-    <PageHeading eyebrow="Strategy research" title="Backtest lab" description="Test an idea. Understand the trades behind the result."><span className="scope-tag">USD · Long-only · Daily bars</span></PageHeading>
+    <PageHeading eyebrow="Strategy research" title="Backtest lab" description="Test an idea. Understand the trades behind the result."><span className="scope-tag">USD · {config.allow_short ? "Long / short" : "Long-only"} · Daily bars</span></PageHeading>
     <div className="research-layout">
       <aside>
         <Panel className="config-panel" title="Configure a backtest">
@@ -184,7 +189,9 @@ export default function BacktestPage() {
             <div className="field-pair"><label>Commission <span>bps</span><input type="number" min="0" max="9999" step="0.1" required value={config.commission_bps} onChange={e => update("commission_bps", Number(e.target.value))} /></label><label>Slippage <span>bps</span><input type="number" min="0" max="9999" step="0.1" required value={config.slippage_bps} onChange={e => update("slippage_bps", Number(e.target.value))} /></label></div>
             <label>Prices<select value={config.adjustment} onChange={e => update("adjustment", e.target.value as ResearchConfig["adjustment"])}>{PRICE_ADJUSTMENTS.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
             <p className="fineprint">{PRICE_ADJUSTMENTS.find(item => item.id === config.adjustment)?.detail}</p>
-            <label>Maximum allocation <span>%</span><input type="number" min="0" max="100" step="0.1" required value={Number((config.max_weight * 100).toFixed(6))} onChange={e => update("max_weight", Number(e.target.value) / 100)} /></label>
+            <label className="check"><input type="checkbox" checked={config.allow_short} onChange={e => update("allow_short", e.target.checked)} /> Allow short selling</label>
+            {config.allow_short && <label>Borrow cost <span>bps / year</span><input type="number" min="0" max="10000" step="1" value={config.borrow_bps} onChange={e => update("borrow_bps", Number(e.target.value))} /></label>}
+            <label>Maximum allocation <span>% {config.allow_short ? "long or short" : ""}</span><input type="number" min="0" max="100" step="0.1" required value={Number((config.max_weight * 100).toFixed(6))} onChange={e => update("max_weight", Number(e.target.value) / 100)} /></label>
             <details className="data-details"><summary>Advanced research settings</summary><div className="advanced-fields"><label>Periods per year<input type="number" min="1" required value={config.periods_per_year} onChange={e => update("periods_per_year", Number(e.target.value))} /></label><label>Risk-free return per period <span>decimal</span><input type="number" min="-0.999" step="any" value={config.risk_free_per_period} onChange={e => update("risk_free_per_period", Number(e.target.value))} /></label><label>Exchange timezone<input required value={config.exchange_timezone} onChange={e => update("exchange_timezone", e.target.value)} /></label></div></details>
             <div className="form-divider" /><div className="section-label">Market data</div>
             <div className="data-source"><span className="file-symbol" aria-hidden="true">▤</span><div><strong title={dataName}>{dataName}</strong><small>{savedData ? `${savedData.bars} daily bars · saved dataset` : `${parsed.rows.length} daily bars · CSV / JSON`}</small></div><button type="button" className="text-button" onClick={() => fileInput.current?.click()}>Import</button></div>
@@ -218,7 +225,7 @@ export default function BacktestPage() {
             <div className="book-grid"><div><span>Cash</span><strong>{money(finalBook.cash)}</strong></div><div><span>Position</span><strong>{finalBook.quantity} <small>shares</small></strong></div><div><span>Realized P&amp;L</span><strong className={tone(finalBook.realized_pnl)}>{money(finalBook.realized_pnl)}</strong></div><div><span>Unrealized P&amp;L</span><strong className={tone(finalBook.unrealized_pnl)}>{money(finalBook.unrealized_pnl)}</strong></div>{report.manifest.adjustment === "raw" && <div><span>Dividends</span><strong>{money(finalBook.dividends ?? 0)}</strong></div>}</div>
           </Panel>
           <Panel title="Execution ledger" subtitle={`${report.fills.length} fills · ${money(report.metrics.fees_paid)} commissions`} actions={<span className="subtle-badge">Next open</span>}>
-            <div className="table-scroll"><table><thead><tr><th>Date (UTC)</th><th>Side</th><th>Shares</th><th>Fill price</th><th>Fee</th></tr></thead><tbody>{report.fills.map((fill, index) => <tr key={index}><td>{dateUTC(fill.timestamp)}</td><td><span className={`side ${fill.quantity > 0 ? "buy" : "sell"}`}>{fill.quantity > 0 ? "Buy" : "Sell"}</span></td><td>{Math.abs(fill.quantity)}</td><td>{money(fill.price)}</td><td>{money(fill.fee)}</td></tr>)}</tbody></table>{!report.fills.length && <p className="empty-small">No fills. Check the strategy warm-up, signals, and available capital.</p>}</div>
+            <div className="table-scroll"><table><thead><tr><th>Date (UTC)</th><th>Side</th><th>Shares</th><th>Fill price</th><th>Fee</th></tr></thead><tbody>{report.fills.map((fill, index) => <tr key={index}><td>{dateUTC(fill.timestamp)}</td><td><span className={`side ${fill.quantity > 0 ? "buy" : "sell"}`}>{fillSide(fill)}</span></td><td>{Math.abs(fill.quantity)}</td><td>{money(fill.price)}</td><td>{money(fill.fee)}</td></tr>)}</tbody></table>{!report.fills.length && <p className="empty-small">No fills. Check the strategy warm-up, signals, and available capital.</p>}</div>
           </Panel>
           <details className="panel assumptions"><summary>Research assumptions &amp; reproducibility</summary><ul>{report.manifest.assumptions.map(assumption => <li key={assumption}>{assumption}</li>)}</ul><p>Input SHA-256 <code>{report.manifest.input_sha256}</code></p><p>Short samples demonstrate mechanics, not statistical significance. Export includes inputs and configuration.</p></details>
         </> : <section className="panel empty-results"><h3>From signal to portfolio.</h3><p>See equity, drawdown, holdings and every fill. All results come from the Python research engine.</p><div className="empty-steps"><span>01 Configure</span><i>→</i><span>02 Backtest</span><i>→</i><span>03 Evaluate</span></div></section>}

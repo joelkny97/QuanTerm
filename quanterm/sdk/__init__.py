@@ -22,7 +22,7 @@ Put a module in the strategy folder (``QUANTERM_STRATEGY_PATH``, default ``./use
             f = self.features(panel)
             return ((f['momentum'] > 0) & (f['vol'] < self.params.vol_cap)).astype(float)
 
-Rules: ``signals`` returns target weights in [0, 1] indexed by the primary
+Rules: ``signals`` returns target weights in [0, 1] ([-1, 1] with ``allow_short = True``) indexed by the primary
 instrument's dates, using only data up to each date. ``quanterm-sdk check``
 verifies shape, determinism, timing and the absence of lookahead.
 Modules are trusted local code: they run with the server's permissions.
@@ -141,6 +141,7 @@ class Strategy(ABC):
     version: ClassVar[str] = '0.1'
     description: ClassVar[str] = ''
     universe: ClassVar[tuple] = ()  # extra instruments the strategy reads (beyond the primary)
+    allow_short: ClassVar[bool] = False  # True: signals may be in [-1, 1]; backtests still need shorting enabled
 
     @dataclass
     class Params:
@@ -195,4 +196,4 @@ class Strategy(ABC):
 
     @abstractmethod
     def signals(self, panel: Panel) -> pd.Series:
-        """Target weight per primary-instrument date, in [0, 1], using only data up to that date."""
+        """Target weight per primary-instrument date, in [0, 1] (or [-1, 1] when ``allow_short``), using only data up to that date."""
