@@ -21,7 +21,7 @@ _Last updated: 2026-10-19 · branch `redesign/phase-1-shell` (not pushed, not me
 | 7b Cross-instrument context (point-in-time other instruments, FRED release dates) | see git log | done |
 | 7c Live signals (armed strategies, signal store, stream loop + Celery beat, Signals page, home feed) | see git log | done |
 | 7d Backtest Signals tab (per-decision forward returns) and config rail (built-in, saved, SDK module, ML model) | see git log | done |
-| 7e Multi-asset portfolio books (cross-sectional strategies, rebalancing) | — | not started |
+| 7e Portfolio backtests (cross-sectional weights, rebalancing, attribution, SDK PortfolioStrategy) | see git log | done |
 
 Working tree was clean at handoff. Test status at `bf693fa`: backend 320 passed / 1 skipped;
 frontend unit 19/19; Playwright 31/31.
@@ -108,13 +108,19 @@ A 1,500-bar pipeline backtest went from 2.66 s to 0.08 s with identical fills. T
 data preparation and serialization, so no C++ module was built. The full table and the conditions to
 revisit are in `quanterm/native/README.md`.
 
-## Phase 7 (not started)
+## Phase 7 — outcome and what is left
 
-Backtest page config rail for any strategy kind, Signals tab (timeline, per-signal forward returns), short selling behind a
-per-strategy flag (`Signal.target_weight` in [-1, 1], update `NextOpenBroker` and `PortfolioBook`), multi-instrument
-backtests (unblocks cross-asset pipelines, models with external features, SDK strategies with a `universe`),
-"Arm live" strategies with live signals from hub candles (intraday) and Celery beat (daily), `signals` table,
-`GET /v1/signals`, WS `{type:"signal"}` events, home/status-bar signal feed.
+Done: shorts (7a), cross-instrument context with point-in-time alignment and FRED release dates (7b),
+live signals for armed strategies (7c), per-decision signal analysis and a config rail for every strategy
+kind (7d), portfolio backtests (7e).
+
+Open follow-ups:
+- Intraday live signals from hub candles (strategies are daily-bar only today).
+- Portfolio universes across exchange time zones, point-in-time index membership (survivorship), and
+  delistings; arming portfolio strategies live.
+- Declarative research blocks for fundamentals/events (SDK covers them today).
+- Research lab frames still align cross-exchange instruments by date label (backtests are strict).
+- Yahoo crumb endpoint blocks Options/quoteSummary from some networks.
 
 ## Known limitations / follow-ups
 

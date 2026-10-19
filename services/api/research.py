@@ -18,7 +18,7 @@ TESTS = [
 
 def research_routes(store):
     api = Blueprint('research', __name__)
-    queues = {'research_eval': make_jobs(store, 'research_eval'), 'research_stats': make_jobs(store, 'research_stats'), 'ml_train': make_jobs(store, 'ml_train'), 'forecast': make_jobs(store, 'forecast'), 'research_custom': make_jobs(store, 'research_custom')}
+    queues = {'research_eval': make_jobs(store, 'research_eval'), 'research_stats': make_jobs(store, 'research_stats'), 'ml_train': make_jobs(store, 'ml_train'), 'forecast': make_jobs(store, 'forecast'), 'research_custom': make_jobs(store, 'research_custom'), 'portfolio': make_jobs(store, 'portfolio')}
     sessions, strategies = SessionStore(store), StrategyStore(store)
 
     @api.record_once
@@ -44,6 +44,17 @@ def research_routes(store):
         if not isinstance(data, dict):
             raise ValueError('expected a JSON object')
         return data
+
+    @api.get('/v1/research/portfolio/catalog')
+    def portfolio_catalog():
+        from quanterm.portfolio.backtest import BUILTINS, MAX_UNIVERSE, REBALANCE
+        modules = [item for item in sdk_listing()['strategies'] if item.get('kind') == 'portfolio']
+        return jsonify(builtins=[{'kind': key, **value} for key, value in BUILTINS.items()], modules=modules, rebalance=list(REBALANCE), max_universe=MAX_UNIVERSE)
+
+    @api.post('/v1/research/portfolio')
+    def portfolio_submit():
+        from quanterm.portfolio.backtest import validate as validate_portfolio
+        return jsonify(queues['portfolio'].submit([], validate_portfolio(body()))), 202
 
     @api.get('/v1/research/blocks')
     def catalog():

@@ -35,7 +35,7 @@ from typing import Any, ClassVar, Dict, Mapping, Optional
 
 import pandas as pd
 
-__all__ = ['Panel', 'Strategy', 'Context']
+__all__ = ['Panel', 'Strategy', 'PortfolioStrategy', 'Context']
 
 
 class Panel:
@@ -140,6 +140,7 @@ class Strategy(ABC):
     name: ClassVar[str] = ''
     version: ClassVar[str] = '0.1'
     description: ClassVar[str] = ''
+    kind: ClassVar[str] = 'single'  # 'portfolio' for PortfolioStrategy
     universe: ClassVar[tuple] = ()  # extra instruments the strategy reads (beyond the primary)
     allow_short: ClassVar[bool] = False  # True: signals may be in [-1, 1]; backtests still need shorting enabled
 
@@ -197,3 +198,21 @@ class Strategy(ABC):
     @abstractmethod
     def signals(self, panel: Panel) -> pd.Series:
         """Target weight per primary-instrument date, in [0, 1] (or [-1, 1] when ``allow_short``), using only data up to that date."""
+
+
+class PortfolioStrategy(Strategy):
+    """Cross-sectional strategy for portfolio backtests: target weights across a universe.
+
+    Implement ``weights(panel)`` returning a DataFrame indexed by session with one column per
+    universe symbol, using only data up to each session. Positive weights are long, negative
+    short (only when the backtest allows shorting); rows with all NaN mean "no decision yet".
+    ``panel.frames`` holds every universe symbol's OHLCV, aligned to the same sessions.
+    """
+    kind: ClassVar[str] = 'portfolio'
+
+    @abstractmethod
+    def weights(self, panel: Panel) -> pd.DataFrame:
+        """Target weight per session (rows) and symbol (columns)."""
+
+    def signals(self, panel: Panel) -> pd.Series:
+        raise TypeError(f'{self.name or type(self).__name__} is a portfolio strategy; run it in a portfolio backtest')

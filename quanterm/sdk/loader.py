@@ -91,7 +91,7 @@ def get(key: str) -> Type[Strategy]:
 def describe(info: Dict[str, Any]) -> Dict[str, Any]:
     cls = info['cls']
     return {'key': info['key'], 'file': info['file'], 'name': cls.name or cls.__name__, 'version': cls.version,
-            'description': (cls.description or (cls.__doc__ or '').strip().split('\n')[0])[:300], 'universe': list(cls.universe), 'allow_short': bool(getattr(cls, 'allow_short', False)), 'params': cls.param_schema()}
+            'description': (cls.description or (cls.__doc__ or '').strip().split('\n')[0])[:300], 'universe': list(cls.universe), 'allow_short': bool(getattr(cls, 'allow_short', False)), 'kind': getattr(cls, 'kind', 'single'), 'params': cls.param_schema()}
 
 
 def instantiate(key: str, params: Optional[Dict[str, Any]] = None) -> Strategy:

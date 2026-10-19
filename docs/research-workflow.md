@@ -133,6 +133,19 @@ commission and slippage, compares against a cost-matched buy-and-hold, and recor
 input SHA-256 so every report can be reproduced. Pair ideas (`Pair OLS spread` /
 `log-ratio mean reversion`) use the **paper backtest** with a simulated order book.
 
+## 7b. Portfolio backtests (Backtest › Portfolio backtest, `PBT`)
+
+Cross-sectional ideas (rank a universe, hold the best N) run as portfolio backtests:
+built-in equal weight, momentum (with an optional short leg), low volatility and inverse
+volatility, or an SDK `PortfolioStrategy` that returns weights per session and symbol and
+may read point-in-time fundamentals through `self.ctx.fundamentals` (see
+`user_strategies/value_momentum.py`). Rebalances happen at period-end closes and fill at the
+next open; the report shows equity versus a benchmark, latest weights, holdings at each
+rebalance and P&L by name (which reconciles exactly to the equity change).
+
+**Survivorship bias:** a universe of today's winners makes every strategy look good. Prefer a
+universe you could have chosen at the start date (e.g. an index's members as of then).
+
 ## 8. Stress it (Forecast, `FC`)
 
 - **Projection**: block-bootstrap Monte Carlo of a saved backtest's returns. Read the 5th-percentile path and the probability of breaching your drawdown limit, not the median.
@@ -148,6 +161,6 @@ input SHA-256 so every report can be reproduced. Pair ideas (`Pair OLS spread` /
 ## Current limitations to design around
 
 - Shorting is opt-in: enable **Allow short selling** (`allow_short`, optional `borrow_bps`) on the backtest, and let the strategy emit negative weights (pipeline `short_entry` / `short_exit`, or `allow_short = True` on an SDK class). No leverage: short value may not exceed equity.
-- A backtest trades one instrument but may read others: cross-asset pipeline blocks (ratio, spread, beta, correlation, external), models with such features and SDK strategies with a `universe` fetch those instruments automatically. Each of their bars becomes visible only after its own market closes (a Tokyo close is visible to a New York decision the same day; a New York close reaches Tokyo the next session). FRED series are visible from their publication date (exact with `FRED_API_KEY`, estimated otherwise). Multi-asset portfolio books are still to come.
+- A backtest trades one instrument but may read others: cross-asset pipeline blocks (ratio, spread, beta, correlation, external), models with such features and SDK strategies with a `universe` fetch those instruments automatically. Each of their bars becomes visible only after its own market closes (a Tokyo close is visible to a New York decision the same day; a New York close reaches Tokyo the next session). FRED series are visible from their publication date (exact with `FRED_API_KEY`, estimated otherwise). Portfolio (multi-asset) backtests live on their own page (see 7b).
 - Backtests default to total-return prices (dividends reinvested). Use `--adjustment raw` / **Prices › As traded** for real prices with share splits and cash dividends, or `split` for price-only returns.
 - Backtests evaluate causal strategies in one pass (about 0.1 s per 1,500 bars); SDK strategies that override `fit()` still run bar by bar.

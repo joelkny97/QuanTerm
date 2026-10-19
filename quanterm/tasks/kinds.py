@@ -115,7 +115,17 @@ FORECAST = JobKind(name='forecast', queue='research', encode=lambda rows, reques
                    describe=lambda request: {'symbol': str(request.get('symbol') or (request.get('instrument') or {}).get('symbol') or request['type'])[:60], 'strategy': f"forecast:{request['type']}"},
                    run=_forecast_run, complete=_forecast_complete, load=lambda store, key: _results(store).get(key))
 
-KINDS: Dict[str, JobKind] = {kind.name: kind for kind in (RESEARCH, PAPER, _lab('research_eval'), _lab('research_stats'), _lab('research_custom'), ML_TRAIN, FORECAST)}
+def _portfolio_run(params: Dict[str, Any], progress: Progress, store: Any = None) -> Dict[str, Any]:
+    from quanterm.portfolio.backtest import portfolio_backtest
+    return portfolio_backtest(params['request'], store=store, progress=progress)
+
+
+PORTFOLIO = JobKind(name='portfolio', queue='backtest', encode=lambda rows, request: {'request': request},
+                    describe=lambda request: {'symbol': ','.join(request['universe'])[:60], 'strategy': f"portfolio:{request['strategy']['kind']}"},
+                    run=_portfolio_run, complete=lambda store, key, result: _results(store).save(key, 'portfolio', result),
+                    load=lambda store, key: _results(store).get(key))
+
+KINDS: Dict[str, JobKind] = {kind.name: kind for kind in (RESEARCH, PAPER, _lab('research_eval'), _lab('research_stats'), _lab('research_custom'), ML_TRAIN, FORECAST, PORTFOLIO)}
 
 SAFE_ERRORS = (ValueError, KeyError, TypeError, OverflowError)
 

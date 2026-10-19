@@ -27,6 +27,8 @@ class CustomStrategy(BaseStrategy):
         from quanterm.sdk import loader
         self.key, self.params = key, dict(params or {})
         self.cls = loader.get(key)
+        if getattr(self.cls, 'kind', 'single') == 'portfolio':
+            raise ValueError(f'{key} is a portfolio strategy; run it in a portfolio backtest')
         self.context: Dict[str, pd.DataFrame] = {}
         self.cls.build_params(self.params)
         self.lowest = -1.0 if getattr(self.cls, 'allow_short', False) else 0.0

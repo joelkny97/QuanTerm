@@ -198,7 +198,7 @@ export default function BacktestPage() {
 
   const finalBook = report?.snapshots.at(-1);
   return <div className="page">
-    <PageHeading eyebrow="Strategy research" title="Backtest lab" description="Test an idea. Understand the trades behind the result."><span className="scope-tag">USD · {config.allow_short ? "Long / short" : "Long-only"} · Daily bars</span></PageHeading>
+    <PageHeading eyebrow="Strategy research" title="Backtest lab" description="Test an idea. Understand the trades behind the result."><div className="export-controls"><Link className="secondary" href="/backtest/portfolio">Portfolio backtest →</Link><span className="scope-tag">USD · {config.allow_short ? "Long / short" : "Long-only"} · Daily bars</span></div></PageHeading>
     <div className="research-layout">
       <aside>
         <Panel className="config-panel" title="Configure a backtest">

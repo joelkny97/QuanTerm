@@ -191,3 +191,6 @@ td.text, th.text { text-align: left; font-family: var(--font-ui); }
 
 /* Parameter grids that wrap (SDK module parameters) */
 .field-pair.wrap { grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); }
+
+/* Side-by-side result panels that stack on narrow screens */
+.two-column { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; min-width: 0; }

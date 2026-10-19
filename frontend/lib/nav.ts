@@ -32,6 +32,7 @@ const PAGES: readonly Command[] = [
   { code: 'RS', label: 'Research lab', href: '/research' },
   { code: 'FC', label: 'Forecast lab', href: '/forecast' },
   { code: 'BT', label: 'Backtest lab', href: '/backtest' },
+  { code: 'PBT', label: 'Portfolio backtest', href: '/backtest/portfolio' },
   { code: 'SIG', label: 'Live strategy signals', href: '/signals' },
   { code: 'PORT', label: 'Paper portfolio', href: '/portfolio' },
   { code: 'HIST', label: 'Historical data', href: '/data/historical' },

@@ -60,7 +60,54 @@ def run(strategy: Strategy, panel: Panel) -> pd.Series:
     return result
 
 
+def check_portfolio(strategy_cls: type, params: Optional[Dict[str, Any]] = None, *, bars: int = 600, names: int = 6) -> Dict[str, Any]:
+    """Contract checks for PortfolioStrategy modules on a synthetic universe."""
+    checks: list[Dict[str, Any]] = []
+
+    def record(name: str, passed: bool, detail: str = '') -> bool:
+        checks.append({'name': name, 'passed': bool(passed), 'detail': detail})
+        return passed
+
+    try:
+        built = strategy_cls.build_params(params)
+        record('parameters', True, f'{len(strategy_cls.param_schema())} typed parameters')
+    except Exception as exc:
+        record('parameters', False, str(exc))
+        return {'passed': False, 'checks': checks}
+    universe = [f'SYN{i}' for i in range(names)]
+    panel = synthetic_panel(universe, bars)
+    run_weights = lambda frames: strategy_cls(strategy_cls.build_params(params), ctx=synthetic_context()).weights(Panel(frames, universe[0]))
+    started = time.perf_counter()
+    try:
+        full = run_weights(panel.frames)
+    except Exception as exc:
+        record('runs', False, f'{type(exc).__name__}: {exc}')
+        return {'passed': False, 'checks': checks}
+    record('runs', True, f'{(time.perf_counter() - started) * 1000:.0f} ms on {names} names × {bars} bars')
+    shaped = isinstance(full, pd.DataFrame) and set(full.columns) <= set(universe) and full.index.isin(panel.index).all()
+    record('shape', shaped, 'DataFrame of sessions × universe symbols' if shaped else 'return a DataFrame indexed by session with universe symbols as columns')
+    if not shaped:
+        return {'passed': False, 'checks': checks}
+    values = full.to_numpy(dtype=float)
+    finite = values[np.isfinite(values)]
+    lowest = -1.0 if getattr(strategy_cls, 'allow_short', False) else 0.0
+    record('range', finite.size > 0 and finite.min() >= lowest and finite.max() <= 1, f'{finite.size} weights in [{finite.min():.3f}, {finite.max():.3f}]' if finite.size else 'no weights')
+    again = run_weights(panel.frames)
+    record('deterministic', full.equals(again), 'identical on a second run' if full.equals(again) else 'results differ between runs')
+    leaks = []
+    for cut in (bars // 3, bars // 2, (3 * bars) // 4):
+        end = panel.index[cut]
+        prefix = run_weights({symbol: frame[frame.index <= end] for symbol, frame in panel.frames.items()})
+        if not np.allclose(prefix.reindex(index=full.index[full.index <= end], columns=full.columns).to_numpy(dtype=float),
+                           full[full.index <= end].to_numpy(dtype=float), equal_nan=True):
+            leaks.append(str(cut))
+    record('no lookahead', not leaks, 'past weights are unaffected by future bars' if not leaks else f'weights change when bars after these cuts are added: {", ".join(leaks)}')
+    return {'passed': all(item['passed'] for item in checks), 'checks': checks}
+
+
 def check(strategy_cls: type, params: Optional[Dict[str, Any]] = None, *, bars: int = 600) -> Dict[str, Any]:
+    if getattr(strategy_cls, 'kind', 'single') == 'portfolio':
+        return check_portfolio(strategy_cls, params, bars=bars)
     checks: list[Dict[str, Any]] = []
 
     def record(name: str, passed: bool, detail: str = '') -> bool:
