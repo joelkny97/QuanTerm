@@ -24,6 +24,7 @@ from .markets import market_routes
 from .research import research_routes
 from .connectors import connector_routes
 from .fundamentals import fundamentals_routes
+from .signals import signal_routes
 from quanterm.storage import ResearchStore
 from quanterm.storage.strategies import StrategyStore
 from quanterm.strategies.builder import strategy_catalog
@@ -53,7 +54,7 @@ def _backtest_input(payload: Any, store: Any = None) -> Tuple[list[Dict[str, Any
 
 
 def create_app(job_service: Optional[JobQueue] = None, market_data: Optional[YahooResearchData] = None, store: Optional[ResearchStore] = None, hub: Optional[ResearchDataHub] = None, board: Optional[Any] = None,
-               fundamentals: Optional[Any] = None, events: Optional[Any] = None) -> Flask:
+               fundamentals: Optional[Any] = None, events: Optional[Any] = None, live: Optional[Any] = None) -> Flask:
     app = Flask(__name__)
     app.config["MAX_CONTENT_LENGTH"] = 1_000_000
     database = store if store is not None else ResearchStore(os.environ.get("DATABASE_URL") or os.environ.get("QUANTERM_DB_PATH", str(Path(__file__).resolve().parents[2] / "artifacts/quanterm.sqlite3")))
@@ -61,6 +62,7 @@ def create_app(job_service: Optional[JobQueue] = None, market_data: Optional[Yah
     data_hub = hub if hub is not None else ResearchDataHub()
     history = HistoryService(data_hub)
     app.register_blueprint(fundamentals_routes(history, fundamentals, events))
+    app.register_blueprint(signal_routes(database, history, live))
     database.seed_watchlist()
     jobs = job_service if job_service is not None else make_jobs(database, 'research', on_complete=database.save_run)
     app.register_blueprint(workspace_routes(database, data_hub))

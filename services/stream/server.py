@@ -4,9 +4,12 @@ Protocol (JSON text frames):
   client → server  {"op": "sub" | "unsub", "symbols": ["^GSPC", "AAPL"]} · {"op": "ping"}
   server → client  {"type": "ticks", "ticks": [{"s", "p", "c", "cp", "t", "src"}]}
                    {"type": "status", "upstream", "symbols", "clients"} · {"type": "job", ...}
+                   {"type": "signal", "armed_id", "symbol", "session", "target_weight", "action", ...}
                    {"type": "error", "message"} · {"type": "pong"}
 
 Run: python -m services.stream.server  (QUANTERM_STREAM_HOST / QUANTERM_STREAM_PORT, default 127.0.0.1:5002)
+With a research database configured, the service also evaluates armed strategies every
+QUANTERM_SIGNAL_EVERY seconds (default 300; 0 disables) and pushes new signals to clients.
 """
 from __future__ import annotations
 
@@ -94,6 +97,24 @@ async def forward_events(hub: MarketHub, url: str) -> None:
             delay = min(30.0, delay * 2)
 
 
+async def signal_loop(hub: MarketHub, every: float, run_due: Optional[Any] = None) -> None:
+    """Evaluate armed strategies periodically and broadcast new signals directly (no Redis needed)."""
+    if run_due is None:
+        from quanterm.live.signals import LiveSignals
+        from quanterm.tasks.worker import worker_store
+        live = LiveSignals(worker_store())
+        run_due = live.run_due
+    while True:
+        try:
+            for signal in await asyncio.to_thread(run_due):
+                await hub.broadcast({'type': 'signal', **signal})
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.warning('Live signal evaluation failed', exc_info=True)
+        await asyncio.sleep(every)
+
+
 def default_hub() -> MarketHub:
     from quanterm.feeds.markets import MarketBoard
     board = MarketBoard()
@@ -120,6 +141,11 @@ async def serve_forever(host: str, port: int, hub: Optional[MarketHub] = None, o
     tasks = [asyncio.ensure_future(hub.run())]
     if events_url and events_url.startswith(('redis://', 'rediss://')):
         tasks.append(asyncio.ensure_future(forward_events(hub, events_url)))
+    else:
+        # Without Redis there is no Celery beat to evaluate signals, so the stream service does it.
+        every = float(os.environ.get('QUANTERM_SIGNAL_EVERY', 300))
+        if every > 0 and (os.environ.get('DATABASE_URL') or os.environ.get('QUANTERM_DB_PATH')):
+            tasks.append(asyncio.ensure_future(signal_loop(hub, every)))
     async with serve(server.handler, host, port, process_request=server.process_request, max_size=64 * 1024, ping_interval=20):
         log.info('Market stream listening on ws://%s:%s', host, port)
         await asyncio.gather(*tasks)

@@ -104,6 +104,8 @@ export interface Report {
     assumptions: string[];
     adjustment?: PriceAdjustment;
     corporate_actions?: CorporateAction[];
+    strategy_definition?: Record<string, unknown>;
+    evaluation?: "batch" | "per_bar";
   };
   metrics: Metrics;
   benchmark_metrics: Metrics;

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { PortfolioSnapshot, RecentReports } from "../components/home-panels";
+import { SignalFeed } from "../components/signals-page";
 import { MarketsBoard } from "../components/markets/markets-board";
 import { PageHeading } from "../components/ui/panel";
 
@@ -13,6 +14,7 @@ export default function MarketsPage() {
       <MarketsBoard>
         <div className="span-4"><PortfolioSnapshot /></div>
         <div className="span-4"><RecentReports /></div>
+        <div className="span-4"><SignalFeed /></div>
       </MarketsBoard>
     </Suspense>
   </div>;

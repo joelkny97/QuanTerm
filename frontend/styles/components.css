@@ -184,3 +184,7 @@ td.text, th.text { text-align: left; font-family: var(--font-ui); }
 .statement-table td:not(:first-child), .statement-table th:not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .statement-table tfoot td { color: var(--muted); font-size: 11px; }
 .statement-table sup { color: var(--warn); margin-left: 1px; }
+
+/* Inline row actions (tables) */
+.row-actions { white-space: nowrap; text-align: right; }
+.row-actions .text-button + .text-button { margin-left: 10px; }

@@ -48,6 +48,8 @@ export default function BacktestPage() {
   const [busy, setBusy] = useState(false);
   const [activeJob, setActiveJob] = useState<string | null>(null);
   const [error, setError] = useState("");
+  const [arming, setArming] = useState(false);
+  const [armed, setArmed] = useState("");
   const controller = useRef<AbortController | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const parsed = useMemo(() => {
@@ -142,6 +144,22 @@ export default function BacktestPage() {
     } finally { setActiveJob(null); if (!abort.signal.aborted) { setBusy(false); await refresh(); } }
   }
 
+  async function armLive() {
+    if (!report) return;
+    const settings = report.manifest.config;
+    setArming(true); setError(""); setArmed("");
+    try {
+      const armedStrategy = await api<{ id: string; name: string; latest: { action: string } | null }>("v1/signals/armed", { method: "POST", body: JSON.stringify({
+        symbol: settings.symbol, name: `${settings.symbol} · ${strategyName(settings.strategy)}`,
+        strategy_definition: report.manifest.strategy_definition,
+        adjustment: report.manifest.adjustment ?? "total_return", allow_short: Boolean(settings.allow_short), max_weight: settings.max_weight,
+        exchange_timezone: settings.exchange_timezone,
+      }) });
+      setArmed(`${armedStrategy.name} armed · latest: ${armedStrategy.latest?.action ?? "no signal yet"}`);
+    } catch (failure) { setError(errorMessage(failure, "Unable to arm this strategy.")); }
+    finally { setArming(false); }
+  }
+
   async function openJob(job: Job) {
     controller.current?.abort(); const abort = new AbortController(); controller.current = abort;
     setBusy(true); setError("");
@@ -211,7 +229,8 @@ export default function BacktestPage() {
       </aside>
       <div className="results-column">
         {error && <ErrorBanner title="Unable to complete request" onDismiss={() => setError("")}>{error}</ErrorBanner>}
-        <div className="results-heading"><div><span className="section-label">Research results</span><h2>{report ? `${report.manifest.config.symbol} · ${strategyName(report.manifest.config.strategy)}` : "Your next experiment starts here"}</h2></div>{activeJob && <button className="secondary" onClick={() => void cancelRun()}>Cancel run</button>}{report && !activeJob && <button className="secondary" onClick={() => downloadJson(`quanterm-${report.manifest.config.symbol}-${reportId || "run"}.json`, report)}>Export JSON <span aria-hidden="true">↓</span></button>}</div>
+        {armed && <p className="fineprint" role="status">{armed}. <Link href="/signals">View live signals →</Link></p>}
+        <div className="results-heading"><div><span className="section-label">Research results</span><h2>{report ? `${report.manifest.config.symbol} · ${strategyName(report.manifest.config.strategy)}` : "Your next experiment starts here"}</h2></div>{activeJob && <button className="secondary" onClick={() => void cancelRun()}>Cancel run</button>}{report && !activeJob && <button className="secondary" disabled={arming} onClick={() => void armLive()}>{arming ? "Arming…" : "Arm live"}</button>}{report && !activeJob && <button className="secondary" onClick={() => downloadJson(`quanterm-${report.manifest.config.symbol}-${reportId || "run"}.json`, report)}>Export JSON <span aria-hidden="true">↓</span></button>}</div>
         <div className={`run-progress ${busy ? "is-running" : ""}`} role="status" aria-live="polite">{busy && <span className="spinner" />}{status || (report ? `${report.manifest.bar_count} observations · ${report.manifest.config.exchange_timezone}${report.manifest.adjustment ? ` · ${PRICE_ADJUSTMENTS.find(item => item.id === report.manifest.adjustment)?.label} prices` : ""}` : "Choose a strategy and run the synthetic sample, or import your data.")}</div>
         {report && finalBook ? <>
           <div className="metrics-grid">

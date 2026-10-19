@@ -33,13 +33,24 @@ def create_celery(broker: Optional[str] = None) -> Celery:
         task_default_queue='backtest',
         broker_connection_retry_on_startup=True,
         broker_transport_options={'visibility_timeout': 3600},
-        beat_schedule={'prune-job-records': {'task': 'quanterm.prune_jobs', 'schedule': 24 * 3600}},
+        beat_schedule={'prune-job-records': {'task': 'quanterm.prune_jobs', 'schedule': 24 * 3600},
+                       # Daily strategies only change after a session completes; checking every few minutes is cheap
+                       # (cached history, one signal per session) and keeps latency low after each close.
+                       'evaluate-live-signals': {'task': 'quanterm.evaluate_signals', 'schedule': float(os.environ.get('QUANTERM_SIGNAL_EVERY', 300))}},
     )
     publisher = EventPublisher(url)
 
     @app.task(name='quanterm.run_job')
     def run_job(job_id: str) -> str:
         return execute(worker_store(), job_id, publisher)
+
+    @app.task(name='quanterm.evaluate_signals')
+    def evaluate_signals() -> int:
+        from quanterm.live.signals import LiveSignals
+        from quanterm.tasks.events import EventPublisher
+        from quanterm.tasks.worker import worker_store
+        publisher = EventPublisher(broker_url())
+        return len(LiveSignals(worker_store(), publish=publisher.publish).run_due())
 
     @app.task(name='quanterm.prune_jobs')
     def prune_jobs() -> int:

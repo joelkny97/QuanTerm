@@ -142,6 +142,7 @@ input SHA-256 so every report can be reproduced. Pair ideas (`Pair OLS spread` /
 ## 9. Size it and monitor it
 
 - **Sizing**: Kelly calculators (`POST /v1/risk/kelly`, `quanterm.risk.binary_kelly`). Use half-Kelly or less, because estimated edges are noisy.
+- **Live signals**: on a finished backtest choose **Arm live**. The strategy is re-evaluated with the same engine after every completed session (the stream service checks every `QUANTERM_SIGNAL_EVERY` seconds; Celery beat does it when Redis is configured), and **Signals** (`SIG`) plus the Markets home show each session's target position and action (enter, exit, flip, hold). Signals are research output; nothing is sent to a broker.
 - **Monitoring**: paper-trade with **Portfolio** live marks and compare live results against the backtest's distribution from step 8.
 
 ## Current limitations to design around
