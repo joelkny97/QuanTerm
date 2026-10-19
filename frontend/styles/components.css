@@ -188,3 +188,6 @@ td.text, th.text { text-align: left; font-family: var(--font-ui); }
 /* Inline row actions (tables) */
 .row-actions { white-space: nowrap; text-align: right; }
 .row-actions .text-button + .text-button { margin-left: 10px; }
+
+/* Parameter grids that wrap (SDK module parameters) */
+.field-pair.wrap { grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); }

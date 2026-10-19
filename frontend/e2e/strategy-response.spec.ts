@@ -9,6 +9,7 @@ for (const [name,response] of [
     await page.route('**/api/v1/strategies',route=>route.fulfill({json:response}));
     await page.route('**/api/v1/data/quotes',route=>route.fulfill({json:{quotes:[]}}));
     await page.goto('/backtest');
+    await page.getByRole('button',{name:'Saved',exact:true}).click();
     await expect(page.getByRole('combobox',{name:'Saved strategy',exact:true})).toBeVisible();
     await expect(page.getByRole('alert').filter({hasText:'strategies'})).toBeVisible();
     await expect(page.getByRole('button',{name:'Run backtest',exact:true})).toBeEnabled();
@@ -48,4 +49,20 @@ test('signal routes pass through the API proxy', async ({ request }) => {
   expect((await request.get('/api/v1/signals?limit=5')).ok()).toBeTruthy();
   const rejected = await request.post('/api/v1/signals/armed', { data: { symbol: 'DEMO' } });
   expect(rejected.status()).toBe(400);
+});
+
+test('the config rail backtests an SDK module and shows per-decision signal analysis', async ({ page }) => {
+  await page.goto('/backtest');
+  await page.getByRole('button', { name: 'SDK module', exact: true }).click();
+  await page.getByLabel('SDK module').selectOption('trend_vol_filter:TrendVolFilter');
+  await page.getByLabel('Parameter fast').fill('2');
+  await page.getByLabel('Parameter slow').fill('3');
+  await page.getByLabel('Parameter vol_window').fill('2');
+  await page.getByLabel('Parameter max_vol').fill('5');
+  const submitted = page.waitForRequest(request => request.url().endsWith('/api/v1/backtests/jobs'));
+  await page.getByRole('button', { name: 'Run backtest' }).click();
+  expect((await submitted).postDataJSON().config.strategy_definition).toEqual({ kind: 'custom', key: 'trend_vol_filter:TrendVolFilter', params: { fast: 2, slow: 3, vol_window: 2, max_vol: 5 } });
+  await expect(page.getByRole('status').first()).toHaveText('Run complete');
+  await page.getByRole('button', { name: 'Signals', exact: true }).click();
+  await expect(page.getByText(/Edge by decision|No position changes/)).toBeVisible();
 });

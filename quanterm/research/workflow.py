@@ -110,6 +110,14 @@ def _actions(rows: Iterable[Mapping[str, Any]]) -> Iterator[Dict[str, Any]]:
             yield {"session": str(row.get("timestamp") or row.get("date") or row.get("session_date"))[:10], **action}
 
 
+def _signal_analysis(bars: Sequence[Bar], signals: Sequence[Any], closes: np.ndarray) -> Dict[str, Any]:
+    """Forward returns after each position change, on the strategy's (adjusted) closes."""
+    from quanterm.analytics.signals import analyze
+    by_time = {signal.decision_time: signal.target_weight for signal in signals}
+    targets = [by_time.get(bar.available_time) for bar in bars]
+    return analyze(closes, [bar.close_time.isoformat() for bar in bars], targets)
+
+
 def research_backtest(
     rows: Iterable[Mapping[str, Any]], config: ResearchConfig, *, source: str = "provided_rows",
     context: Optional[Mapping[str, Sequence[Mapping[str, Any]]]] = None,
@@ -205,5 +213,6 @@ def research_backtest(
         "signals": [_record(row) for row in result.signals],
         "fills": [{**_record(row), "position_after": after} for row, after in zip(result.fills, result.positions_after)],
         "pending_signal": _record(result.pending_signal) if result.pending_signal else None,
+        "signal_analysis": _signal_analysis(bars, result.signals, closes),
     }
     return _json_value(report)

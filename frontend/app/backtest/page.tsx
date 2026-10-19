@@ -3,7 +3,10 @@
 import { ChangeEvent, FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { SavedStrategyPicker, type SavedStrategy } from "../../components/saved-strategies";
+import { ModelStrategyPicker, SdkStrategyPicker, SourceTabs, type StrategySource } from "../../components/strategy-source";
 import { EquityChart } from "../../components/equity-chart";
+import { SignalAnalysisView } from "../../components/signal-analysis";
+import { ButtonTabs } from "../../components/ui/tabs";
 import { ErrorBanner, KpiTile } from "../../components/ui/feedback";
 import { JobProgress } from "../../components/ui/job-progress";
 import { PageHeading, Panel } from "../../components/ui/panel";
@@ -49,6 +52,9 @@ export default function BacktestPage() {
   const [activeJob, setActiveJob] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [arming, setArming] = useState(false);
+  const [view, setView] = useState<"overview" | "signals">("overview");
+  const [source, setSource] = useState<StrategySource>("builtin");
+  const [custom, setCustom] = useState<{ definition: Record<string, unknown>; label: string } | null>(null);
   const [armed, setArmed] = useState("");
   const controller = useRef<AbortController | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -66,7 +72,9 @@ export default function BacktestPage() {
   }
 
   useEffect(() => {
-    setInitialStrategy(new URLSearchParams(window.location.search).get('strategy'));
+    const requestedStrategy = new URLSearchParams(window.location.search).get('strategy');
+    setInitialStrategy(requestedStrategy);
+    if (requestedStrategy) setSource("saved");
     try {
       const saved = sessionStorage.getItem(DATASET_KEY);
       if (saved) {
@@ -129,14 +137,16 @@ export default function BacktestPage() {
   async function run(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (parsed.error && !needsFetch) { setError(parsed.error); return; }
-    if (config.fast >= config.slow) { setError("The fast window must be smaller than the slow window."); return; }
+    if (source === "builtin" && config.fast >= config.slow) { setError("The fast window must be smaller than the slow window."); return; }
+    if ((source === "sdk" || source === "model") && !custom) { setError("Choose a strategy module or model first."); return; }
+    if (source === "saved" && !savedStrategy) { setError("Choose a saved strategy first."); return; }
     controller.current?.abort();
     const abort = new AbortController(); controller.current = abort;
     setBusy(true); setError(""); setStatus("Submitting backtest…");
     try {
       const data = needsFetch ? await fetchHistory(abort.signal) : savedData;
       setStatus("Submitting backtest…");
-      const job = await api<Job>("v1/backtests/jobs", { method: "POST", signal: abort.signal, body: JSON.stringify({ ...(data ? { dataset_id: data.id } : { rows: parsed.rows }), config: { ...config, ...(savedStrategy ? { strategy_id: savedStrategy.id } : {}) } }) });
+      const job = await api<Job>("v1/backtests/jobs", { method: "POST", signal: abort.signal, body: JSON.stringify({ ...(data ? { dataset_id: data.id } : { rows: parsed.rows }), config: { ...config, ...(source === "saved" && savedStrategy ? { strategy_id: savedStrategy.id } : (source === "sdk" || source === "model") && custom ? { strategy_definition: custom.definition } : {}) } }) });
       await refresh();
       await watchJob(job.id, abort.signal);
     } catch (error) {
@@ -193,10 +203,13 @@ export default function BacktestPage() {
       <aside>
         <Panel className="config-panel" title="Configure a backtest">
           <form className="form-body" onSubmit={run}>
-            <SavedStrategyPicker value={savedStrategy?.id || ''} onChange={setSavedStrategy} mode="single" disabled={busy} initialId={initialStrategy} /><Link href="/strategies">Create or manage saved strategies →</Link>
-            <fieldset disabled={!!savedStrategy}><label>Strategy<select value={config.strategy} onChange={e => update("strategy", e.target.value as ResearchConfig["strategy"])}>{strategyDocs.filter(s => !s.id.startsWith('pair_')).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label></fieldset>
+            <SourceTabs value={source} disabled={busy} onChange={value => { setSource(value); setCustom(null); if (value !== "saved") setSavedStrategy(null); }} />
+            {source === "saved" && <><SavedStrategyPicker value={savedStrategy?.id || ''} onChange={setSavedStrategy} mode="single" disabled={busy} initialId={initialStrategy} /><Link href="/strategies">Create or manage saved strategies →</Link></>}
+            {source === "sdk" && <SdkStrategyPicker onDefinition={(definition, label) => setCustom(definition ? { definition, label } : null)} />}
+            {source === "model" && <ModelStrategyPicker onDefinition={(definition, label) => setCustom(definition ? { definition, label } : null)} />}
+            {source === "builtin" && <label>Strategy<select value={config.strategy} onChange={e => update("strategy", e.target.value as ResearchConfig["strategy"])}>{strategyDocs.filter(s => !s.id.startsWith('pair_')).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>}
             <div className="field-pair"><label>Symbol<input value={config.symbol} required maxLength={20} onChange={e => update("symbol", e.target.value.toUpperCase())} /></label><label>Initial capital <span>USD</span><input type="number" min="1" step="any" required value={config.initial_cash} onChange={e => update("initial_cash", Number(e.target.value))} /></label></div>
-            {!savedStrategy && <><Link href={`/strategies/${config.strategy}`}>How this strategy works →</Link>
+            {source === "builtin" && <><Link href={`/strategies/${config.strategy}`}>How this strategy works →</Link>
               {['donchian', 'bollinger', 'rsi'].includes(config.strategy) && <label>Lookback (bars)<input type="number" min="2" max="2000" value={config.lookback} onChange={e => update('lookback', Number(e.target.value))} /></label>}
               {config.strategy === 'bollinger' && <div className="field-pair"><label>Entry z-score<input type="number" step="0.1" value={config.bollinger_entry} onChange={e => update('bollinger_entry', Number(e.target.value))} /></label><label>Exit z-score<input type="number" step="0.1" value={config.bollinger_exit} onChange={e => update('bollinger_exit', Number(e.target.value))} /></label></div>}
               {config.strategy === 'rsi' && <div className="field-pair"><label>RSI entry<input type="number" value={config.rsi_entry} onChange={e => update('rsi_entry', Number(e.target.value))} /></label><label>RSI exit<input type="number" value={config.rsi_exit} onChange={e => update('rsi_exit', Number(e.target.value))} /></label></div>}
@@ -232,7 +245,8 @@ export default function BacktestPage() {
         {armed && <p className="fineprint" role="status">{armed}. <Link href="/signals">View live signals →</Link></p>}
         <div className="results-heading"><div><span className="section-label">Research results</span><h2>{report ? `${report.manifest.config.symbol} · ${strategyName(report.manifest.config.strategy)}` : "Your next experiment starts here"}</h2></div>{activeJob && <button className="secondary" onClick={() => void cancelRun()}>Cancel run</button>}{report && !activeJob && <button className="secondary" disabled={arming} onClick={() => void armLive()}>{arming ? "Arming…" : "Arm live"}</button>}{report && !activeJob && <button className="secondary" onClick={() => downloadJson(`quanterm-${report.manifest.config.symbol}-${reportId || "run"}.json`, report)}>Export JSON <span aria-hidden="true">↓</span></button>}</div>
         <div className={`run-progress ${busy ? "is-running" : ""}`} role="status" aria-live="polite">{busy && <span className="spinner" />}{status || (report ? `${report.manifest.bar_count} observations · ${report.manifest.config.exchange_timezone}${report.manifest.adjustment ? ` · ${PRICE_ADJUSTMENTS.find(item => item.id === report.manifest.adjustment)?.label} prices` : ""}` : "Choose a strategy and run the synthetic sample, or import your data.")}</div>
-        {report && finalBook ? <>
+        {report && finalBook && <ButtonTabs label="Result views" items={[["overview", "Overview"], ["signals", "Signals"]] as const} active={view} onSelect={setView} />}
+        {report && finalBook && view === "signals" ? <SignalAnalysisView analysis={report.signal_analysis} /> : report && finalBook ? <>
           <div className="metrics-grid">
             <KpiTile label="Total return" value={percent(report.metrics.total_return)} detail={`Buy & hold ${percent(report.benchmark_metrics.total_return)}`} tone={tone(report.metrics.total_return) || 'positive'} />
             <KpiTile label="Sharpe ratio" value={report.metrics.sharpe?.toFixed(2) ?? "—"} detail={report.metrics.sharpe === null ? "Insufficient variation or observations" : `${report.manifest.config.periods_per_year} periods / year`} />

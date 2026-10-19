@@ -84,3 +84,27 @@ def test_native_rank_and_event_kernels_match_the_pandas_reference() -> None:
         state.append(held)
     from quanterm import native
     assert native.event_positions(entry, exit_).tolist() == state
+
+
+def test_signal_analysis_signs_forward_returns_by_the_decision() -> None:
+    from quanterm.analytics.signals import analyze
+    closes = [100, 110, 121, 110, 100, 90, 99, 108.9]
+    times = [str(i) for i in range(8)]
+    result = analyze(closes, times, [1.0, None, 0.0, None, -1.0, None, 0.0, None], horizons=(1, 2))
+    kinds = [event['kind'] for event in result['events']]
+    assert kinds == ['enter long', 'exit long', 'enter short', 'cover short']
+    entry, exit_, short, cover = result['events']
+    assert entry['forward']['1'] == pytest.approx(0.10), 'long gains when price rises'
+    assert exit_['forward']['1'] == pytest.approx(1 - 110 / 121), 'exiting before a fall scores positive'
+    assert short['forward']['1'] == pytest.approx(0.10), 'short gains when price falls 10%'
+    assert cover['forward']['2'] is None, 'no data beyond the end'
+    rows = {row['kind']: row for row in result['summary']}
+    assert rows['enter short']['baseline']['1'] == pytest.approx(-result['baseline']['1'])
+    assert rows['enter long']['1']['hit_rate'] == 1.0 and rows['enter long']['count'] == 1
+
+
+def test_reports_include_signal_analysis() -> None:
+    report = research_backtest(rows(300), ResearchConfig('SYN', fast=10, slow=40))
+    analysis = report['signal_analysis']
+    assert analysis['events'] and {row['kind'] for row in analysis['summary']} <= {'enter long', 'exit long'}
+    assert analysis['events'][0]['kind'] == 'enter long' and set(analysis['events'][0]['forward']) == {'1', '5', '10', '20'}

@@ -20,7 +20,8 @@ _Last updated: 2026-10-19 · branch `redesign/phase-1-shell` (not pushed, not me
 | 7a Short selling (opt-in, borrow cost, long/short pipelines and SDK) | see git log | done |
 | 7b Cross-instrument context (point-in-time other instruments, FRED release dates) | see git log | done |
 | 7c Live signals (armed strategies, signal store, stream loop + Celery beat, Signals page, home feed) | see git log | done |
-| 7d–7e Backtest Signals tab / config rail, multi-asset portfolio books | — | not started |
+| 7d Backtest Signals tab (per-decision forward returns) and config rail (built-in, saved, SDK module, ML model) | see git log | done |
+| 7e Multi-asset portfolio books (cross-sectional strategies, rebalancing) | — | not started |
 
 Working tree was clean at handoff. Test status at `bf693fa`: backend 320 passed / 1 skipped;
 frontend unit 19/19; Playwright 31/31.

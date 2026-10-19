@@ -95,6 +95,13 @@ export interface Fill {
   position_after?: number;
 }
 
+export interface SignalAnalysis {
+  horizons: number[];
+  events: { time: string; from: number; to: number; kind: string; price: number; forward: Record<string, number | null> }[];
+  summary: ({ kind: string; count: number; baseline: Record<string, number | null> } & Record<string, unknown>)[];
+  baseline: Record<string, number | null>;
+}
+
 export interface Report {
   manifest: {
     config: ResearchConfig;
@@ -111,6 +118,7 @@ export interface Report {
   benchmark_metrics: Metrics;
   snapshots: Snapshot[];
   fills: Fill[];
+  signal_analysis?: SignalAnalysis;
   curves: {
     timestamps: string[];
     equity: number[];
