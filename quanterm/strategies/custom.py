@@ -10,14 +10,14 @@ import pandas as pd
 from quanterm.core.market import Bar
 
 from .base import BaseStrategy, Signal
-from .batch import causal_batch, frame_of, signals_from
+from .batch import causal_batch, context_until, frame_of, require_context, signals_from
 
 
 class CustomStrategy(BaseStrategy):
     """Calls the module's ``signals`` on completed bars only, so it cannot see future data.
 
-    Single-instrument execution: strategies that declare a ``universe`` need
-    multi-instrument execution. Live use re-runs the module on the history so far
+    Trades one instrument; instruments in the class's ``universe`` are read from
+    point-in-time aligned context data. Live use re-runs the module on the history so far
     at each bar. Backtests run it once over the feed when the module has no
     ``fit`` (fitting on the full history would see the future) and its output
     passes the prefix causality check; otherwise they replay bar by bar.
@@ -27,8 +27,7 @@ class CustomStrategy(BaseStrategy):
         from quanterm.sdk import loader
         self.key, self.params = key, dict(params or {})
         self.cls = loader.get(key)
-        if self.cls.universe:
-            raise ValueError('strategies with a universe need multi-instrument execution')
+        self.context: Dict[str, pd.DataFrame] = {}
         self.cls.build_params(self.params)
         self.lowest = -1.0 if getattr(self.cls, 'allow_short', False) else 0.0
         self.reset()
@@ -38,11 +37,22 @@ class CustomStrategy(BaseStrategy):
         self.index: list[pd.Timestamp] = []
         self.instance = self.cls(self.cls.build_params(self.params))
 
+    def required_symbols(self) -> set:
+        return {symbol.upper() for symbol in self.cls.universe}
+
+    def set_context(self, frames: Dict[str, pd.DataFrame]) -> None:
+        self.context = dict(frames)
+
+    def _panel(self, frame: pd.DataFrame, symbol: str, context: Dict[str, pd.DataFrame]):
+        from quanterm.sdk import Panel
+        return Panel({symbol: frame, **{key: value for key, value in context.items() if key != symbol}}, symbol)
+
     def on_bar(self, bar: Bar) -> Optional[Signal]:
         from quanterm.sdk import Panel
         self.rows.append({'open': bar.open, 'high': bar.high, 'low': bar.low, 'close': bar.close, 'volume': bar.volume})
         self.index.append(pd.Timestamp(bar.available_time))
-        panel = Panel({bar.symbol: pd.DataFrame(self.rows, index=pd.DatetimeIndex(self.index))}, bar.symbol)
+        require_context(self.context, self.required_symbols())
+        panel = self._panel(pd.DataFrame(self.rows, index=pd.DatetimeIndex(self.index)), bar.symbol, context_until(self.context, end=self.index[-1]))
         self.instance.fit(panel)
         weights = self.instance.signals(panel)
         if not isinstance(weights, pd.Series) or weights.empty:
@@ -56,12 +66,13 @@ class CustomStrategy(BaseStrategy):
         from quanterm.sdk import Panel, Strategy
         if self.cls.fit is not Strategy.fit:
             return None
+        require_context(self.context, self.required_symbols())
         frame = frame_of(bars)
         symbol = bars[0].symbol if bars else ''
 
         def weights(end: int) -> np.ndarray:
             prefix = frame.iloc[:end]
-            result = self.cls(self.cls.build_params(self.params)).signals(Panel({symbol: prefix}, symbol))
+            result = self.cls(self.cls.build_params(self.params)).signals(self._panel(prefix, symbol, context_until(self.context, rows=end)))
             if not isinstance(result, pd.Series):
                 return np.full(end, np.nan)
             return result.reindex(prefix.index).to_numpy(dtype=float)

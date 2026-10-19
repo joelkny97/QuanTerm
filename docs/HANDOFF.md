@@ -18,7 +18,8 @@ _Last updated: 2026-10-19 · branch `redesign/phase-1-shell` (not pushed, not me
 | Data engine: adjusted prices, history cache, fundamentals, corporate events | `59b2c23`, `3291a75` | done (see docs/market-data-engine.md, docs/company-data.md) |
 | 6e Acceleration (batch evaluation; C++ not needed) | see git log | done (see quanterm/native/README.md) |
 | 7a Short selling (opt-in, borrow cost, long/short pipelines and SDK) | see git log | done |
-| 7b–7d Multi-instrument, live signals, Signals tab / config rail | — | not started |
+| 7b Cross-instrument context (point-in-time other instruments, FRED release dates) | see git log | done |
+| 7c–7e Live signals, Signals tab / config rail, multi-asset portfolio books | — | not started |
 
 Working tree was clean at handoff. Test status at `bf693fa`: backend 320 passed / 1 skipped;
 frontend unit 19/19; Playwright 31/31.

@@ -12,10 +12,11 @@ import os
 import socket
 import urllib.error
 import urllib.request
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, Optional
 from urllib.parse import urlsplit
 
+import numpy as np
 import pandas as pd
 
 from quanterm.core.instruments import validate_symbol
@@ -194,7 +195,10 @@ def from_fred(series_id: str, start: Optional[str] = None, end: Optional[str] = 
             date.fromisoformat(value)
     key = os.environ.get('FRED_API_KEY')
     if key:
-        query = f'series_id={symbol}&api_key={key}&file_type=json' + (f'&observation_start={start}' if start else '') + (f'&observation_end={end}' if end else '')
+        # output_type=4: each observation's initial release with its publication date (realtime_start),
+        # so values and availability are point-in-time (no later revisions, no early visibility).
+        query = (f'series_id={symbol}&api_key={key}&file_type=json&realtime_start=1776-07-04&realtime_end=9999-12-31&output_type=4'
+                 + (f'&observation_start={start}' if start else '') + (f'&observation_end={end}' if end else ''))
         url = f'https://api.stlouisfed.org/fred/series/observations?{query}'
     else:
         url = f'https://fred.stlouisfed.org/graph/fredgraph.csv?id={symbol}' + (f'&cosd={start}' if start else '') + (f'&coed={end}' if end else '')
@@ -211,11 +215,12 @@ def from_fred(series_id: str, start: Optional[str] = None, end: Optional[str] = 
     if key:
         import json
         observations = json.loads(content).get('observations', [])
-        frame = pd.DataFrame([{'date': item['date'], 'value': item['value']} for item in observations])
+        frame = pd.DataFrame([{'date': item['date'], 'value': item['value'], 'released': item.get('realtime_start')} for item in observations])
     else:
         frame = pd.read_csv(io.BytesIO(content))
     if frame.empty or len(frame.columns) < 2:
         raise ConnectorError(f'FRED returned no observations for {symbol}')
+    released = frame['released'] if 'released' in frame else None
     frame.columns = ['date', 'value'] + list(frame.columns[2:])
     frame['value'] = pd.to_numeric(frame['value'].replace('.', None), errors='coerce')  # FRED marks gaps with "."
     if start:
@@ -223,10 +228,39 @@ def from_fred(series_id: str, start: Optional[str] = None, end: Optional[str] = 
     if end:
         frame = frame[frame['date'] <= end]
     parsed = normalize(frame[['date', 'value']], symbol=symbol, mapping={'timestamp': 'date', 'close': 'value'})
+    estimated = released is None or released.isna().all()
+    releases = dict(zip(frame['date'].astype(str).str[:10], released)) if not estimated else {}
+    lag = None if not estimated else release_lag([row['timestamp'][:10] for row in parsed['rows']])
+    for row in parsed['rows']:
+        day = row['timestamp'][:10]
+        published = releases.get(day) if releases else (date.fromisoformat(day) + timedelta(days=lag)).isoformat()
+        # Usable from the day after publication (release times of day are not in the data).
+        row['available_time'] = f'{(date.fromisoformat(published) + timedelta(days=1)).isoformat()}T00:00:00+00:00' if published else row['timestamp']
+        row['available_estimated'] = estimated
     title = dict(POPULAR_FRED).get(symbol, symbol)
     result = dataset(symbol, 'FRED', 'fred', parsed, {'series_id': symbol, 'title': title, 'api': bool(key)})
-    result['assumptions'] = [f'FRED series {symbol} ({title}); observation dates as published, gaps removed. Values may be revised by the source.']
+    result['assumptions'] = [f'FRED series {symbol} ({title}); gaps removed.',
+                             'Values are initial releases, usable the day after their FRED publication date (point in time).' if not estimated else
+                             f'Without FRED_API_KEY there are no release dates: each value is assumed public {lag} days after its observation date '
+                             '(conservative estimate by frequency) and later revisions are included. Set FRED_API_KEY for exact first releases.']
     return result
+
+
+def release_lag(days: list) -> int:
+    """Conservative publication lag in days by series frequency (observation dates mark the start of the period)."""
+    if len(days) < 3:
+        return 60
+    gaps = np.diff(sorted(pd.to_datetime(days).values.astype('datetime64[D]').astype(int)))
+    spacing = float(np.median(gaps))
+    if spacing <= 3:
+        return 1      # daily: rates, spreads
+    if spacing <= 10:
+        return 7      # weekly: claims, balance sheet
+    if spacing <= 40:
+        return 60     # monthly: CPI, payrolls, PCE (released 1–5 weeks after month end)
+    if spacing <= 120:
+        return 120    # quarterly: GDP advance ~30 days after quarter end
+    return 400        # annual
 
 
 # Crypto ---------------------------------------------------------------------------------

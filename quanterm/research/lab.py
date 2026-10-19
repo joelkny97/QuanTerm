@@ -113,11 +113,9 @@ def run_stats(request: Dict[str, Any], *, store: Any, fetch: Callable = default_
 
 
 def to_definition(pipeline: Dict[str, Any]) -> Dict[str, Any]:
-    """Saved-strategy definition for a single-instrument pipeline (the backtester runs one symbol)."""
+    """Saved-strategy definition. Cross-instrument blocks read their other instruments point in time at backtest."""
     if not pipeline.get('signal'):
         raise ValueError('add a signal (entry condition) before saving a strategy')
-    if block_registry.cross_symbols(pipeline):
-        raise ValueError('pipelines with cross-instrument blocks can be researched but not yet backtested; remove ratio/spread/corr/beta blocks to save')
     return {'kind': 'pipeline', 'blocks': pipeline['blocks'], 'signal': pipeline['signal'], **({'score': pipeline['score']} if pipeline.get('score') else {})}
 
 

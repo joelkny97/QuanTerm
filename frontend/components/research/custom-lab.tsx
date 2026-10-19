@@ -88,7 +88,7 @@ export function CustomLab({ instruments, start, end }: { instruments: Instrument
       {listing.strategies.length ? <div className="form-body">
         <label>Strategy<select aria-label="Custom strategy" value={key} onChange={e => setKey(e.target.value)}>{listing.strategies.map(item => <option key={item.key} value={item.key}>{item.name} · {item.key}</option>)}</select></label>
         {strategy && <>
-          <p className="fineprint">{strategy.description || 'No description.'} {strategy.universe.length > 0 && `Also reads ${strategy.universe.join(', ')} — add them to the instruments. Backtests need single-instrument strategies for now.`}</p>
+          <p className="fineprint">{strategy.description || 'No description.'} {strategy.universe.length > 0 && `Also reads ${strategy.universe.join(', ')} — add them to the instruments here; backtests fetch them automatically and only show each bar once its market has closed.`}</p>
           {strategy.params.length > 0 && <div className="block-params">{strategy.params.map(param => <label key={param.name}>{param.name.replace(/_/g, ' ')}
             {typeof param.default === 'boolean'
               ? <input aria-label={`Parameter ${param.name}`} type="checkbox" checked={Boolean(params[param.name] ?? param.default)} onChange={e => setParams({ ...params, [param.name]: e.target.checked })} />

@@ -147,6 +147,6 @@ input SHA-256 so every report can be reproduced. Pair ideas (`Pair OLS spread` /
 ## Current limitations to design around
 
 - Shorting is opt-in: enable **Allow short selling** (`allow_short`, optional `borrow_bps`) on the backtest, and let the strategy emit negative weights (pipeline `short_entry` / `short_exit`, or `allow_short = True` on an SDK class). No leverage: short value may not exceed equity.
-- Single-instrument backtests: cross-asset pipelines and SDK strategies with a `universe` can be researched but not yet backtested (phase 7b).
+- A backtest trades one instrument but may read others: cross-asset pipeline blocks (ratio, spread, beta, correlation, external), models with such features and SDK strategies with a `universe` fetch those instruments automatically. Each of their bars becomes visible only after its own market closes (a Tokyo close is visible to a New York decision the same day; a New York close reaches Tokyo the next session). FRED series are visible from their publication date (exact with `FRED_API_KEY`, estimated otherwise). Multi-asset portfolio books are still to come.
 - Backtests default to total-return prices (dividends reinvested). Use `--adjustment raw` / **Prices › As traded** for real prices with share splits and cash dividends, or `split` for price-only returns.
 - Backtests evaluate causal strategies in one pass (about 0.1 s per 1,500 bars); SDK strategies that override `fit()` still run bar by bar.

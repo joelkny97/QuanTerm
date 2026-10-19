@@ -41,13 +41,35 @@ class CombinedStrategy(BaseStrategy):
         for child in self.children:
             child.reset()
 
-    def on_bar(self, bar):
-        signals = [child.on_bar(bar) for child in self.children]
+    def required_symbols(self):
+        return set().union(*(child.required_symbols() for child in self.children))
+
+    def set_context(self, frames):
+        for child in self.children:
+            child.set_context(frames)
+
+    def _combine(self, bar, signals):
         if any(signal is None for signal in signals):
             return None
         weights = [signal.target_weight for signal in signals]
         weight = min(weights) if self.operator == 'all' else max(weights)
         return Signal(bar.symbol, bar.available_time, weight, 'combined_' + self.operator)
+
+    def on_bar(self, bar):
+        return self._combine(bar, [child.on_bar(bar) for child in self.children])
+
+    def precompute(self, bars):
+        """Batch only when every child can (each child runs its own causality check)."""
+        columns = []
+        for child in self.children:
+            child.reset()
+            result = child.precompute(bars)
+            if result is None:
+                for other in self.children:
+                    other.reset()
+                return None
+            columns.append(result)
+        return [self._combine(bar, list(signals)) for bar, signals in zip(bars, zip(*columns))]
 
 
 class StrategyBuilder:
@@ -88,7 +110,7 @@ class StrategyBuilder:
             if not isinstance(params, dict):
                 raise ValueError('custom strategy params must be an object')
             from .custom import CustomStrategy
-            CustomStrategy(definition.get('key'), params)  # Fail early: unknown module, bad params or multi-instrument universe.
+            CustomStrategy(definition.get('key'), params)  # Fail early: unknown module or bad params.
             return {'kind': 'custom', 'key': definition['key'], 'params': params}
         if kind == 'model':
             if set(definition) - {'kind', 'model_id', 'threshold'}:
@@ -99,15 +121,15 @@ class StrategyBuilder:
             if threshold is not None and (type(threshold) not in (int, float) or not isfinite(threshold)):
                 raise ValueError('threshold must be a finite number')
             from .model import ModelStrategy
-            ModelStrategy(key, threshold)  # Fail early if the artifact is missing, incompatible or cross-instrument.
+            ModelStrategy(key, threshold)  # Fail early if the artifact is missing or incompatible.
             return {'kind': 'model', 'model_id': key, **({'threshold': float(threshold)} if threshold is not None else {})}
         if kind == 'pipeline':
             from quanterm.research import blocks
             if set(definition) - {'kind', 'blocks', 'signal', 'score'}:
                 raise ValueError('unknown pipeline fields')
             pipeline = blocks.validate({key: definition[key] for key in ('blocks', 'signal', 'score') if key in definition})
-            if not pipeline.get('signal') or blocks.cross_symbols(pipeline):
-                raise ValueError('saved pipelines need a signal and single-instrument blocks')
+            if not pipeline.get('signal'):
+                raise ValueError('saved pipelines need a signal')
             return {'kind': 'pipeline', **pipeline}
         if kind == 'combine':
             if set(definition) - {'kind','operator','children'}:

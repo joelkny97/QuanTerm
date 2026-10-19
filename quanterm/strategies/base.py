@@ -5,7 +5,9 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from datetime import datetime
 from math import isfinite
-from typing import List, Optional, Sequence
+from typing import Dict, List, Optional, Sequence, Set
+
+import pandas as pd
 
 from quanterm.core.market import Bar, MarketDataError, require_aware
 
@@ -31,6 +33,13 @@ class BaseStrategy(ABC):
     @abstractmethod
     def on_bar(self, bar: Bar) -> Optional[Signal]:
         raise NotImplementedError
+
+    def required_symbols(self) -> Set[str]:
+        """Other instruments this strategy reads (beyond the one it trades)."""
+        return set()
+
+    def set_context(self, frames: Dict[str, pd.DataFrame]) -> None:
+        """Receive other instruments' data aligned to this strategy's decision times (see research.context)."""
 
     def precompute(self, bars: Sequence[Bar]) -> Optional[List[Optional[Signal]]]:
         """Optional backtest shortcut: every bar's signal in one pass, or None to replay bar by bar.

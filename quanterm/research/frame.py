@@ -26,6 +26,10 @@ def frame_from_rows(rows: list[Dict[str, Any]], adjustment: str = 'total_return'
     if stamp is None:
         raise ValueError('rows need a timestamp or date')
     index = pd.to_datetime(frame[stamp].astype(str).str[:10], utc=True, errors='coerce')
+    if 'available_time' in frame:
+        # Data published after its observation date (e.g. FRED macro series) is placed on the day it became usable.
+        available = pd.to_datetime(frame['available_time'].astype(str).str[:10], utc=True, errors='coerce')
+        index = index.where(available.isna() | (available <= index), available)
     frame = frame.assign(_date=index).dropna(subset=['_date']).drop_duplicates('_date', keep='last').set_index('_date').sort_index()
     frame.index.name = 'date'
     for column in ('open', 'high', 'low', 'close', 'volume'):

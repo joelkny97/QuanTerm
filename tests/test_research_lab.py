@@ -175,8 +175,8 @@ def test_research_api_jobs_sessions_and_strategy_export(tmp_path) -> None:
 
     session = client.post('/v1/research/sessions', json={'name': 'Mean reversion', 'mode': 'rules', 'state': {'instruments': instruments, 'pipeline': pipeline}}).json
     assert client.get('/v1/research/sessions').json['sessions'][0]['id'] == session['id']
-    rejected = client.post(f"/v1/research/sessions/{session['id']}/to-strategy", json={})
-    assert rejected.status_code == 400 and 'cross-instrument' in rejected.json['error']
+    cross = client.post(f"/v1/research/sessions/{session['id']}/to-strategy", json={'name': 'Spread reversion'})
+    assert cross.status_code == 201 and [b['id'] for b in cross.json['definition']['blocks']] == [b['id'] for b in pipeline['blocks']], 'cross-instrument pipelines are backtestable'
     single = {**pipeline, 'blocks': pipeline['blocks'][:2]}
     client.patch(f"/v1/research/sessions/{session['id']}", json={'state': {'instruments': instruments, 'pipeline': single}})
     strategy = client.post(f"/v1/research/sessions/{session['id']}/to-strategy", json={'name': 'Z-score dip'}).json

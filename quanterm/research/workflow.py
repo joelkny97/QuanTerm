@@ -6,10 +6,11 @@ import json
 from dataclasses import asdict, dataclass, fields
 from datetime import datetime
 from math import isfinite
-from typing import Any, Dict, Iterable, Iterator, Mapping
+from typing import Any, Callable, Dict, Iterable, Iterator, Mapping, Optional, Sequence
 from zoneinfo import ZoneInfo
 
 import numpy as np
+import pandas as pd
 
 from quanterm.analytics import drawdown_series, rolling_volatility, simple_returns, sma
 from quanterm.backtest import NextOpenBroker, run_backtest
@@ -111,7 +112,11 @@ def _actions(rows: Iterable[Mapping[str, Any]]) -> Iterator[Dict[str, Any]]:
 
 def research_backtest(
     rows: Iterable[Mapping[str, Any]], config: ResearchConfig, *, source: str = "provided_rows",
+    context: Optional[Mapping[str, Sequence[Mapping[str, Any]]]] = None,
+    fetch: Optional[Callable[[str, str, str], Mapping[str, Any]]] = None,
 ) -> Dict[str, Any]:
+    """Backtest one instrument. Other instruments the strategy reads come from ``context`` rows
+    ({symbol: rows}) or are fetched for the primary's date range, then aligned point in time."""
     rows = list(rows)
     prepared = prepare_rows(rows, config.symbol, config.adjustment)
     if not prepared:
@@ -127,6 +132,13 @@ def research_backtest(
             return iter(bars)
 
     strategy = build_strategy(config)
+    needed = strategy.required_symbols() - {config.symbol}
+    provenance: list = []
+    if needed:
+        from .context import load as load_context
+        decisions = pd.DatetimeIndex([pd.Timestamp(bar.available_time) for bar in bars])
+        frames, provenance = load_context(needed, decisions, supplied=context, fetch=fetch)
+        strategy.set_context(frames)
     result = run_backtest(
         SnapshotFeed(), strategy, symbol=config.symbol, initial_cash=config.initial_cash,
         broker=NextOpenBroker(config.commission_bps, config.slippage_bps, config.max_weight, allow_short=config.allow_short),
@@ -152,11 +164,14 @@ def research_backtest(
             "source": source, "input_sha256": data_hash, "bar_count": len(bars),
             "numpy_version": np.__version__,
             "adjustment": config.adjustment,
+            "context": provenance,
             "evaluation": result.evaluation,
             "corporate_actions": [dict(row_action) for row_action in _actions(prepared)],
             "assumptions": [
                 ADJUSTMENT_NOTES[config.adjustment],
                 EVALUATION_NOTES[result.evaluation],
+                *([f"reads {', '.join(item['symbol'] for item in provenance)}: each bar is visible only once its session has closed "
+                   "(venue close or provider availability), aligned to this instrument's decision times"] if provenance else []),
                 "session dates use configured timezone and 09:30–16:00 unless explicit times supplied",
                 "exchange holidays, missing sessions and early closes are not inferred",
                 "close decisions fill no earlier than the next supplied session open",

@@ -102,8 +102,8 @@ def test_custom_strategy_trades_like_the_builtin_moving_average():
     custom = research_backtest(bars, ResearchConfig('AAA', strategy_definition={'kind': 'custom', 'key': 'trend:SmaCross', 'params': {'fast': 10, 'slow': 30}}, commission_bps=5))
     builtin = research_backtest(bars, ResearchConfig('AAA', strategy='moving_average', fast=10, slow=30, commission_bps=5))
     assert custom['fills'] and custom['fills'] == builtin['fills']
-    with pytest.raises(ValueError, match='multi-instrument'):
-        ResearchConfig('AAA', strategy_definition={'kind': 'custom', 'key': 'pair:RelativeStrength'})
+    paired = research_backtest(bars, ResearchConfig('AAA', strategy_definition={'kind': 'custom', 'key': 'pair:RelativeStrength'}), context={'BBB': rows('BBB', seed=6)})
+    assert paired['manifest']['context'][0]['symbol'] == 'BBB' and paired['manifest']['evaluation'] == 'batch' and paired['fills']
 
 
 def wait(client, key):

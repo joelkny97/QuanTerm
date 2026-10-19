@@ -10,7 +10,7 @@ bars, and the caller falls back to exact bar-by-bar replay.
 """
 from __future__ import annotations
 
-from typing import Callable, List, Optional, Sequence
+from typing import Callable, Dict, List, Optional, Sequence, Set
 
 import numpy as np
 import pandas as pd
@@ -50,3 +50,16 @@ def signals_from(bars: Sequence[Bar], weights: np.ndarray, reason: str, *, lowes
     from .base import Signal
     return [None if not np.isfinite(weight) else Signal(bar.symbol, bar.available_time, float(min(max(weight, lowest), 1.0)), reason)
             for bar, weight in zip(bars, weights)]
+
+
+def context_until(context: Dict[str, pd.DataFrame], end: Optional[pd.Timestamp] = None, rows: Optional[int] = None) -> Dict[str, pd.DataFrame]:
+    """Context frames cut to the first ``rows`` decisions, or to decisions at or before ``end``."""
+    if rows is not None:
+        return {symbol: frame.iloc[:rows] for symbol, frame in context.items()}
+    return {symbol: frame.loc[:end] for symbol, frame in context.items()}
+
+
+def require_context(context: Dict[str, pd.DataFrame], symbols: Set[str]) -> None:
+    missing = sorted(symbols - set(context))
+    if missing:
+        raise ValueError(f'this strategy reads {", ".join(missing)}; supply or fetch their data before running it')
