@@ -7,6 +7,7 @@ configurable data feeds, source materialization, and a planned C++ numerical cor
 New here? Follow [From idea to tested strategy](docs/research-workflow.md) for the research → build → test loop.
 How history is fetched, cached, quality-checked and adjusted for splits and dividends: [market data engine](docs/market-data-engine.md).
 Point-in-time company fundamentals, valuation ratios, earnings and corporate events: [company data](docs/company-data.md).
+Option chains, implied-volatility metrics and greeks for stocks, portfolios and strategies: [options and greeks](docs/options-and-greeks.md).
 
 Full environment setup, actual Yahoo data, multi-year backtests, and portfolio/order
 book semantics are documented in [Setup and real-data backtesting](docs/setup-and-backtesting.md).

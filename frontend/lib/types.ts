@@ -95,6 +95,13 @@ export interface Fill {
   position_after?: number;
 }
 
+/** Strategy exposure ("greeks" of a stock strategy): net/gross exposure, dollar delta and beta. */
+export interface ExposureProfile {
+  reference: string; average_net: number | null; average_gross: number | null; max_gross: number | null; current_net: number | null;
+  time_long: number | null; time_short: number | null; dollar_delta: number; beta: number | null; beta_adjusted_delta: number | null;
+  dollar_delta_by_name?: Record<string, number>;
+}
+
 export interface SignalAnalysis {
   horizons: number[];
   events: { time: string; from: number; to: number; kind: string; price: number; forward: Record<string, number | null> }[];
@@ -119,6 +126,7 @@ export interface Report {
   snapshots: Snapshot[];
   fills: Fill[];
   signal_analysis?: SignalAnalysis;
+  exposure?: ExposureProfile;
   curves: {
     timestamps: string[];
     equity: number[];

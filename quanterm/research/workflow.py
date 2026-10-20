@@ -110,6 +110,17 @@ def _actions(rows: Iterable[Mapping[str, Any]]) -> Iterator[Dict[str, Any]]:
             yield {"session": str(row.get("timestamp") or row.get("date") or row.get("session_date"))[:10], **action}
 
 
+def _exposure(result: Any, symbol: str) -> Dict[str, Any]:
+    """Net exposure over time, dollar delta now and beta to the traded instrument (its buy-and-hold)."""
+    from quanterm.analytics.exposure import exposure, returns_of
+    net = [point.quantity * point.mark / point.equity if point.equity else float("nan") for point in result.snapshots]
+    equity = [point.equity for point in result.snapshots]
+    marks = [point.mark for point in result.snapshots]
+    final = result.snapshots[-1]
+    return exposure(net, [abs(value) for value in net], equity, returns_of(equity), returns_of(marks),
+                    dollar_delta=final.quantity * final.mark, reference=symbol)
+
+
 def _signal_analysis(bars: Sequence[Bar], signals: Sequence[Any], closes: np.ndarray) -> Dict[str, Any]:
     """Forward returns after each position change, on the strategy's (adjusted) closes."""
     from quanterm.analytics.signals import analyze
@@ -223,5 +234,6 @@ def research_backtest(
         "fills": [{**_record(row), "position_after": after} for row, after in zip(result.fills, result.positions_after)],
         "pending_signal": _record(result.pending_signal) if result.pending_signal else None,
         "signal_analysis": _signal_analysis(bars, result.signals, closes),
+        "exposure": _exposure(result, config.symbol),
     }
     return _json_value(report)

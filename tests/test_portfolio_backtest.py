@@ -158,3 +158,12 @@ def test_portfolio_api_runs_a_job_from_saved_datasets(tmp_path) -> None:
     assert state['status'] == 'succeeded', state.get('error')
     assert state['result']['kind'] == 'portfolio' and state['result']['manifest']['data'][0]['source'] == 'dataset'
     assert client.post('/v1/research/portfolio', json={'universe': ['S0']}).status_code == 400
+
+
+def test_portfolio_exposure_matches_final_positions() -> None:
+    data = {f'S{i}': walk(f'S{i}', i + 40, 0.0003) for i in range(4)}
+    report = run(data, strategy={'kind': 'equal_weight'}, rebalance='monthly')
+    exposure = report['exposure']
+    assert exposure['dollar_delta'] == pytest.approx(sum(exposure['dollar_delta_by_name'].values()))
+    assert 0.9 < exposure['average_gross'] <= 1.0 and exposure['reference'] == 'equal-weight buy and hold'
+    assert exposure['beta'] == pytest.approx(1.0, abs=0.15)

@@ -6,6 +6,7 @@ import { api, pause } from '../lib/api';
 import { dateUTC, errorMessage, money, percent, tone } from '../lib/format';
 import { parseUniverse, type PortfolioCatalog, type PortfolioReport } from '../lib/portfolio-backtest';
 import type { Job } from '../lib/types';
+import { ExposureTiles } from './exposure-tiles';
 import { HighchartsChart } from './highcharts-chart';
 import { EmptyState, ErrorBanner, KpiTile } from './ui/feedback';
 import { Panel } from './ui/panel';
@@ -114,6 +115,7 @@ export function PortfolioBacktestPage() {
           <KpiTile label="Max drawdown" value={percent(report.metrics.max_drawdown)} detail={`Benchmark ${percent(report.benchmark_metrics.max_drawdown)}`} />
           <KpiTile label="Turnover" value={`${(report.metrics.turnover ?? 0).toFixed(1)}×`} detail={`${report.metrics.rebalances ?? 0} rebalances · ${money(report.metrics.fees_paid ?? 0)} fees`} />
         </div>
+        <ExposureTiles exposure={report.exposure} />
         <Panel title="Equity" subtitle={`Strategy vs ${report.manifest.benchmark}`}>
           <HighchartsChart title="Portfolio equity" labels={report.curves.timestamps.map(stamp => stamp.slice(0, 10))}
             series={[{ label: report.manifest.strategy_label, values: report.curves.equity, color: 'series1' }, { label: report.manifest.benchmark, values: report.curves.benchmark_equity, color: 'series2', dashed: true }]} />

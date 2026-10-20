@@ -69,17 +69,23 @@ def summarize(books: Iterable[Dict[str, Any]], latest: Callable[[str], Optional[
         for item in held:
             exposure[item['kind']] = exposure.get(item['kind'], Decimal(0)) + abs(Decimal(item['market_value']))
             positions.append({'book_id': book['id'], 'book': book['name'], **{key: item.get(key) for key in (
-                'id', 'symbol', 'kind', 'quantity', 'multiplier', 'average_cost', 'mark', 'mark_time', 'mark_source', 'market_value', 'unrealized_pnl', 'day_change_percent')}})
+                'id', 'symbol', 'kind', 'quantity', 'multiplier', 'average_cost', 'mark', 'mark_time', 'mark_source', 'market_value', 'unrealized_pnl', 'day_change_percent',
+                'underlying', 'right', 'expiry', 'strike') if key in item or key not in ('underlying', 'right', 'expiry', 'strike')}})
     gross = sum(exposure.values(), Decimal(0))
     positions.sort(key=lambda row: abs(Decimal(row['market_value'])), reverse=True)
+    from .greeks import summarize_greeks
+    greeks = summarize_greeks(positions, latest)
+    positions = greeks['positions']
     return {
         'as_of': datetime.now(timezone.utc).isoformat(),
         'totals': {key: str(value) for key, value in totals.items()},
         'books': rows,
         'positions': positions,
+        'greeks': {'totals': greeks['totals'], 'by_underlying': greeks['by_underlying']},
         'exposure': [{'asset_class': kind, 'market_value': str(value), 'weight': float(value / gross) if gross else 0.0}
                      for kind, value in sorted(exposure.items(), key=lambda pair: -pair[1])],
         'assumptions': ['Market marks use the newest stored stream or watchlist quote when it is newer than the book mark.',
-                        'Option contracts keep their book marks; no option pricing model is applied.',
+                        'Option contracts keep their book marks; their greeks use Black–Scholes with the volatility implied by that mark and the underlying\'s latest quote (4% rate).',
+                        'Greeks are in dollars: delta as stock-equivalent exposure, gamma per 1% underlying move, vega per volatility point, theta per day.',
                         'Day P&L uses the quote change versus the previous close and covers market-marked positions only.'],
     }

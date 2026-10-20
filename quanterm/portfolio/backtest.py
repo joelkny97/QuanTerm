@@ -193,6 +193,7 @@ def simulate(weights: pd.DataFrame, opens: pd.DataFrame, closes: pd.DataFrame, m
     commission, slippage = config['commission_bps'] / 10000, config['slippage_bps'] / 10000
     borrow = config['borrow_bps'] / 10000 / 252
     equity_curve, holdings, fills = [], [], []
+    net_curve, gross_curve = [], []
     pnl = {symbol: 0.0 for symbol in symbols}
     fees = borrow_paid = 0.0
     pending: Optional[pd.Series] = None
@@ -244,6 +245,8 @@ def simulate(weights: pd.DataFrame, opens: pd.DataFrame, closes: pd.DataFrame, m
         values = {symbol: shares[symbol] * mark_row[symbol] if np.isfinite(mark_row[symbol]) else 0.0 for symbol in symbols}
         equity = cash + sum(values.values())
         equity_curve.append(equity)
+        net_curve.append(sum(values.values()) / equity if equity else float('nan'))
+        gross_curve.append(sum(abs(value) for value in values.values()) / equity if equity else float('nan'))
         if mask[i]:
             target = weights.iloc[i]
             if target.notna().any():
@@ -251,7 +254,9 @@ def simulate(weights: pd.DataFrame, opens: pd.DataFrame, closes: pd.DataFrame, m
             holdings.append({'timestamp': day.isoformat(), 'weights': {symbol: round(values[symbol] / equity, 6) for symbol in symbols if values[symbol]},
                              'cash': round(cash / equity, 6)})
         previous_marks = mark_row
-    return {'equity': equity_curve, 'holdings': holdings, 'fills': fills, 'pnl': pnl, 'fees': fees, 'borrow_paid': borrow_paid,
+    last_marks = marks.iloc[-1]
+    dollar_delta = {symbol: float(shares[symbol] * last_marks[symbol]) for symbol in symbols if shares[symbol] and np.isfinite(last_marks[symbol])}
+    return {'equity': equity_curve, 'net': net_curve, 'gross': gross_curve, 'dollar_delta': dollar_delta, 'holdings': holdings, 'fills': fills, 'pnl': pnl, 'fees': fees, 'borrow_paid': borrow_paid,
             'final': {symbol: shares[symbol] for symbol in symbols if shares[symbol]}, 'cash': cash}
 
 
@@ -322,6 +327,10 @@ def portfolio_backtest(request: Mapping[str, Any], *, store: Any = None, fetch: 
     bench_values = np.array([value if value is not None else np.nan for value in benchmark])
     bench_metrics = performance_metrics(np.concatenate([[request['initial_cash']], pd.Series(bench_values).ffill().bfill().to_numpy()]))
     # Per-name P&L (price moves, fills, fees) sums with borrow cost to the change in equity.
+    from quanterm.analytics.exposure import exposure as exposure_profile, returns_of
+    profile = exposure_profile(result['net'], result['gross'], result['equity'], returns_of(result['equity']), returns_of(benchmark),
+                               dollar_delta=sum(result['dollar_delta'].values()), reference=bench_label)
+    profile['dollar_delta_by_name'] = dict(sorted(result['dollar_delta'].items(), key=lambda pair: -abs(pair[1])))
     contributions = sorted(({'symbol': symbol, 'pnl': float(value)} for symbol, value in result['pnl'].items()), key=lambda item: -item['pnl'])
     latest = weights.dropna(how='all')
     decided = [i for i in np.flatnonzero(mask) if weights.iloc[i].notna().any()]
@@ -349,6 +358,7 @@ def portfolio_backtest(request: Mapping[str, Any], *, store: Any = None, fetch: 
         'holdings': result['holdings'], 'fills': result['fills'][-2000:], 'fill_count': len(result['fills']), 'contributions': contributions,
         'latest_weights': {symbol: round(float(value), 6) for symbol, value in latest.iloc[-1].items() if np.isfinite(value) and value} if len(latest) else {},
         'final_positions': result['final'],
+        'exposure': profile,
         'last_session': index[-1].isoformat(),
         'last_rebalance': last_decision,
     })

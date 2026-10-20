@@ -108,3 +108,12 @@ def test_reports_include_signal_analysis() -> None:
     analysis = report['signal_analysis']
     assert analysis['events'] and {row['kind'] for row in analysis['summary']} <= {'enter long', 'exit long'}
     assert analysis['events'][0]['kind'] == 'enter long' and set(analysis['events'][0]['forward']) == {'1', '5', '10', '20'}
+
+
+def test_backtest_reports_exposure_and_beta() -> None:
+    data = rows(400)
+    holder = research_backtest(data, ResearchConfig('SYN', strategy='buy_and_hold'))['exposure']
+    assert holder['beta'] == pytest.approx(1.0, abs=0.05) and holder['time_long'] > 0.99 and holder['time_short'] == 0
+    assert holder['dollar_delta'] > 0 and holder['beta_adjusted_delta'] == pytest.approx(holder['dollar_delta'] * holder['beta'])
+    trend = research_backtest(data, ResearchConfig('SYN', fast=10, slow=40))['exposure']
+    assert trend['beta'] < holder['beta'] and trend['average_net'] < holder['average_net']

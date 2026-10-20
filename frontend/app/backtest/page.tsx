@@ -6,6 +6,7 @@ import { SavedStrategyPicker, type SavedStrategy } from "../../components/saved-
 import { ModelStrategyPicker, SdkStrategyPicker, SourceTabs, type StrategySource } from "../../components/strategy-source";
 import { EquityChart } from "../../components/equity-chart";
 import { SignalAnalysisView } from "../../components/signal-analysis";
+import { ExposureTiles } from "../../components/exposure-tiles";
 import { ButtonTabs } from "../../components/ui/tabs";
 import { ErrorBanner, KpiTile } from "../../components/ui/feedback";
 import { JobProgress } from "../../components/ui/job-progress";
@@ -253,6 +254,7 @@ export default function BacktestPage() {
             <KpiTile label="Max drawdown" value={percent(report.metrics.max_drawdown)} detail={`Buy & hold ${percent(report.benchmark_metrics.max_drawdown)}`} />
             <KpiTile label="Ending equity" value={money(finalBook.equity)} detail={report.metrics.dividends_received ? `${money(report.metrics.dividends_received)} dividends received` : `${money(report.manifest.config.initial_cash)} starting capital`} />
           </div>
+          <ExposureTiles exposure={report.exposure} />
           <EquityChart report={report} />
           <Panel title="Portfolio book" subtitle={`Final close · ${dateUTC(finalBook.timestamp)}`} actions={<span className="subtle-badge">Simulated</span>}>
             <div className="book-grid"><div><span>Cash</span><strong>{money(finalBook.cash)}</strong></div><div><span>Position</span><strong>{finalBook.quantity} <small>shares</small></strong></div><div><span>Realized P&amp;L</span><strong className={tone(finalBook.realized_pnl)}>{money(finalBook.realized_pnl)}</strong></div><div><span>Unrealized P&amp;L</span><strong className={tone(finalBook.unrealized_pnl)}>{money(finalBook.unrealized_pnl)}</strong></div>{report.manifest.adjustment === "raw" && <div><span>Dividends</span><strong>{money(finalBook.dividends ?? 0)}</strong></div>}</div>

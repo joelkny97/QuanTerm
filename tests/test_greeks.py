@@ -71,3 +71,27 @@ def test_expired_contracts_and_missing_greeks_are_handled() -> None:
     rows.append({'expiration': (TODAY - timedelta(days=1)).isoformat(), 'option_type': 'call', 'strike': 100.0, 'iv': 0.9, 'open_interest': 1e6, 'volume': 1e6})
     metrics = chain_metrics(rows, 100, today=TODAY)
     assert metrics['atm_iv_30'] == pytest.approx(0.2) and metrics['put_call_volume'] == pytest.approx(0.5), 'expired contracts are ignored'
+
+
+def test_position_greeks_for_stocks_and_options_and_a_covered_call() -> None:
+    from datetime import datetime, timezone
+    from quanterm.portfolio.greeks import position_greeks, summarize_greeks
+    now = datetime(2026, 1, 2, 21, 0, tzinfo=timezone.utc)  # 16:00 New York
+    years = 182 / 365
+    call_price = bsm(100, 105, years, 0.3, rate=0.04)['price']
+    stock = {'kind': 'stock', 'symbol': 'ACME', 'quantity': '100', 'multiplier': '1', 'mark': '100'}
+    short_call = {'kind': 'option', 'symbol': 'ACME-C105', 'underlying': 'ACME', 'right': 'call', 'strike': '105', 'expiry': '2026-07-03',
+                  'quantity': '-1', 'multiplier': '100', 'mark': str(call_price)}
+    alone = position_greeks(short_call, underlying_price=100, now=now)
+    expected = bsm(100, 105, years, 0.3, rate=0.04)
+    assert alone['iv'] == pytest.approx(0.3, abs=1e-4)
+    assert alone['dollar_delta'] == pytest.approx(-expected['delta'] * 100 * 100, rel=1e-3)
+    assert alone['vega'] == pytest.approx(-expected['vega'] * 100, rel=1e-3) and alone['theta'] > 0, 'short options earn time decay'
+    book = summarize_greeks([stock, short_call], latest=lambda symbol: None, now=now)
+    acme = book['by_underlying'][0]
+    assert acme['underlying'] == 'ACME' and 0 < acme['dollar_delta'] < 10000, 'covered call: less delta than the shares alone'
+    assert book['totals']['gamma_1pct'] < 0 and book['positions'][1]['greeks']['status'] == 'ok'
+    orphan = summarize_greeks([short_call], latest=lambda symbol: None, now=now)
+    assert orphan['positions'][0]['greeks']['status'] == 'no quote for ACME'
+    quoted = summarize_greeks([short_call], latest=lambda symbol: {'price': 100.0}, now=now)
+    assert quoted['positions'][0]['greeks']['status'] == 'ok'

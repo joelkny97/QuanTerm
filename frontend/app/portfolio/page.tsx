@@ -1,6 +1,7 @@
 "use client";
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { AllocationChart } from '../../components/allocation-chart';
+import { PortfolioGreeks } from "../../components/portfolio-greeks";
 import { PaperBacktest } from '../../components/paper-backtest';
 import { EmptyState, ErrorBanner } from '../../components/ui/feedback';
 import { PageHeading, Panel } from '../../components/ui/panel';
@@ -11,7 +12,7 @@ import { errorMessage, money, signedPercent, tone } from '../../lib/format';
 import { useLiveTicks } from '../../lib/market-socket';
 import { instrumentLabel, livePosition, MARKET_KINDS, type Book, type Order } from '../../lib/portfolio';
 
-const TABS = [['positions', 'Positions'], ['orders', 'Orders'], ['fills', 'Fills'], ['allocation', 'Allocation'], ['backtest', 'Backtest']] as const;
+const TABS = [['positions', 'Positions'], ['greeks', 'Greeks'], ['orders', 'Orders'], ['fills', 'Fills'], ['allocation', 'Allocation'], ['backtest', 'Backtest']] as const;
 type Tab = typeof TABS[number][0];
 
 function PendingOrder({ order, disabled, act }: { order: Order; disabled: boolean; act: (action: string, data: object) => Promise<void> }) {
@@ -168,6 +169,7 @@ export default function PortfolioPage() {
           })()}</tbody></table></div>
         </Panel>}
 
+        {tab === 'greeks' && <PortfolioGreeks bookId={book.id} />}
         {tab === 'backtest' && <PaperBacktest key={book.id} book={book} />}
         <p className="fineprint">Marks are manual, last fill prices or applied market quotes. Long-only, fully funded USD books; no margin, FX conversion, option exercise/expiry processing, corporate actions, automatic fills or live broker routing. This order book records paper orders, not exchange bid/ask depth.</p>
       </> : <EmptyState title="Build a portfolio book.">Create a book or open a saved portfolio to manage multiple instruments.</EmptyState>}</div>

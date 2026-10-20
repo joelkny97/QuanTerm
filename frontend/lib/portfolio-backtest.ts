@@ -1,4 +1,5 @@
 /** Portfolio backtest request and report types (see quanterm/portfolio/backtest.py). */
+import type { ExposureProfile } from './types.ts';
 
 export interface PortfolioCatalog {
   builtins: { kind: string; label: string; params: Record<string, number | boolean> }[];
@@ -20,6 +21,7 @@ export interface PortfolioReport {
   fill_count: number;
   contributions: { symbol: string; pnl: number }[];
   latest_weights: Record<string, number>;
+  exposure?: ExposureProfile;
 }
 
 /** "AAPL, msft  NVDA\nKO" → ["AAPL", "MSFT", "NVDA", "KO"] (unique, in order). */
