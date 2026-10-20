@@ -125,7 +125,23 @@ PORTFOLIO = JobKind(name='portfolio', queue='backtest', encode=lambda rows, requ
                     run=_portfolio_run, complete=lambda store, key, result: _results(store).save(key, 'portfolio', result),
                     load=lambda store, key: _results(store).get(key))
 
-KINDS: Dict[str, JobKind] = {kind.name: kind for kind in (RESEARCH, PAPER, _lab('research_eval'), _lab('research_stats'), _lab('research_custom'), ML_TRAIN, FORECAST, PORTFOLIO)}
+def _graph_run(params: Dict[str, Any], progress: Progress, store: Any = None) -> Dict[str, Any]:
+    from quanterm.graph.builder import GraphBuilder
+    from quanterm.graph.store import GraphStore
+    graph = GraphStore()
+    try:
+        return GraphBuilder(graph, store, progress=progress).build(params['request']['seeds'], params['request']['steps'])
+    finally:
+        graph.close()
+
+
+GRAPH_BUILD = JobKind(name='graph_build', queue='data', encode=lambda rows, request: {'request': request},
+                      describe=lambda request: {'symbol': ','.join(request['seeds'])[:60] or 'watchlist', 'strategy': 'graph:' + ','.join(request['steps'])[:70]},
+                      run=_graph_run, complete=lambda store, key, result: _results(store).save(key, 'graph_build', result),
+                      load=lambda store, key: _results(store).get(key))
+
+KINDS: Dict[str, JobKind] = {kind.name: kind for kind in (RESEARCH, PAPER, _lab('research_eval'), _lab('research_stats'), _lab('research_custom'), ML_TRAIN, FORECAST, PORTFOLIO,
+                                                          GRAPH_BUILD)}
 
 SAFE_ERRORS = (ValueError, KeyError, TypeError, OverflowError)
 

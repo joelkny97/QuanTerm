@@ -65,5 +65,5 @@ session.
   - `GET /v1/news/catalog`
   - `GET /v1/news/<symbol>/flow` (Unusual Whales)
 
-Co-mentions (tickers in the same item) are the raw material for the relationship graph
-in the next phase.
+Co-mentions (tickers in the same item) feed the relationship graph's `CO_MENTIONED` links
+(see docs/relationship-graph.md).

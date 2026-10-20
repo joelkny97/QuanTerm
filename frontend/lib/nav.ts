@@ -40,6 +40,7 @@ const PAGES: readonly Command[] = [
   { code: 'FA', label: 'Company fundamentals', href: '/data/fundamentals' },
   { code: 'EVT', label: 'Corporate events & earnings', href: '/data/events' },
   { code: 'NEWS', label: 'News & social', href: '/data/news' },
+  { code: 'GRAPH', label: 'Relationship graph', href: '/data/graph' },
   { code: 'TICK', label: 'Live tick stream', href: '/data/stream' },
   { code: 'OPT', label: 'Options chains', href: '/data/options' },
   { code: 'IMPORT', label: 'Data connectors', href: '/data/connectors' },
@@ -54,6 +55,7 @@ const WITH_SYMBOL: Record<string, (symbol: string) => Command> = {
   LIVE: symbol => ({ code: `LIVE ${symbol}`, label: `${symbol} live daily candle`, href: `/data/live?symbol=${encodeURIComponent(symbol)}` }),
   FA: symbol => ({ code: `FA ${symbol}`, label: `${symbol} fundamentals`, href: `/data/fundamentals?symbol=${encodeURIComponent(symbol)}` }),
   NEWS: symbol => ({ code: `NEWS ${symbol}`, label: `${symbol} news & social`, href: `/data/news?symbol=${encodeURIComponent(symbol)}` }),
+  GRAPH: symbol => ({ code: `GRAPH ${symbol}`, label: `${symbol} relationships`, href: `/data/graph?symbol=${encodeURIComponent(symbol)}` }),
   EVT: symbol => ({ code: `EVT ${symbol}`, label: `${symbol} events & earnings`, href: `/data/events?symbol=${encodeURIComponent(symbol)}` }),
   OPT: symbol => ({ code: `OPT ${symbol}`, label: `${symbol} options chain`, href: `/data/options?symbol=${encodeURIComponent(symbol)}` }),
 };

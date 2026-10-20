@@ -218,3 +218,14 @@ a.chip:hover { border-color: var(--accent); color: var(--accent-text); }
 
 /* Top news across the top of the Markets home: two columns of headlines on wide screens */
 .top-news .news-list.compact { grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); column-gap: 18px; }
+
+/* Relationship graph */
+.graph-chart .research-chart-container { min-height: 520px; }
+.data-config .check-list .check { display: inline-flex; align-items: center; gap: 6px; font-weight: 400; }
+.graph-group + .graph-group { margin-top: 12px; }
+.graph-group h4 { margin: 0 0 6px; font-size: 11px; font-weight: 600; color: var(--ink-2); display: flex; gap: 6px; align-items: center; }
+.graph-group li { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
+.graph-group li .text-link { text-align: left; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.graph-group li .subtle { color: var(--muted); font: 11px var(--font-mono); white-space: nowrap; }
+.graph-props th { text-align: left; font-weight: 500; color: var(--muted); text-transform: capitalize; white-space: nowrap; }
+.graph-props td { text-align: right; font-variant-numeric: tabular-nums; word-break: break-word; }

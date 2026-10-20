@@ -5,7 +5,7 @@ COPY pyproject.toml README.md ./
 COPY quanterm ./quanterm
 COPY services ./services
 COPY configs ./configs
-RUN pip install '.[web,data,postgres,worker,research,connectors,ml]' 'gunicorn>=23,<24' \
+RUN pip install '.[web,data,postgres,worker,research,connectors,ml,graph]' 'gunicorn>=23,<24' \
     && useradd --create-home quanterm \
     && mkdir -p /app/artifacts && chown quanterm:quanterm /app/artifacts
 USER quanterm

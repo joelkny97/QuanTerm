@@ -20,8 +20,9 @@ research = ["numpy>=1.24", "pandas>=2.2,<3", "statsmodels>=0.14,<0.15", "scipy>=
 web = ["numpy>=1.24", "Flask>=3.0"]
 worker = ["celery[redis]>=5.4,<6"]
 connectors = ["pandas>=2.2,<3", "openpyxl>=3.1", "ccxt>=4.3,<5"]
+graph = ["neo4j>=5.20,<6", "kuzu>=0.11,<0.12"]
 ml = ["pandas>=2.2,<3", "scikit-learn>=1.5,<1.7", "joblib>=1.4"]
-dev = ["pytest>=8.0", "pyarrow>=15.0", "numpy>=1.24", "Flask>=3.0", "celery[redis]>=5.4,<6", "pandas>=2.2,<3", "statsmodels>=0.14,<0.15", "scipy>=1.11", "scikit-learn>=1.5,<1.7", "joblib>=1.4", "openpyxl>=3.1"]
+dev = ["pytest>=8.0", "pyarrow>=15.0", "numpy>=1.24", "Flask>=3.0", "celery[redis]>=5.4,<6", "pandas>=2.2,<3", "statsmodels>=0.14,<0.15", "scipy>=1.11", "scikit-learn>=1.5,<1.7", "joblib>=1.4", "openpyxl>=3.1", "kuzu>=0.11,<0.12"]
 
 [tool.setuptools.packages.find]
 include = ["quanterm*"]

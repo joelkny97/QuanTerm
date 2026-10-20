@@ -23,6 +23,8 @@ def bar() -> Bar:
 
 @pytest.fixture(autouse=True)
 def isolated_research_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Tests never write to the user's persistent research database."""
+    """Tests never write to the user's persistent research database or graph."""
     monkeypatch.setenv('QUANTERM_DB_PATH', str(tmp_path / 'research.sqlite3'))
     monkeypatch.setenv('QUANTERM_HISTORY_CACHE', 'off')
+    monkeypatch.setenv('QUANTERM_GRAPH_PATH', str(tmp_path / 'graph.kuzu'))
+    monkeypatch.delenv('QUANTERM_GRAPH_URL', raising=False)

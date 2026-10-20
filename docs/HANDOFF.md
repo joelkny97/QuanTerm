@@ -28,7 +28,7 @@ _Last updated: 2026-10-19 · branch `redesign/phase-1-shell` (not pushed, not me
 | 8d Options from Cboe delayed chains with greeks (Yahoo falls back to Cboe) | see git log | done |
 | 9 Greeks & options metrics: BSM/IV, point-in-time options feed, block + SDK, portfolio greeks, strategy exposure | see git log | done (docs/options-and-greeks.md) |
 | 10 News & social feeds (RSS, Reddit, StockTwits, Unusual Whales), parser, PIT metrics, News tab, Top news on home | see git log | done (docs/news-and-social.md) |
-| 11 Relationship graph + holistic stock viewer | — | in progress |
+| 11 Relationship graph (Neo4j in Docker, embedded Kùzu locally), builder, API, Relationships tab | see git log | done (docs/relationship-graph.md); full stock 360 page is next |
 
 Working tree was clean at handoff. Test status at `bf693fa`: backend 320 passed / 1 skipped;
 frontend unit 19/19; Playwright 31/31.
@@ -62,15 +62,16 @@ QUANTERM_DB_PATH=artifacts/quanterm.sqlite3 .venv/bin/python -m flask --app serv
 cd frontend && npm run dev            # or: npm run build && npm run start
 ```
 
-Docker: `compose.yaml` has db, redis, api, worker, worker-ml, beat, stream, frontend (model artifacts on a shared volume).
+Docker: `compose.yaml` has db, redis, neo4j, api, worker, worker-ml, beat, stream, frontend (model artifacts on a shared volume).
 Not yet exercised end to end (no Docker/Redis on the dev machine; Celery was tested with the in-memory broker).
 
 Environment variables: `QUANTERM_DB_PATH`, `DATABASE_URL`, `QUANTERM_BROKER_URL`, `QUANTERM_MODEL_DIR`,
 `QUANTERM_STRATEGY_PATH`, `QUANTERM_STREAM_HOST/PORT`, `QUANTERM_STREAM_ORIGINS`, `FRED_API_KEY`,
-`ALPHAVANTAGE_API_KEY`, `NEXT_PUBLIC_QUANTERM_WS_URL` (build-time), `QUANTERM_DISABLE_NATIVE`.
+`ALPHAVANTAGE_API_KEY`, `NEXT_PUBLIC_QUANTERM_WS_URL` (build-time), `QUANTERM_DISABLE_NATIVE`,
+`QUANTERM_GRAPH_URL`/`QUANTERM_GRAPH_USER`/`QUANTERM_GRAPH_PASSWORD` (Neo4j), `QUANTERM_GRAPH_PATH` (Kùzu, when no URL).
 
 Python deps added to `.venv` and `pyproject.toml` extras: `worker` (celery[redis]), `research` (pandas, statsmodels, scipy),
-`connectors` (pandas, openpyxl, ccxt), `ml` (scikit-learn <1.7, joblib). `pybind11` 3.0.2 is installed in `.venv` for 6e but
+`connectors` (pandas, openpyxl, ccxt), `ml` (scikit-learn <1.7, joblib), `graph` (neo4j driver, kuzu). `pybind11` 3.0.2 is installed in `.venv` for 6e but
 not yet declared anywhere. Python is 3.9 in `.venv` (Docker uses 3.12).
 
 ## Tests
