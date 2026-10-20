@@ -25,6 +25,7 @@ _Last updated: 2026-10-19 · branch `redesign/phase-1-shell` (not pushed, not me
 | 8a Research lab / ML panels aligned point in time across exchanges | see git log | done |
 | 8b Company-data blocks (fundamental, sessions since event, event window) | see git log | done |
 | 8c Portfolio strategies armed live (rebalance instructions on the Signals page) | see git log | done |
+| 8d Options from Cboe delayed chains with greeks (Yahoo falls back to Cboe) | see git log | done |
 
 Working tree was clean at handoff. Test status at `bf693fa`: backend 320 passed / 1 skipped;
 frontend unit 19/19; Playwright 31/31.
@@ -121,7 +122,7 @@ Open follow-ups:
 - Intraday live signals from hub candles (strategies are daily-bar only today).
 - Portfolio universes across exchange time zones, point-in-time index membership (survivorship), and
   delistings.
-- Yahoo crumb endpoint blocks Options/quoteSummary from some networks.
+- Yahoo's crumb endpoint is rate-limited from some networks; options default to Cboe.
 
 ## Known limitations / follow-ups
 

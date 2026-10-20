@@ -57,19 +57,36 @@ class ResearchDataHub:
         return result
 
     def options(self, payload: Dict[str, Any]) -> Dict[str, Any]:
-        name = payload.get('source', 'yahoo_options')
+        """Option chain for one expiration. Cboe (delayed, keyless) is the default; Yahoo falls back to Cboe when it fails."""
+        name = payload.get('source', 'cboe_options')
         config = self.sources.resolve(name, 'options')
         symbol = ticker(payload.get('symbol'))
-        if payload.get('expiration'):
-            date.fromisoformat(payload['expiration'])
-            config['expiration'] = payload['expiration']
+        expiration = payload.get('expiration') or None
+        if expiration:
+            date.fromisoformat(expiration)
+        notes = []
+        if config['provider'] == 'yahoo_finance':
+            try:
+                if expiration:
+                    config['expiration'] = expiration
+                rows = list(DEFAULT_PROVIDER_REGISTRY.get(config['provider']).fetch_options([symbol], config, timeout=8, max_retries=0))
+                if not rows:
+                    raise ValueError('empty chain')
+                return {'symbol': symbol, 'source': name, 'provider': 'Yahoo Finance', 'rows': rows, 'bar_count': len(rows), 'kind': 'options', 'backtest_ready': False,
+                        'fetched_at': datetime.now(timezone.utc).isoformat()}
+            except Exception:
+                notes.append('Yahoo options were unavailable (session or rate limit); showing Cboe delayed quotes instead.')
+        from .options import fetch_chain
         try:
-            rows = list(DEFAULT_PROVIDER_REGISTRY.get(config['provider']).fetch_options([symbol], config, timeout=8, max_retries=0))
-            if not rows:
-                raise ValueError('empty chain')
+            chain = fetch_chain(symbol, expiration=expiration)
+        except ValueError:
+            raise
         except Exception as exc:
-            raise MarketDataProviderError('Options fetch failed; check provider access, expiration, and Yahoo session configuration.') from exc
-        return {'symbol': symbol, 'source': name, 'provider': 'Yahoo Finance', 'rows': rows, 'bar_count': len(rows), 'kind': 'options', 'backtest_ready': False, 'fetched_at': datetime.now(timezone.utc).isoformat()}
+            raise MarketDataProviderError('Options fetch failed; Cboe delayed quotes are unreachable right now.') from exc
+        notes.append(f"Cboe delayed quotes as of {chain['quote_time']} (about 15 minutes behind); greeks and implied volatility from Cboe.")
+        return {'symbol': symbol, 'source': 'cboe_options', 'provider': 'Cboe', 'rows': chain['rows'], 'bar_count': len(chain['rows']), 'kind': 'options',
+                'backtest_ready': False, 'fetched_at': datetime.now(timezone.utc).isoformat(), 'expiration': chain['expiration'],
+                'expirations': chain['expirations'], 'underlying': chain['underlying'], 'iv30': chain['iv30'], 'note': ' '.join(notes)}
 
     def quote(self, item: Dict[str, Any]) -> Dict[str, Any]:
         symbol, name = ticker(item.get('symbol')), item.get('source', 'yahoo_quotes')

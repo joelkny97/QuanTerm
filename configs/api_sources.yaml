@@ -26,6 +26,10 @@ sources:
     provider: alpha_vantage
     kind: quotes
     label: Alpha Vantage quotes
+  cboe_options:
+    provider: cboe
+    kind: options
+    label: Cboe delayed option chains
   yahoo_options:
     provider: yahoo_finance
     kind: options
