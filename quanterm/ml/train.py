@@ -14,6 +14,7 @@ import pandas as pd
 
 from quanterm.research import blocks
 from quanterm.research.diagnostics import clean, diagnose
+from quanterm.research.company import attach
 from quanterm.research.context import point_in_time_panel
 from quanterm.research.frame import load_panel, parse_instruments
 
@@ -83,7 +84,7 @@ def train(request: Dict[str, Any], *, store: Any, fetch: Optional[Callable] = No
     panel, sources = load_panel(request['instruments'], store=store, fetch=_saving(fetch or default_fetch, store), start=request['start'], end=request['end'], progress=progress)
     symbol = request['instruments'][0]['symbol']
     frame = panel[symbol]
-    X_all = feature_frame(request['pipeline'], request['features'], frame, point_in_time_panel(panel, symbol))
+    X_all = feature_frame(request['pipeline'], request['features'], frame, attach(point_in_time_panel(panel, symbol), symbol, request['pipeline']))
     y_all = label_specs.build(frame['close'], request['label'])
     data = pd.concat([X_all, y_all.rename('__label')], axis=1).dropna()
     if len(data) < MIN_ROWS:
@@ -166,7 +167,7 @@ def predict_latest(model_id: str, *, store: Any, instruments: Optional[list] = N
     fetching = any('dataset_id' not in item for item in chosen)
     # Saved datasets are scored on their own history; fetched instruments use the last three years.
     panel, _ = load_panel(chosen, store=store, fetch=fetch or default_fetch, start=start if fetching else None, end=end if fetching else None)
-    features = feature_frame(meta['pipeline'], meta['features'], panel[meta['symbol']], point_in_time_panel(panel, meta['symbol'])).dropna()
+    features = feature_frame(meta['pipeline'], meta['features'], panel[meta['symbol']], attach(point_in_time_panel(panel, meta['symbol']), meta['symbol'], meta['pipeline'])).dropna()
     if features.empty:
         raise ValueError('not enough recent data to compute every feature')
     score = float(_score(bundle['estimator'], meta['task'], features.iloc[[-1]].to_numpy())[0])

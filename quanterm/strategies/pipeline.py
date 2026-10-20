@@ -35,6 +35,10 @@ class PipelineStrategy(BaseStrategy):
         from quanterm.research import blocks
         return set(blocks.cross_symbols(self.pipeline))
 
+    def required_company(self) -> dict:
+        from quanterm.research import blocks
+        return blocks.company_needs(self.pipeline)
+
     def set_context(self, frames: Dict[str, pd.DataFrame]) -> None:
         self.context = dict(frames)
 

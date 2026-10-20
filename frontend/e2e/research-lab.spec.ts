@@ -34,6 +34,12 @@ test('research lab evaluates a pipeline, runs statistics and sends a strategy to
   await page.getByRole('button', { name: 'Add block' }).click();
   await expect(page.getByLabel('Block 4 name')).toHaveValue('rsi');
   await page.getByRole('button', { name: 'Remove rsi' }).click();
+  await page.getByLabel('New block operation').selectOption('fundamental');
+  await page.getByRole('button', { name: 'Add block' }).click();
+  await expect(page.getByLabel('fundamental Metric')).toHaveValue('pe_ttm');
+  await page.getByLabel('fundamental Metric').selectOption('roe');
+  await expect(page.getByLabel('fundamental Metric')).toHaveValue('roe');
+  await page.getByRole('button', { name: 'Remove fundamental' }).click();
 
   await page.getByRole('button', { name: 'Statistics', exact: true }).click();
   await page.getByLabel('Statistical test').selectOption('cointegration');

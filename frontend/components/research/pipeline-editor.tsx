@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { isBlockId, nextId, outputOf, referencesBefore, removeBlock, renameBlock, type Block, type BlockSpec, type Catalog, type ParamSpec, type Pipeline } from '../../lib/research';
 
-const CATEGORIES: [BlockSpec['category'], string][] = [['transform', 'Transforms'], ['cross', 'Cross-asset'], ['arithmetic', 'Arithmetic'], ['condition', 'Conditions'], ['logic', 'Logic']];
+const CATEGORIES: [BlockSpec['category'], string][] = [['transform', 'Transforms'], ['cross', 'Cross-asset'], ['company', 'Company data'], ['arithmetic', 'Arithmetic'], ['condition', 'Conditions'], ['logic', 'Logic']];
 
 function OpSelect({ catalog, value, onChange, label }: { catalog: Catalog; value: string; onChange: (op: string) => void; label: string }) {
   return <select aria-label={label} value={value} onChange={event => onChange(event.target.value)}>
@@ -72,6 +72,11 @@ function ParamControl({ param, block, index, pipeline, catalog, symbols, onChang
     return <label>{param.label}<select aria-label={label} value={String(value ?? '')} onChange={event => set(event.target.value)}>
       {!symbols.includes(String(value)) && value ? <option value={String(value)}>{String(value)} (not selected)</option> : null}
       {symbols.map(symbol => <option key={symbol} value={symbol}>{symbol}</option>)}
+    </select></label>;
+  }
+  if (param.kind === 'choice') {
+    return <label>{param.label}<select aria-label={label} value={String(value ?? param.default)} onChange={event => set(event.target.value)}>
+      {(param.choices ?? []).map(choice => <option key={choice} value={choice}>{choice.replace(/_/g, ' ')}</option>)}
     </select></label>;
   }
   if (param.kind === 'field') {

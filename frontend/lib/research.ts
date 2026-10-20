@@ -1,7 +1,7 @@
 /** Research lab types and pipeline helpers (mirrors quanterm/research/blocks.py). */
 
-export interface ParamSpec { name: string; kind: 'int' | 'float' | 'series' | 'symbol' | 'field' | 'series_list'; default: unknown; min: number | null; max: number | null; optional: boolean; label: string }
-export interface BlockSpec { op: string; label: string; category: 'transform' | 'cross' | 'arithmetic' | 'condition' | 'logic'; output: 'series' | 'bool'; takes_input: boolean; overlay: boolean; description: string; params: ParamSpec[] }
+export interface ParamSpec { name: string; kind: 'int' | 'float' | 'series' | 'symbol' | 'field' | 'series_list' | 'choice'; default: unknown; min: number | null; max: number | null; optional: boolean; label: string; choices?: string[] }
+export interface BlockSpec { op: string; label: string; category: 'transform' | 'cross' | 'company' | 'arithmetic' | 'condition' | 'logic'; output: 'series' | 'bool'; takes_input: boolean; overlay: boolean; description: string; params: ParamSpec[] }
 export interface TestSpec { name: string; label: string; min_instruments: number; params: string[] }
 export interface Catalog { blocks: BlockSpec[]; fields: string[]; tests: TestSpec[]; max_blocks: number }
 

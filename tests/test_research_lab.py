@@ -64,6 +64,9 @@ EVERY_OP = {'blocks': [
     {'id': 'both', 'op': 'all', 'params': {'inputs': ['above', 'mid']}},
     {'id': 'either', 'op': 'any', 'params': {'inputs': ['cheap', 'xup']}},
     {'id': 'calm', 'op': 'not', 'input': 'cheap'},
+    {'id': 'pe', 'op': 'fundamental', 'params': {'metric': 'pe_ttm'}},
+    {'id': 'since', 'op': 'days_since_event', 'params': {'event': 'earnings'}},
+    {'id': 'fresh', 'op': 'event_window', 'params': {'event': 'earnings', 'sessions': 3}},
 ], 'signal': {'entry': 'xup', 'exit': 'xdn', 'mode': 'event'}, 'score': 'z'}
 
 
@@ -88,8 +91,15 @@ def test_invalid_pipelines_explain_the_problem(pipeline, message) -> None:
         validate(pipeline, symbols={'AAA'})
 
 
+def with_company(data: dict) -> dict:
+    """Synthetic point-in-time company columns (as quanterm.research.company would build them)."""
+    index = data['AAA'].index
+    company = pd.DataFrame({'fa:pe_ttm': np.linspace(20, 30, len(index)), 'ev:earnings': np.arange(len(index)) % 63}, index=index)
+    return {**data, '__company__': company}
+
+
 def test_every_block_is_causal() -> None:
-    data = panel()
+    data = with_company(panel())
     pipeline = validate(EVERY_OP, symbols=set(data))
     full = evaluate(pipeline, data['AAA'], data)
     for cut in (60, 150, 399):

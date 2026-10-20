@@ -8,6 +8,7 @@ import pandas as pd
 
 from . import blocks as block_registry
 from .diagnostics import _series, clean, correlation, diagnose
+from .company import attach
 from .context import point_in_time_panel
 from .frame import closes, load_panel, parse_instruments
 from .stats import TESTS, run_test
@@ -79,7 +80,8 @@ def run_evaluate(request: Dict[str, Any], *, store: Any, fetch: Callable = defau
     for index, (symbol, frame) in enumerate(panel.items()):
         progress(0.5 + 0.4 * index / len(panel), f'evaluating {symbol}')
         # Other instruments are seen as of this instrument's close (no cross-exchange lookahead).
-        values = block_registry.evaluate(pipeline, frame, point_in_time_panel(panel, symbol))
+        seen = attach(point_in_time_panel(panel, symbol), symbol, pipeline, fetch=fetch)
+        values = block_registry.evaluate(pipeline, frame, seen)
         overlays, panes, conditions = [], [], []
         for spec in pipeline['blocks']:
             block = block_registry.BLOCKS[spec['op']]

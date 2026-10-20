@@ -29,12 +29,13 @@ _ID = re.compile(r'[a-z][a-z0-9_]{0,31}')
 @dataclass(frozen=True)
 class Param:
     name: str
-    kind: str  # int | float | series | symbol | field | series_list
+    kind: str  # int | float | series | symbol | field | series_list | choice
     default: Any = None
     low: Optional[float] = None
     high: Optional[float] = None
     optional: bool = False
     label: str = ''
+    choices: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -86,6 +87,12 @@ def _cross(direction: int) -> Callable[..., pd.Series]:
     return run
 
 
+# Company data (point in time, for the instrument being evaluated): see quanterm/research/company.py.
+FUNDAMENTAL_METRICS = ('pe_ttm', 'ps_ttm', 'pb', 'earnings_yield', 'fcf_yield', 'gross_margin', 'operating_margin', 'net_margin', 'roe',
+                       'debt_to_equity', 'revenue_growth_yoy', 'eps_growth_yoy', 'market_cap', 'revenue_ttm', 'net_income_ttm', 'eps_diluted_ttm')
+EVENT_KINDS = ('earnings', 'dividend', 'split', 'management_change', 'acquisition', 'material_agreement', 'restatement', 'quarterly_report', 'annual_report')
+COMPANY_KEY = '__company__'
+
 OTHER = (Param('other', 'series', optional=True, label='Compare with series'), Param('value', 'float', optional=True, label='…or a constant'))
 CROSS_ARGS = (Param('symbol', 'symbol', label='Other instrument'), Param('field', 'field', 'close', label='Other field'))
 
@@ -115,6 +122,14 @@ BLOCKS: Dict[str, BlockType] = {block.op: block for block in (
     BlockType('beta', 'Rolling return beta', 'cross', 'series', CROSS_ARGS + (_window(default=60),), fn=lambda x, other, window: _rolling_beta(x.pct_change(fill_method=None), other.pct_change(fill_method=None), window)),
     BlockType('external', 'External series', 'cross', 'series', CROSS_ARGS, takes_input=False, overlay=False,
               fn=lambda x, other: other.ffill(), description='Another dataset (e.g. a FRED macro series) aligned to these dates; last known value carried forward.'),
+    # Company data
+    BlockType('fundamental', 'Fundamental', 'company', 'series', (Param('metric', 'choice', 'pe_ttm', label='Metric', choices=FUNDAMENTAL_METRICS),), takes_input=False,
+              description='Point-in-time fundamental or valuation ratio of this instrument; a filing counts from the day after it was filed.'),
+    BlockType('days_since_event', 'Sessions since event', 'company', 'series', (Param('event', 'choice', 'earnings', label='Event', choices=EVENT_KINDS),), takes_input=False,
+              description='Sessions since the latest event of this kind (0 on its reaction session).'),
+    BlockType('event_window', 'Within N sessions of event', 'company', 'bool',
+              (Param('event', 'choice', 'earnings', label='Event', choices=EVENT_KINDS), Param('sessions', 'int', 5, 0, 250, label='Sessions after')), takes_input=False,
+              description='True from an event\'s reaction session through N sessions after it.'),
     # Arithmetic
     BlockType('add', 'Add', 'arithmetic', 'series', OTHER, fn=lambda x, other: x + other),
     BlockType('sub', 'Subtract', 'arithmetic', 'series', OTHER, fn=lambda x, other: x - other),
@@ -137,7 +152,8 @@ BLOCKS: Dict[str, BlockType] = {block.op: block for block in (
 def catalog() -> list[Dict[str, Any]]:
     """Block metadata for building forms in the UI."""
     return [{'op': b.op, 'label': b.label, 'category': b.category, 'output': b.output, 'takes_input': b.takes_input, 'overlay': b.overlay, 'description': b.description,
-             'params': [{'name': p.name, 'kind': p.kind, 'default': p.default, 'min': p.low, 'max': p.high, 'optional': p.optional, 'label': p.label or p.name} for p in b.params]}
+             'params': [{'name': p.name, 'kind': p.kind, 'default': p.default, 'min': p.low, 'max': p.high, 'optional': p.optional, 'label': p.label or p.name,
+                         **({'choices': list(p.choices)} if p.choices else {})} for p in b.params]}
             for b in BLOCKS.values()]
 
 
@@ -199,6 +215,10 @@ def validate(pipeline: Any, *, symbols: Optional[set] = None) -> Dict[str, Any]:
                 normalized[param.name] = validate_symbol(value)
                 if symbols is not None and normalized[param.name] not in symbols:
                     raise ValueError(f'{where}: add {normalized[param.name]} to the instruments to use it')
+            elif param.kind == 'choice':
+                if value not in param.choices:
+                    raise ValueError(f'{where}: {param.name} must be one of {", ".join(param.choices)}')
+                normalized[param.name] = value
             elif param.kind == 'field':
                 if value not in FIELDS:
                     raise ValueError(f'{where}: field must be one of {", ".join(FIELDS)}')
@@ -260,6 +280,18 @@ def evaluate(pipeline: Mapping[str, Any], frame: pd.DataFrame, panel: Optional[M
             stack = pd.concat([values[name].fillna(False).astype(bool) for name in params['inputs']], axis=1)
             values[spec['id']] = stack.all(axis=1) if spec['op'] == 'all' else stack.any(axis=1)
             continue
+        if block.category == 'company':
+            company = (panel or {}).get(COMPANY_KEY)
+            if company is None:
+                raise ValueError(f'block "{spec["id"]}" needs company data (fundamentals/events); it loads automatically in the research lab and backtests')
+            if spec['op'] == 'fundamental':
+                values[spec['id']] = company[f"fa:{params['metric']}"].reindex(frame.index).astype(float)
+            else:
+                since = company[f"ev:{params['event']}"].reindex(frame.index).astype(float)
+                values[spec['id']] = since if spec['op'] == 'days_since_event' else (since <= params['sessions']) & since.notna()
+            if block.output == 'series':
+                values[spec['id']] = values[spec['id']].replace([np.inf, -np.inf], np.nan)
+            continue
         x = values[spec.get('input', 'close')]
         if block.category == 'cross':
             other_frame = (panel or {}).get(params.pop('symbol'))
@@ -313,3 +345,14 @@ def positions(pipeline: Mapping[str, Any], values: pd.DataFrame) -> pd.Series:
         if BLOCKS[spec['op']].output == 'series':
             warm &= values[spec['id']].notna().cummax()
     return result.where(warm)
+
+
+def company_needs(pipeline: Mapping[str, Any]) -> Dict[str, set]:
+    """Company data a pipeline reads: {'metrics': {...}, 'events': {...}} (empty sets when none)."""
+    need: Dict[str, set] = {'metrics': set(), 'events': set()}
+    for spec in pipeline.get('blocks', []):
+        if spec['op'] == 'fundamental':
+            need['metrics'].add(spec['params']['metric'])
+        elif spec['op'] in ('days_since_event', 'event_window'):
+            need['events'].add(spec['params']['event'])
+    return need

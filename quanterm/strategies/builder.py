@@ -44,6 +44,13 @@ class CombinedStrategy(BaseStrategy):
     def required_symbols(self):
         return set().union(*(child.required_symbols() for child in self.children))
 
+    def required_company(self):
+        need = {'metrics': set(), 'events': set()}
+        for child in self.children:
+            for key, values in child.required_company().items():
+                need[key] |= values
+        return need
+
     def set_context(self, frames):
         for child in self.children:
             child.set_context(frames)

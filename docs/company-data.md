@@ -98,6 +98,12 @@ post-event drift and the share of events positive by the end of the window.
   - Both are memoized, so calling them on every bar is cheap. `quanterm-sdk check` swaps in deterministic synthetic versions, so contract checks stay offline.
   - Example: `user_strategies/earnings_drift.py`.
 
-Not yet covered: declarative research blocks for fundamentals and events (use the
-SDK for now), analyst estimates without Alpha Vantage, and cross-sectional
-screens across a universe (phase 7, multi-instrument).
+- **Rules builder blocks** (Company data group): **Fundamental** (any point-in-time metric
+  or ratio, e.g. `pe_ttm`, `revenue_growth_yoy`), **Sessions since event** and **Within N
+  sessions of event** (earnings, dividends, splits, management changes, M&A, restatements,
+  filings). They read the instrument being evaluated and load automatically in the research
+  lab, ML training, backtests and live signals, with the same point-in-time rules.
+- **Cross-sectional screens:** portfolio backtests (`PBT`) with an SDK `PortfolioStrategy`
+  can rank a universe on fundamentals (see `user_strategies/value_momentum.py`).
+
+Not yet covered: analyst estimates without Alpha Vantage.
