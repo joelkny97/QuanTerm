@@ -53,7 +53,13 @@ def synthetic_context() -> Context:
         wave = np.sin(np.arange(len(index)) / 20)
         return pd.DataFrame({'atm_iv_30': 0.25 + 0.05 * wave, 'skew_25d': 0.04 + 0.01 * wave, 'put_call_volume': 0.8 + 0.2 * wave, 'iv_rv_spread': 0.02 * wave}, index=index)
 
-    base.fundamentals, base.events, base.options = fundamentals, events, options
+    def news(symbol: str, index: pd.DatetimeIndex, metrics=None) -> pd.DataFrame:
+        index = pd.DatetimeIndex(index)
+        step = np.arange(len(index))
+        return pd.DataFrame({'mentions': 10 + step % 7, 'sentiment': np.sin(step / 15) * 0.3, 'bullish_share': 0.5 + np.sin(step / 25) * 0.2,
+                             'buzz': 1 + np.sin(step / 10) * 0.5}, index=index)
+
+    base.fundamentals, base.events, base.options, base.news = fundamentals, events, options, news
     return base
 
 

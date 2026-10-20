@@ -103,11 +103,17 @@ async def signal_loop(hub: MarketHub, every: float, run_due: Optional[Any] = Non
         from quanterm.live.signals import LiveSignals
         from quanterm.options.service import OptionsMetricsService
         from quanterm.tasks.worker import worker_store
-        live, options = LiveSignals(worker_store()), OptionsMetricsService(worker_store())
+        from quanterm.news.service import NewsService
+        live, options, news = LiveSignals(worker_store()), OptionsMetricsService(worker_store()), NewsService(worker_store())
 
         def run_due():
-            # Options metrics are captured once per session after the close (no-op otherwise).
+            # Options metrics are captured once per session after the close (no-op otherwise);
+            # news and social items for tracked symbols refresh hourly so their history accumulates.
             options.capture_due()
+            try:
+                news.capture_due()
+            except Exception:
+                log.warning('News capture failed', exc_info=True)
             return live.run_due()
     while True:
         try:

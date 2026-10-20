@@ -66,6 +66,7 @@ EVERY_OP = {'blocks': [
     {'id': 'calm', 'op': 'not', 'input': 'cheap'},
     {'id': 'pe', 'op': 'fundamental', 'params': {'metric': 'pe_ttm'}},
     {'id': 'ivol', 'op': 'options_metric', 'params': {'metric': 'atm_iv_30'}},
+    {'id': 'buzz', 'op': 'news_metric', 'params': {'metric': 'buzz'}},
     {'id': 'since', 'op': 'days_since_event', 'params': {'event': 'earnings'}},
     {'id': 'fresh', 'op': 'event_window', 'params': {'event': 'earnings', 'sessions': 3}},
 ], 'signal': {'entry': 'xup', 'exit': 'xdn', 'mode': 'event'}, 'score': 'z'}
@@ -95,7 +96,7 @@ def test_invalid_pipelines_explain_the_problem(pipeline, message) -> None:
 def with_company(data: dict) -> dict:
     """Synthetic point-in-time company columns (as quanterm.research.company would build them)."""
     index = data['AAA'].index
-    company = pd.DataFrame({'fa:pe_ttm': np.linspace(20, 30, len(index)), 'om:atm_iv_30': np.linspace(0.2, 0.3, len(index)),
+    company = pd.DataFrame({'fa:pe_ttm': np.linspace(20, 30, len(index)), 'om:atm_iv_30': np.linspace(0.2, 0.3, len(index)), 'nw:buzz': np.linspace(0.5, 2.0, len(index)),
                             'ev:earnings': np.arange(len(index)) % 63}, index=index)
     return {**data, '__company__': company}
 

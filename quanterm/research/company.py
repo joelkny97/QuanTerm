@@ -6,6 +6,7 @@ backtest decision times) with columns ``fa:<metric>`` and ``ev:<event>``:
 - ``fa:<metric>`` comes from ``FundamentalsService.daily``: a filing counts from the day
   after it was filed, and per-share figures are split-corrected against as-traded prices.
 - ``om:<metric>`` is the latest options-metrics capture taken before the row's session close.
+- ``nw:<metric>`` counts news and social items published since the previous session close.
 - ``ev:<event>`` is the number of weekday sessions since the latest event of that kind whose
   reaction session is on or before the row's date (0 on the reaction session itself).
 """
@@ -39,7 +40,7 @@ def sessions_since(index: pd.DatetimeIndex, sessions: Iterable[str]) -> np.ndarr
 
 def company_frame(symbol: str, index: pd.DatetimeIndex, need: Mapping[str, set], *, price_rows: Optional[List[Dict[str, Any]]] = None,
                   fetch: Optional[Callable[[str, str, str], Mapping[str, Any]]] = None, fundamentals: Any = None, events: Any = None,
-                  options: Any = None) -> pd.DataFrame:
+                  options: Any = None, news: Any = None) -> pd.DataFrame:
     index = pd.DatetimeIndex(index)
     index = index.tz_localize('UTC') if index.tz is None else index
     frame = pd.DataFrame(index=index)
@@ -77,6 +78,15 @@ def company_frame(symbol: str, index: pd.DatetimeIndex, need: Mapping[str, set],
         known = options.daily(symbol, session_times(pd.DatetimeIndex([stamp.tz_convert(None).normalize() for stamp in index]), symbol), sorted(need['options']))
         for metric in need['options']:
             frame[f'om:{metric}'] = known[metric].to_numpy(dtype=float)
+    if need.get('news'):
+        if news is None:
+            from quanterm.news.service import NewsService
+            from quanterm.tasks.worker import worker_store
+            news = NewsService(worker_store())
+        from .context import session_times
+        known = news.daily(symbol, session_times(pd.DatetimeIndex([stamp.tz_convert(None).normalize() for stamp in index]), symbol), sorted(need['news']))
+        for metric in need['news']:
+            frame[f'nw:{metric}'] = known[metric].to_numpy(dtype=float)
     return frame
 
 

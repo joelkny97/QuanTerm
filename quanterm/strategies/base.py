@@ -40,7 +40,7 @@ class BaseStrategy(ABC):
 
     def required_company(self) -> Dict[str, Set[str]]:
         """Company data this strategy's blocks read: {'metrics': {...}, 'events': {...}}."""
-        return {'metrics': set(), 'events': set(), 'options': set()}
+        return {'metrics': set(), 'events': set(), 'options': set(), 'news': set()}
 
     def set_context(self, frames: Dict[str, pd.DataFrame]) -> None:
         """Receive other instruments' data aligned to this strategy's decision times (see research.context)."""

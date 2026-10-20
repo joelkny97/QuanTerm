@@ -87,12 +87,13 @@ class Context:
     fundamentals: Any = None
     events: Any = None
     options: Any = None  # options(symbol, index) → point-in-time options metrics (IV, skew, put/call, gamma exposure)
+    news: Any = None  # news(symbol, index) → mentions, sentiment, bullish share and buzz from news/social published before each close
 
     @classmethod
     def default(cls) -> 'Context':
         from quanterm.ml.registry import load_artifact
         from quanterm.research import blocks, stats
-        return cls(blocks=blocks, stats=stats, load_model=load_artifact, fundamentals=_fundamentals, events=_events, options=_options)
+        return cls(blocks=blocks, stats=stats, load_model=load_artifact, fundamentals=_fundamentals, events=_events, options=_options, news=_news)
 
 
 _MEMO: Dict[tuple, Any] = {}
@@ -131,6 +132,18 @@ def _options(symbol: str, index: pd.DatetimeIndex, metrics: Optional[tuple] = No
     index = pd.DatetimeIndex(index)
     dates = pd.DatetimeIndex([stamp.tz_convert(None).normalize() if stamp.tzinfo else stamp.normalize() for stamp in index])
     service = _memo(('options-service',), lambda: OptionsMetricsService(worker_store()))
+    frame = service.daily(symbol, session_times(dates, symbol), metrics)
+    frame.index = index
+    return frame
+
+
+def _news(symbol: str, index: pd.DatetimeIndex, metrics: Optional[tuple] = None) -> pd.DataFrame:
+    from quanterm.news.service import NewsService
+    from quanterm.research.context import session_times
+    from quanterm.tasks.worker import worker_store
+    index = pd.DatetimeIndex(index)
+    dates = pd.DatetimeIndex([stamp.tz_convert(None).normalize() if stamp.tzinfo else stamp.normalize() for stamp in index])
+    service = _memo(('news-service',), lambda: NewsService(worker_store()))
     frame = service.daily(symbol, session_times(dates, symbol), metrics)
     frame.index = index
     return frame

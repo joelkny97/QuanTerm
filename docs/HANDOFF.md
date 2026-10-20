@@ -27,6 +27,8 @@ _Last updated: 2026-10-19 · branch `redesign/phase-1-shell` (not pushed, not me
 | 8c Portfolio strategies armed live (rebalance instructions on the Signals page) | see git log | done |
 | 8d Options from Cboe delayed chains with greeks (Yahoo falls back to Cboe) | see git log | done |
 | 9 Greeks & options metrics: BSM/IV, point-in-time options feed, block + SDK, portfolio greeks, strategy exposure | see git log | done (docs/options-and-greeks.md) |
+| 10 News & social feeds (RSS, Reddit, StockTwits, Unusual Whales), parser, PIT metrics, News tab, Top news on home | see git log | done (docs/news-and-social.md) |
+| 11 Relationship graph + holistic stock viewer | — | in progress |
 
 Working tree was clean at handoff. Test status at `bf693fa`: backend 320 passed / 1 skipped;
 frontend unit 19/19; Playwright 31/31.

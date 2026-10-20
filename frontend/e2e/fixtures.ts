@@ -20,6 +20,8 @@ export function marketRow([symbol, name, asset_class, region, price]: [string, s
 
 /** Mock market REST endpoints and the stream socket. Returns the socket route once a page connects. */
 export async function mockMarkets(page: Page, onSocket?: (socket: WebSocketRoute) => void) {
+  // Market headlines come from live RSS feeds; tests that need them mock their own.
+  await page.route('**/api/v1/news/market**', route => route.fulfill({ json: { items: [], trending: {}, industries: {}, errors: {}, sources: [] } }));
   await page.route('**/api/v1/markets/overview**', route => {
     const group = new URL(route.request().url()).searchParams.get('group') ?? 'indices';
     return route.fulfill({ json: { group, as_of: '2026-10-12T15:00:00Z', rows: (GROUPS[group] ?? []).map(marketRow) } });
