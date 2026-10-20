@@ -39,20 +39,41 @@ def _number(value: Any) -> Optional[float]:
     return result
 
 
-def fetch_chain(symbol: str, *, expiration: Optional[str] = None, opener: Optional[Callable[..., Any]] = None) -> Dict[str, Any]:
-    """{'rows', 'expirations', 'expiration', 'underlying', 'quote_time'} for one expiration (the nearest by default)."""
+def _row(symbol: str, parsed: Dict[str, Any], item: Dict[str, Any], underlying: Optional[float]) -> Dict[str, Any]:
+    bid, ask = _number(item.get('bid')), _number(item.get('ask'))
+    return {
+        'contract': item['option'], 'underlying_symbol': symbol.upper(), **parsed,
+        'bid': bid, 'ask': ask, 'mid': round((bid + ask) / 2, 4) if bid and ask else None, 'last': _number(item.get('last_trade_price')),
+        'volume': _number(item.get('volume')), 'open_interest': _number(item.get('open_interest')),
+        'iv': _number(item.get('iv')), 'delta': _number(item.get('delta')), 'gamma': _number(item.get('gamma')),
+        'theta': _number(item.get('theta')), 'vega': _number(item.get('vega')), 'theo': _number(item.get('theo')),
+        'in_the_money': None if underlying is None else (parsed['strike'] < underlying if parsed['option_type'] == 'call' else parsed['strike'] > underlying),
+    }
+
+
+def fetch_contracts(symbol: str, *, opener: Optional[Callable[..., Any]] = None) -> Dict[str, Any]:
+    """Every listed contract of an underlying: {'rows', 'expirations', 'underlying', 'quote_time', 'iv30'}."""
     request = urllib.request.Request(CHAIN_URL.format(symbol=cboe_symbol(symbol)), headers={'User-Agent': 'Mozilla/5.0', 'Accept': 'application/json'})
     with (opener or urllib.request.urlopen)(request, timeout=20) as response:
         payload = json.load(response)
     data = payload.get('data') or {}
-    contracts = []
+    underlying = _number(data.get('current_price'))
+    rows = []
     for item in data.get('options') or []:
         parsed = parse_contract(str(item.get('option', '')))
         if parsed:
-            contracts.append((parsed, item))
-    if not contracts:
+            rows.append(_row(symbol, parsed, item, underlying))
+    if not rows:
         raise ValueError(f'Cboe has no listed options for {symbol.upper()}')
-    expirations = sorted({parsed['expiration'] for parsed, _ in contracts})
+    rows.sort(key=lambda row: (row['expiration'], row['option_type'], row['strike']))
+    return {'rows': rows, 'expirations': sorted({row['expiration'] for row in rows}), 'underlying': underlying,
+            'quote_time': payload.get('timestamp'), 'iv30': _number(data.get('iv30'))}
+
+
+def fetch_chain(symbol: str, *, expiration: Optional[str] = None, opener: Optional[Callable[..., Any]] = None) -> Dict[str, Any]:
+    """{'rows', 'expirations', 'expiration', 'underlying', 'quote_time'} for one expiration (the nearest by default)."""
+    found = fetch_contracts(symbol, opener=opener)
+    expirations = found['expirations']
     today = date.today().isoformat()
     if expiration:
         date.fromisoformat(expiration)
@@ -62,20 +83,4 @@ def fetch_chain(symbol: str, *, expiration: Optional[str] = None, opener: Option
         chosen = expiration
     else:
         chosen = next((e for e in expirations if e >= today), expirations[-1])
-    underlying = _number(data.get('current_price'))
-    rows: List[Dict[str, Any]] = []
-    for parsed, item in contracts:
-        if parsed['expiration'] != chosen:
-            continue
-        bid, ask = _number(item.get('bid')), _number(item.get('ask'))
-        rows.append({
-            'contract': item['option'], 'underlying_symbol': symbol.upper(), **parsed,
-            'bid': bid, 'ask': ask, 'mid': round((bid + ask) / 2, 4) if bid and ask else None, 'last': _number(item.get('last_trade_price')),
-            'volume': _number(item.get('volume')), 'open_interest': _number(item.get('open_interest')),
-            'iv': _number(item.get('iv')), 'delta': _number(item.get('delta')), 'gamma': _number(item.get('gamma')),
-            'theta': _number(item.get('theta')), 'vega': _number(item.get('vega')), 'theo': _number(item.get('theo')),
-            'in_the_money': None if underlying is None else (parsed['strike'] < underlying if parsed['option_type'] == 'call' else parsed['strike'] > underlying),
-        })
-    rows.sort(key=lambda row: (row['option_type'], row['strike']))
-    return {'rows': rows, 'expirations': expirations, 'expiration': chosen, 'underlying': underlying,
-            'quote_time': payload.get('timestamp'), 'iv30': _number(data.get('iv30'))}
+    return {**found, 'rows': [row for row in found['rows'] if row['expiration'] == chosen], 'expiration': chosen}
