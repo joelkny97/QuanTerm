@@ -17,7 +17,7 @@ def _number(value: Any) -> Optional[float]:
     return None if value is None or pd.isna(value) else round(float(value), 6)
 
 
-def fundamentals_routes(history: Any, fundamentals: Optional[FundamentalsService] = None, events: Optional[EventsService] = None) -> Blueprint:
+def fundamentals_routes(history: Any, fundamentals: Optional[FundamentalsService] = None, events: Optional[EventsService] = None, store: Any = None) -> Blueprint:
     api = Blueprint('fundamentals', __name__)
     state: Dict[str, Any] = {'fundamentals': fundamentals, 'events': events}
 
@@ -74,6 +74,26 @@ def fundamentals_routes(history: Any, fundamentals: Optional[FundamentalsService
         return jsonify(symbol=symbol, source=frame.attrs.get('source'), name=frame.attrs.get('name'), currency_mismatch=frame.attrs.get('currency_mismatch', False),
                        dates=[stamp.date().isoformat() for stamp in frame.index], close=[_number(v) for v in close],
                        series={column: [_number(v) for v in frame[column]] for column in columns}, ratios=RATIOS)
+
+    @api.get('/v1/options/<symbol>/metrics')
+    def options_metrics(symbol: str) -> Response:
+        """Latest options metrics (captured now if the newest capture is older than 15 minutes) and the capture history."""
+        from quanterm.options.service import ALL_METRICS, OptionsMetricsService
+        service = OptionsMetricsService(store)
+        symbol = validate_symbol(symbol)
+        try:
+            limit = int(request.args.get('limit', 500))
+        except ValueError as exc:
+            raise ValueError('limit must be a whole number') from exc
+        try:
+            latest = service.latest(symbol)
+        except ValueError:
+            raise
+        except Exception as exc:
+            raise SecUnavailable(f'option chain for {symbol} is unavailable: {exc}') from exc
+        return jsonify(symbol=symbol, latest=latest, history=service.records(symbol, limit=limit),
+                       metrics=[{'key': key, 'label': label} for key, label in ALL_METRICS.items()],
+                       note='History accumulates from daily captures after each close; each value counts from its capture time.')
 
     @api.get('/v1/events/<symbol>')
     def company_events(symbol: str) -> Response:

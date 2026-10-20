@@ -101,9 +101,14 @@ async def signal_loop(hub: MarketHub, every: float, run_due: Optional[Any] = Non
     """Evaluate armed strategies periodically and broadcast new signals directly (no Redis needed)."""
     if run_due is None:
         from quanterm.live.signals import LiveSignals
+        from quanterm.options.service import OptionsMetricsService
         from quanterm.tasks.worker import worker_store
-        live = LiveSignals(worker_store())
-        run_due = live.run_due
+        live, options = LiveSignals(worker_store()), OptionsMetricsService(worker_store())
+
+        def run_due():
+            # Options metrics are captured once per session after the close (no-op otherwise).
+            options.capture_due()
+            return live.run_due()
     while True:
         try:
             for signal in await asyncio.to_thread(run_due):

@@ -3,11 +3,15 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { api } from '../lib/api';
 import { EXPORT_FORMATS } from '../lib/dataset';
-import { errorMessage } from '../lib/format';
-import { EmptyState, ErrorBanner } from './ui/feedback';
+import { errorMessage, money, percent } from '../lib/format';
+import { EmptyState, ErrorBanner, KpiTile } from './ui/feedback';
 import { Panel } from './ui/panel';
 
 interface Capture { id: string; symbol: string; provider?: string; rows: Record<string, unknown>[]; note?: string; fetched_at: string; expiration?: string; expirations?: string[]; underlying?: number | null; iv30?: number | null }
+
+interface OptionsMetrics { latest: Record<string, number | string | null>; history: Record<string, number | string | null>[]; note: string }
+const num = (value: unknown) => typeof value === 'number' ? value : null;
+const compactMoney = (value: unknown) => { const v = num(value); if (v === null) return '—'; const abs = Math.abs(v); return abs >= 1e9 ? `$${(v / 1e9).toFixed(2)}B` : abs >= 1e6 ? `$${(v / 1e6).toFixed(1)}M` : money(v); };
 
 const cell = (value: unknown) => value === null || value === undefined ? '—' : typeof value === 'object' ? JSON.stringify(value) : String(value);
 
@@ -20,6 +24,7 @@ export function OptionsCapture() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [format, setFormat] = useState('csv');
+  const [metrics, setMetrics] = useState<OptionsMetrics | null>(null);
   useEffect(() => {
     const requested = new URLSearchParams(window.location.search).get('symbol');
     if (requested) setSymbol(requested.toUpperCase().slice(0, 20));
@@ -31,7 +36,8 @@ export function OptionsCapture() {
     finally { setBusy(false); }
   }
   async function capture(event: FormEvent) {
-    event.preventDefault(); setBusy(true); setError(''); setResult(null);
+    event.preventDefault(); setBusy(true); setError(''); setResult(null); setMetrics(null);
+    api<OptionsMetrics>(`v1/options/${encodeURIComponent(symbol)}/metrics`).then(setMetrics).catch(() => setMetrics(null));
     try { setResult(await api<Capture>('v1/data/options', { method: 'POST', body: JSON.stringify({ source, symbol, ...(expiration && { expiration }) }) })); }
     catch (error) { setError(errorMessage(error, 'Capture failed.')); }
     finally { setBusy(false); }
@@ -51,6 +57,19 @@ export function OptionsCapture() {
       {error && <ErrorBanner>{error}</ErrorBanner>}
       {result ? <>
         <div className="results-heading"><div><h2>{result.symbol}{result.expiration ? ` · ${result.expiration}` : ''} · {result.rows.length} contracts</h2>{result.underlying ? <p className="fineprint">{result.provider} · underlying {result.underlying}{result.iv30 ? ` · 30-day IV ${result.iv30.toFixed(1)}%` : ''}</p> : null}<p className="fineprint">Saved to the local database · {new Date(result.fetched_at).toLocaleString()}</p></div><div className="export-controls"><select aria-label="Export format" value={format} onChange={e => setFormat(e.target.value)}>{EXPORT_FORMATS.map(value => <option key={value}>{value}</option>)}</select><a className="secondary" href={`/api/v1/datasets/${result.id}/export/${format}`}>Download</a></div></div>
+        {metrics && <>
+          <div className="metrics-grid">
+            <KpiTile label="ATM IV · 30 days" value={percent(num(metrics.latest.atm_iv_30), 1)} detail={`90 days ${percent(num(metrics.latest.atm_iv_90), 1)} · slope ${percent(num(metrics.latest.term_slope), 1)}`} />
+            <KpiTile label="25Δ skew" value={percent(num(metrics.latest.skew_25d), 1)} detail="Put IV − call IV" />
+            <KpiTile label="Put / call" value={num(metrics.latest.put_call_volume)?.toFixed(2) ?? '—'} detail={`Open interest ${num(metrics.latest.put_call_oi)?.toFixed(2) ?? '—'}`} />
+            <KpiTile label="IV − realized" value={percent(num(metrics.latest.iv_rv_spread), 1)} detail={`Realized 20d ${percent(num(metrics.latest.realized_vol_20), 1)} · GEX ${compactMoney(metrics.latest.gamma_exposure)}/1%`} />
+          </div>
+          <Panel title="Options metrics history" subtitle={metrics.note}>
+            <div className="table-scroll"><table><thead><tr><th>Session</th><th>ATM IV 30</th><th>Skew</th><th>Put/call</th><th>IV − RV</th><th>Gamma $/1%</th></tr></thead>
+              <tbody>{metrics.history.slice(-15).reverse().map(row => <tr key={String(row.session)}><td>{String(row.session)}</td><td>{percent(num(row.atm_iv_30), 1)}</td><td>{percent(num(row.skew_25d), 1)}</td>
+                <td>{num(row.put_call_volume)?.toFixed(2) ?? '—'}</td><td>{percent(num(row.iv_rv_spread), 1)}</td><td>{compactMoney(row.gamma_exposure)}</td></tr>)}</tbody></table></div>
+          </Panel>
+        </>}
         {result.expirations && result.expirations.length > 1 && <div className="tabs" role="group" aria-label="Expirations">{result.expirations.filter(day => day >= new Date().toISOString().slice(0, 10)).slice(0, 12).map(day =>
           <button key={day} type="button" aria-pressed={day === result.expiration} disabled={busy} onClick={() => { setExpiration(day); void load(day); }}>{day}</button>)}</div>}
         <section className="panel"><div className="table-scroll capture-table"><table><thead><tr>{keys.map(key => <th key={key}>{key.replaceAll('_', ' ')}</th>)}</tr></thead><tbody>{result.rows.slice(0, 100).map((row, i) => <tr key={i}>{keys.map(key => <td key={key}>{cell(row[key])}</td>)}</tr>)}</tbody></table>{!result.rows.length && <p className="empty-small">The provider returned no contracts.</p>}</div><p className="retention">Preview: first 100 records. Downloads contain every captured record.</p></section>

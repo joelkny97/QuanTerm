@@ -90,6 +90,8 @@ def _cross(direction: int) -> Callable[..., pd.Series]:
 # Company data (point in time, for the instrument being evaluated): see quanterm/research/company.py.
 FUNDAMENTAL_METRICS = ('pe_ttm', 'ps_ttm', 'pb', 'earnings_yield', 'fcf_yield', 'gross_margin', 'operating_margin', 'net_margin', 'roe',
                        'debt_to_equity', 'revenue_growth_yoy', 'eps_growth_yoy', 'market_cap', 'revenue_ttm', 'net_income_ttm', 'eps_diluted_ttm')
+OPTION_METRICS = ('atm_iv_30', 'atm_iv_90', 'term_slope', 'skew_25d', 'put_call_volume', 'put_call_oi', 'gamma_exposure', 'delta_exposure',
+                  'realized_vol_20', 'iv_rv_spread')
 EVENT_KINDS = ('earnings', 'dividend', 'split', 'management_change', 'acquisition', 'material_agreement', 'restatement', 'quarterly_report', 'annual_report')
 COMPANY_KEY = '__company__'
 
@@ -125,6 +127,8 @@ BLOCKS: Dict[str, BlockType] = {block.op: block for block in (
     # Company data
     BlockType('fundamental', 'Fundamental', 'company', 'series', (Param('metric', 'choice', 'pe_ttm', label='Metric', choices=FUNDAMENTAL_METRICS),), takes_input=False,
               description='Point-in-time fundamental or valuation ratio of this instrument; a filing counts from the day after it was filed.'),
+    BlockType('options_metric', 'Options metric', 'company', 'series', (Param('metric', 'choice', 'atm_iv_30', label='Metric', choices=OPTION_METRICS),), takes_input=False,
+              description='Options-implied metric of this instrument (IV, skew, put/call, gamma exposure) from daily chain captures; history starts when capture starts.'),
     BlockType('days_since_event', 'Sessions since event', 'company', 'series', (Param('event', 'choice', 'earnings', label='Event', choices=EVENT_KINDS),), takes_input=False,
               description='Sessions since the latest event of this kind (0 on its reaction session).'),
     BlockType('event_window', 'Within N sessions of event', 'company', 'bool',
@@ -284,8 +288,9 @@ def evaluate(pipeline: Mapping[str, Any], frame: pd.DataFrame, panel: Optional[M
             company = (panel or {}).get(COMPANY_KEY)
             if company is None:
                 raise ValueError(f'block "{spec["id"]}" needs company data (fundamentals/events); it loads automatically in the research lab and backtests')
-            if spec['op'] == 'fundamental':
-                values[spec['id']] = company[f"fa:{params['metric']}"].reindex(frame.index).astype(float)
+            if spec['op'] in ('fundamental', 'options_metric'):
+                prefix = 'fa' if spec['op'] == 'fundamental' else 'om'
+                values[spec['id']] = company[f"{prefix}:{params['metric']}"].reindex(frame.index).astype(float)
             else:
                 since = company[f"ev:{params['event']}"].reindex(frame.index).astype(float)
                 values[spec['id']] = since if spec['op'] == 'days_since_event' else (since <= params['sessions']) & since.notna()
@@ -348,11 +353,13 @@ def positions(pipeline: Mapping[str, Any], values: pd.DataFrame) -> pd.Series:
 
 
 def company_needs(pipeline: Mapping[str, Any]) -> Dict[str, set]:
-    """Company data a pipeline reads: {'metrics': {...}, 'events': {...}} (empty sets when none)."""
-    need: Dict[str, set] = {'metrics': set(), 'events': set()}
+    """Company data a pipeline reads: {'metrics', 'events', 'options'} sets (empty when none)."""
+    need: Dict[str, set] = {'metrics': set(), 'events': set(), 'options': set()}
     for spec in pipeline.get('blocks', []):
         if spec['op'] == 'fundamental':
             need['metrics'].add(spec['params']['metric'])
+        elif spec['op'] == 'options_metric':
+            need['options'].add(spec['params']['metric'])
         elif spec['op'] in ('days_since_event', 'event_window'):
             need['events'].add(spec['params']['event'])
     return need

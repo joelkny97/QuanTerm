@@ -45,7 +45,7 @@ VALUE = {'kind': 'pipeline', 'blocks': [
 
 def test_needs_and_validation() -> None:
     pipeline = validate({key: value for key, value in VALUE.items() if key != 'kind'})
-    assert company_needs(pipeline) == {'metrics': {'pe_ttm'}, 'events': {'earnings'}}
+    assert company_needs(pipeline) == {'metrics': {'pe_ttm'}, 'events': {'earnings'}, 'options': set()}
     with pytest.raises(ValueError, match='metric must be one of'):
         validate({'blocks': [{'id': 'x', 'op': 'fundamental', 'params': {'metric': 'astrology'}}]})
 

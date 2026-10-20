@@ -149,10 +149,10 @@ def research_backtest(
     if needed:
         from .context import load as load_context
         frames, provenance = load_context(needed, decisions, supplied=context, fetch=fetch)
-    if company['metrics'] or company['events']:
+    if any(company.values()):
         from .company import COMPANY_KEY, company_frame
         frames[COMPANY_KEY] = company_frame(config.symbol, decisions, company, price_rows=rows, **(company_sources or {}))
-        provenance.append({'symbol': config.symbol, 'source': 'company data', 'metrics': sorted(company['metrics']), 'events': sorted(company['events'])})
+        provenance.append({'symbol': config.symbol, 'source': 'company data', **{key: sorted(values) for key, values in company.items()}})
     if frames:
         strategy.set_context(frames)
     result = run_backtest(
@@ -188,7 +188,7 @@ def research_backtest(
                 EVALUATION_NOTES[result.evaluation],
                 *([f"reads {', '.join(item['symbol'] for item in provenance if item.get('source') != 'company data')}: each bar is visible only once its session has closed "
                    "(venue close or provider availability), aligned to this instrument's decision times"] if any(item.get('source') != 'company data' for item in provenance) else []),
-                *(["company data: fundamentals count from the day after filing; events from their reaction session"] if company['metrics'] or company['events'] else []),
+                *(["company data: fundamentals count from the day after filing; events from their reaction session; options metrics from their capture time"] if any(company.values()) else []),
                 "session dates use configured timezone and 09:30–16:00 unless explicit times supplied",
                 "exchange holidays, missing sessions and early closes are not inferred",
                 "close decisions fill no earlier than the next supplied session open",

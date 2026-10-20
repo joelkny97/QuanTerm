@@ -48,7 +48,12 @@ def synthetic_context() -> Context:
         return pd.DataFrame({'session': [day.date().isoformat() for day in sessions], 'type': 'earnings', 'timing': 'after_close',
                              'eps_reported': 2.0, 'surprise': np.where(np.arange(len(sessions)) % 2 == 0, 0.05, -0.05)})
 
-    base.fundamentals, base.events = fundamentals, events
+    def options(symbol: str, index: pd.DatetimeIndex, metrics=None) -> pd.DataFrame:
+        index = pd.DatetimeIndex(index)
+        wave = np.sin(np.arange(len(index)) / 20)
+        return pd.DataFrame({'atm_iv_30': 0.25 + 0.05 * wave, 'skew_25d': 0.04 + 0.01 * wave, 'put_call_volume': 0.8 + 0.2 * wave, 'iv_rv_spread': 0.02 * wave}, index=index)
+
+    base.fundamentals, base.events, base.options = fundamentals, events, options
     return base
 
 

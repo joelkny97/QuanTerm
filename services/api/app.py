@@ -61,7 +61,7 @@ def create_app(job_service: Optional[JobQueue] = None, market_data: Optional[Yah
     definitions = StrategyStore(database)
     data_hub = hub if hub is not None else ResearchDataHub()
     history = HistoryService(data_hub)
-    app.register_blueprint(fundamentals_routes(history, fundamentals, events))
+    app.register_blueprint(fundamentals_routes(history, fundamentals, events, database))
     app.register_blueprint(signal_routes(database, history, live))
     database.seed_watchlist()
     jobs = job_service if job_service is not None else make_jobs(database, 'research', on_complete=database.save_run)

@@ -86,12 +86,13 @@ class Context:
     load_model: Any = None  # load a registered ML model artifact by ID
     fundamentals: Any = None
     events: Any = None
+    options: Any = None  # options(symbol, index) → point-in-time options metrics (IV, skew, put/call, gamma exposure)
 
     @classmethod
     def default(cls) -> 'Context':
         from quanterm.ml.registry import load_artifact
         from quanterm.research import blocks, stats
-        return cls(blocks=blocks, stats=stats, load_model=load_artifact, fundamentals=_fundamentals, events=_events)
+        return cls(blocks=blocks, stats=stats, load_model=load_artifact, fundamentals=_fundamentals, events=_events, options=_options)
 
 
 _MEMO: Dict[tuple, Any] = {}
@@ -121,6 +122,18 @@ def _fundamentals(symbol: str, index: pd.DatetimeIndex, metrics: Optional[tuple]
     if target.isin(cached.index).all():
         return cached.loc[target]
     return cached.reindex(cached.index.union(target)).ffill().reindex(target)
+
+
+def _options(symbol: str, index: pd.DatetimeIndex, metrics: Optional[tuple] = None) -> pd.DataFrame:
+    from quanterm.options.service import OptionsMetricsService
+    from quanterm.research.context import session_times
+    from quanterm.tasks.worker import worker_store
+    index = pd.DatetimeIndex(index)
+    dates = pd.DatetimeIndex([stamp.tz_convert(None).normalize() if stamp.tzinfo else stamp.normalize() for stamp in index])
+    service = _memo(('options-service',), lambda: OptionsMetricsService(worker_store()))
+    frame = service.daily(symbol, session_times(dates, symbol), metrics)
+    frame.index = index
+    return frame
 
 
 def _events(symbol: str, index: pd.DatetimeIndex, types: tuple = ('earnings',)) -> pd.DataFrame:

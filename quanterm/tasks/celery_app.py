@@ -36,7 +36,8 @@ def create_celery(broker: Optional[str] = None) -> Celery:
         beat_schedule={'prune-job-records': {'task': 'quanterm.prune_jobs', 'schedule': 24 * 3600},
                        # Daily strategies only change after a session completes; checking every few minutes is cheap
                        # (cached history, one signal per session) and keeps latency low after each close.
-                       'evaluate-live-signals': {'task': 'quanterm.evaluate_signals', 'schedule': float(os.environ.get('QUANTERM_SIGNAL_EVERY', 300))}},
+                       'evaluate-live-signals': {'task': 'quanterm.evaluate_signals', 'schedule': float(os.environ.get('QUANTERM_SIGNAL_EVERY', 300))},
+                       'capture-options-metrics': {'task': 'quanterm.capture_options', 'schedule': 1800.0}},
     )
     publisher = EventPublisher(url)
 
@@ -51,6 +52,12 @@ def create_celery(broker: Optional[str] = None) -> Celery:
         from quanterm.tasks.worker import worker_store
         publisher = EventPublisher(broker_url())
         return len(LiveSignals(worker_store(), publish=publisher.publish).run_due())
+
+    @app.task(name='quanterm.capture_options')
+    def capture_options() -> int:
+        from quanterm.options.service import OptionsMetricsService
+        from quanterm.tasks.worker import worker_store
+        return len(OptionsMetricsService(worker_store()).capture_due())
 
     @app.task(name='quanterm.prune_jobs')
     def prune_jobs() -> int:
