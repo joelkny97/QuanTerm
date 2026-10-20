@@ -95,3 +95,29 @@ def test_fred_values_are_first_releases_usable_after_publication(monkeypatch) ->
     assert [day.date().isoformat() for day in frame.index] == ['2024-02-14', '2024-03-13'], 'research sees CPI when it was published'
     assert release_lag(['2024-01-01', '2024-02-01', '2024-03-01', '2024-04-01']) == 60
     assert release_lag(['2024-01-02', '2024-01-03', '2024-01-04', '2024-01-05']) == 1
+
+
+def test_research_lab_sees_other_markets_only_after_they_close() -> None:
+    from quanterm.research.context import point_in_time_panel
+    from quanterm.research.frame import frame_from_rows
+    days = ['2024-03-04', '2024-03-05', '2024-03-06']
+    bars = lambda symbol: frame_from_rows([dict(symbol=symbol, timestamp=day, open=i + 1.0, high=i + 1.0, low=i + 1.0, close=i + 1.0, volume=1.0) for i, day in enumerate(days)])
+    panel = {'7203.T': bars('7203.T'), 'SPY': bars('SPY')}
+    from_tokyo = point_in_time_panel(panel, '7203.T')
+    assert np.isnan(from_tokyo['SPY']['close'].iloc[0]) and from_tokyo['SPY']['close'].tolist()[1:] == [1.0, 2.0], 'New York closes after Tokyo: one session later'
+    from_new_york = point_in_time_panel(panel, 'SPY')
+    assert from_new_york['7203.T']['close'].tolist() == [1.0, 2.0, 3.0], 'Tokyo closed earlier the same day'
+
+
+def test_research_lab_and_backtest_agree_on_cross_instrument_signals() -> None:
+    from quanterm.research import lab
+    primary, market = series('AAA', seed=2), series('SPY', seed=3)
+    data = {'AAA': primary, 'SPY': market}
+    request = lab.validate_evaluate({'instruments': ['AAA', 'SPY'], 'pipeline': {key: value for key, value in RATIO.items() if key != 'kind'},
+                                     'start': primary[0]['timestamp'], 'end': primary[-1]['timestamp']})
+    research = lab.run_evaluate(request, store=None, fetch=lambda symbol, start, end: {'rows': data[symbol], 'source': 'test'})
+    lab_positions = [value for value in research['results'][0]['position']]
+    report = research_backtest(primary, ResearchConfig('AAA', strategy_definition=RATIO), context={'SPY': market})
+    by_day = {signal['decision_time'][:10]: signal['target_weight'] for signal in report['signals']}
+    compared = [(lab_positions[i], by_day[row['timestamp']]) for i, row in enumerate(primary) if row['timestamp'] in by_day and lab_positions[i] is not None]
+    assert compared and all(a == b for a, b in compared)

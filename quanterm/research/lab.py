@@ -8,6 +8,7 @@ import pandas as pd
 
 from . import blocks as block_registry
 from .diagnostics import _series, clean, correlation, diagnose
+from .context import point_in_time_panel
 from .frame import closes, load_panel, parse_instruments
 from .stats import TESTS, run_test
 
@@ -77,7 +78,8 @@ def run_evaluate(request: Dict[str, Any], *, store: Any, fetch: Callable = defau
     results = []
     for index, (symbol, frame) in enumerate(panel.items()):
         progress(0.5 + 0.4 * index / len(panel), f'evaluating {symbol}')
-        values = block_registry.evaluate(pipeline, frame, panel)
+        # Other instruments are seen as of this instrument's close (no cross-exchange lookahead).
+        values = block_registry.evaluate(pipeline, frame, point_in_time_panel(panel, symbol))
         overlays, panes, conditions = [], [], []
         for spec in pipeline['blocks']:
             block = block_registry.BLOCKS[spec['op']]
@@ -102,6 +104,7 @@ def run_evaluate(request: Dict[str, Any], *, store: Any, fetch: Callable = defau
     return {'kind': 'evaluate', 'as_of': datetime.now(timezone.utc).isoformat(), 'pipeline': pipeline, 'results': results,
             'correlation': correlation(closes(panel)) if len(panel) > 1 else None,
             'assumptions': ['Signals use completed daily bars; diagnostics apply positions from the next bar (close to close, no costs).',
+                            'Other instruments are seen as of each instrument\'s own close: a later-closing market\'s same-day bar appears the next session.',
                             'Use the backtest lab for next-open fills, commissions and slippage.']}
 
 
@@ -143,7 +146,7 @@ def run_custom(request: Dict[str, Any], *, store: Any, fetch: Callable = default
     primary = request['instruments'][0]['symbol']
     cls = loader.get(request['key'])
     strategy = cls(cls.build_params(request['params']))
-    panel = Panel(panel_frames, primary)
+    panel = Panel(point_in_time_panel(panel_frames, primary), primary)
     progress(0.6, f'running {cls.name or cls.__name__}')
     strategy.fit(panel)
     weights = strategy.signals(panel)

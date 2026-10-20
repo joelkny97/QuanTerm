@@ -22,6 +22,7 @@ _Last updated: 2026-10-19 · branch `redesign/phase-1-shell` (not pushed, not me
 | 7c Live signals (armed strategies, signal store, stream loop + Celery beat, Signals page, home feed) | see git log | done |
 | 7d Backtest Signals tab (per-decision forward returns) and config rail (built-in, saved, SDK module, ML model) | see git log | done |
 | 7e Portfolio backtests (cross-sectional weights, rebalancing, attribution, SDK PortfolioStrategy) | see git log | done |
+| 8a Research lab / ML panels aligned point in time across exchanges | see git log | done |
 
 Working tree was clean at handoff. Test status at `bf693fa`: backend 320 passed / 1 skipped;
 frontend unit 19/19; Playwright 31/31.
@@ -119,7 +120,6 @@ Open follow-ups:
 - Portfolio universes across exchange time zones, point-in-time index membership (survivorship), and
   delistings; arming portfolio strategies live.
 - Declarative research blocks for fundamentals/events (SDK covers them today).
-- Research lab frames still align cross-exchange instruments by date label (backtests are strict).
 - Yahoo crumb endpoint blocks Options/quoteSummary from some networks.
 
 ## Known limitations / follow-ups

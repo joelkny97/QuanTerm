@@ -89,3 +89,28 @@ def load(symbols: Iterable[str], decisions: pd.DatetimeIndex, *, supplied: Optio
         frames[symbol] = available_frame(rows, symbol)
         provenance.append({'symbol': symbol, 'source': source, 'bars': len(rows), 'sha256': digest(rows), 'adjusted': has_actions(rows)})
     return align(frames, decisions), provenance
+
+
+def session_times(dates: pd.DatetimeIndex, symbol: str) -> pd.DatetimeIndex:
+    """When each session-dated row of ``symbol`` became available: the session date at its venue's close (UTC)."""
+    zone, close = _availability_rule(symbol)
+    return pd.DatetimeIndex([pd.Timestamp(datetime.combine(day.date(), close, zone)).tz_convert('UTC') for day in dates])
+
+
+def point_in_time_panel(panel: Mapping[str, pd.DataFrame], primary: str) -> Dict[str, pd.DataFrame]:
+    """Research frames as seen from ``primary``'s decisions: every other instrument shows only rows that had
+    closed by the primary's session close, re-indexed onto the primary's session dates."""
+    base = panel[primary]
+    decisions = session_times(base.index, primary)
+    out: Dict[str, pd.DataFrame] = {}
+    for symbol, frame in panel.items():
+        if symbol == primary:
+            out[symbol] = frame
+            continue
+        timed = frame.copy()
+        timed.index = session_times(frame.index, symbol)
+        timed = timed[~timed.index.duplicated(keep='last')].sort_index()
+        aligned = align({symbol: timed}, decisions)[symbol]
+        aligned.index = base.index
+        out[symbol] = aligned
+    return out
