@@ -11,12 +11,12 @@ export default function MarketsPage() {
     <PageHeading eyebrow="Markets" title="Global markets" description="World indices, cross-asset prices, your watchlist and paper portfolio. Press ⌘K and type a symbol, e.g. AAPL <GO>.">
       <div className="export-controls"><Link className="secondary" href="/backtest">New backtest</Link><Link className="secondary" href="/portfolio">Paper portfolio</Link></div>
     </PageHeading>
+    <TopNews />
     <Suspense fallback={<p className="fineprint">Loading markets…</p>}>
       <MarketsBoard>
         <div className="span-4"><PortfolioSnapshot /></div>
         <div className="span-4"><RecentReports /></div>
         <div className="span-4"><SignalFeed /></div>
-        <div className="span-8"><TopNews /></div>
       </MarketsBoard>
     </Suspense>
   </div>;

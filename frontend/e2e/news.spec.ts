@@ -11,6 +11,9 @@ test('the markets home shows top news with links and trending tickers', async ({
     trending: { TSLA: 4 }, industries: { autos_ev: 2 }, errors: {}, sources: ['CNBC'] } }));
   await page.goto('/');
   const panel = page.locator('section.panel').filter({ hasText: 'Top news' });
+  const newsTop = await panel.boundingBox();
+  const boardTop = await page.locator('.home-grid').first().boundingBox();
+  expect(newsTop!.y).toBeLessThan(boardTop!.y);
   await expect(panel.getByRole('link', { name: 'Tesla rallies 3% on delivery beat' })).toHaveAttribute('href', 'https://example.com/m1');
   await expect(panel.getByText('▲3%')).toBeVisible();
   await panel.getByRole('link', { name: '$TSLA · 4' }).click();

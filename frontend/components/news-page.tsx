@@ -95,8 +95,8 @@ export function NewsPage() {
 export function TopNews() {
   const [data, setData] = useState<{ items: NewsItem[]; trending: Record<string, number>; industries: Record<string, number> } | null>(null);
   const [failed, setFailed] = useState(false);
-  useEffect(() => { api<{ items: NewsItem[]; trending: Record<string, number>; industries: Record<string, number> }>('v1/news/market?limit=12').then(setData).catch(() => setFailed(true)); }, []);
-  return <Panel title="Top news" subtitle="CNBC, MarketWatch, Nasdaq, Seeking Alpha, Google News" actions={<Link className="text-link" href="/data/news">News & social →</Link>}>
+  useEffect(() => { api<{ items: NewsItem[]; trending: Record<string, number>; industries: Record<string, number> }>('v1/news/market?limit=10').then(setData).catch(() => setFailed(true)); }, []);
+  return <Panel className="top-news" title="Top news" subtitle="CNBC, MarketWatch, Nasdaq, Seeking Alpha, Google News" actions={<Link className="text-link" href="/data/news">News & social →</Link>}>
     {data ? <>
       {Object.keys(data.trending).length > 0 && <div className="news-tags wrap trending">{Object.entries(data.trending).map(([ticker, count]) => <Link key={ticker} className="chip" href={`/data/news?symbol=${ticker}`}>${ticker} · {count}</Link>)}</div>}
       <ul className="news-list compact">{data.items.map(item => <NewsItemRow key={item.id} item={item} />)}</ul>
