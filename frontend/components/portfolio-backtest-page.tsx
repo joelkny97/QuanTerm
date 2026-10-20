@@ -1,5 +1,6 @@
 "use client";
 
+import Link from 'next/link';
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import { api, pause } from '../lib/api';
 import { dateUTC, errorMessage, money, percent, tone } from '../lib/format';
@@ -25,6 +26,8 @@ export function PortfolioBacktestPage() {
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [armed, setArmed] = useState('');
+  const [lastRequest, setLastRequest] = useState<Record<string, unknown> | null>(null);
   const abort = useRef<AbortController | null>(null);
 
   useEffect(() => {
@@ -49,7 +52,9 @@ export function PortfolioBacktestPage() {
     setBusy(true); setError(''); setStatus('Submitting portfolio backtest…');
     try {
       const definition = module ? { kind: 'custom', key: module.key, params } : { kind: strategy, params };
-      const job = await api<Job>('v1/research/portfolio', { method: 'POST', signal: controller.signal, body: JSON.stringify({ universe: symbols, strategy: definition, rebalance, start, end, ...(benchmark ? { benchmark } : {}), ...costs }) });
+      const portfolio = { universe: symbols, strategy: definition, rebalance, ...(benchmark ? { benchmark } : {}), ...costs };
+      setLastRequest(portfolio); setArmed('');
+      const job = await api<Job>('v1/research/portfolio', { method: 'POST', signal: controller.signal, body: JSON.stringify({ ...portfolio, start, end }) });
       for (let attempt = 0; attempt < 600; attempt++) {
         const state = await api<Job & { result?: PortfolioReport }>(`v1/research/jobs/${job.id}`, { signal: controller.signal });
         if (state.status === 'succeeded' && state.result) { setReport(state.result); setStatus('Run complete'); return; }
@@ -60,6 +65,14 @@ export function PortfolioBacktestPage() {
       throw new Error('The run is taking long; check Recent jobs later.');
     } catch (failure) { if (!controller.signal.aborted) { setError(errorMessage(failure, 'Unable to run the portfolio backtest.')); setStatus(''); } }
     finally { if (!controller.signal.aborted) setBusy(false); }
+  }
+
+  async function armLive() {
+    if (!lastRequest || !report) return;
+    try {
+      const result = await api<{ name: string; latest: { action: string } | null }>('v1/signals/armed', { method: 'POST', body: JSON.stringify({ name: `${report.manifest.strategy_label} · ${(lastRequest.universe as string[]).length} names`, portfolio: lastRequest }) });
+      setArmed(`${result.name} armed · latest: ${result.latest?.action ?? 'no decision yet'}`);
+    } catch (failure) { setError(errorMessage(failure, 'Unable to arm this portfolio.')); }
   }
 
   const paramSpecs = module ? module.params.map(param => ({ name: param.name, kind: param.kind })) : Object.entries(builtin?.params ?? {}).map(([name, value]) => ({ name, kind: typeof value === 'boolean' ? 'bool' : 'int' }));
@@ -93,6 +106,7 @@ export function PortfolioBacktestPage() {
     <div className="results-column">
       {error && <ErrorBanner title="Portfolio backtest failed" onDismiss={() => setError('')}>{error}</ErrorBanner>}
       <div className={`run-progress ${busy ? 'is-running' : ''}`} role="status" aria-live="polite">{busy && <span className="spinner" />}{status || (report ? `${report.manifest.sessions} sessions · ${report.manifest.strategy_label}` : 'Choose a universe and a strategy.')}</div>
+      {report && lastRequest && <div className="export-controls"><button className="secondary" onClick={() => void armLive()}>Arm live</button>{armed && <p className="fineprint" role="note">{armed}. <Link href="/signals">View live signals →</Link></p>}</div>}
       {report ? <>
         <div className="metrics-grid">
           <KpiTile label="Total return" value={percent(report.metrics.total_return)} detail={`${report.manifest.benchmark} ${percent(report.benchmark_metrics.total_return)}`} tone={tone(report.metrics.total_return) || 'positive'} />

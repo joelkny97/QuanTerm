@@ -324,6 +324,10 @@ def portfolio_backtest(request: Mapping[str, Any], *, store: Any = None, fetch: 
     # Per-name P&L (price moves, fills, fees) sums with borrow cost to the change in equity.
     contributions = sorted(({'symbol': symbol, 'pnl': float(value)} for symbol, value in result['pnl'].items()), key=lambda item: -item['pnl'])
     latest = weights.dropna(how='all')
+    decided = [i for i in np.flatnonzero(mask) if weights.iloc[i].notna().any()]
+    last_decision = ({'timestamp': index[decided[-1]].isoformat(),
+                      'weights': {symbol: round(float(value), 6) for symbol, value in weights.iloc[decided[-1]].items() if np.isfinite(value) and value}}
+                     if decided else None)
     from quanterm.research.workflow import _json_value
     return _json_value({
         'kind': 'portfolio',
@@ -345,4 +349,6 @@ def portfolio_backtest(request: Mapping[str, Any], *, store: Any = None, fetch: 
         'holdings': result['holdings'], 'fills': result['fills'][-2000:], 'fill_count': len(result['fills']), 'contributions': contributions,
         'latest_weights': {symbol: round(float(value), 6) for symbol, value in latest.iloc[-1].items() if np.isfinite(value) and value} if len(latest) else {},
         'final_positions': result['final'],
+        'last_session': index[-1].isoformat(),
+        'last_rebalance': last_decision,
     })

@@ -114,3 +114,27 @@ def test_stream_loop_broadcasts_new_signals() -> None:
 
     asyncio.run(scenario())
     assert sent == [{'type': 'signal', 'armed_id': 'a', 'symbol': 'TEST', 'action': 'enter long'}]
+
+
+def test_portfolio_strategies_arm_and_emit_rebalance_instructions(tmp_path) -> None:
+    from quanterm.live.signals import portfolio_action, weight_changes
+    reports = iter([
+        {'last_session': '2025-05-30T00:00:00+00:00', 'last_rebalance': {'timestamp': '2025-05-30T00:00:00+00:00', 'weights': {'AAA': 0.5, 'BBB': 0.5}}},
+        {'last_session': '2025-06-02T00:00:00+00:00', 'last_rebalance': {'timestamp': '2025-05-30T00:00:00+00:00', 'weights': {'AAA': 0.5, 'BBB': 0.5}}},
+        {'last_session': '2025-06-30T00:00:00+00:00', 'last_rebalance': {'timestamp': '2025-06-30T00:00:00+00:00', 'weights': {'AAA': 0.7, 'CCC': 0.3}}},
+    ])
+    seen = []
+    service = LiveSignals(ResearchStore(str(tmp_path / 'p.sqlite3')), portfolio=lambda request: (seen.append(request), next(reports))[1],
+                          clock=lambda: datetime(2025, 6, 30, tzinfo=timezone.utc))
+    armed = service.arm({'portfolio': {'universe': ['AAA', 'BBB', 'CCC'], 'strategy': {'kind': 'momentum', 'params': {'top_n': 2}}, 'rebalance': 'monthly'}})
+    assert armed['kind'] == 'portfolio' and armed['symbol'] == 'AAA+2' and armed['latest']['action'] == 'rebalance'
+    assert [change['action'] for change in armed['latest']['changes']] == ['buy', 'buy']
+    assert seen[0]['universe'] == ['AAA', 'BBB', 'CCC'] and seen[0]['end'] == '2025-06-30'
+    held = service.run(armed['id'])
+    assert held['action'] == 'hold' and not held['changes']
+    rebalance = service.run(armed['id'])
+    assert rebalance['action'] == 'rebalance'
+    assert [(c['symbol'], c['action']) for c in rebalance['changes']] == [('AAA', 'increase'), ('BBB', 'sell'), ('CCC', 'buy')]
+    assert portfolio_action(None, [], fresh=True) == 'warming up' and weight_changes({'A': 0.5}, {'A': 0.5}) == []
+    with pytest.raises(ValueError, match='2–30 symbols'):
+        service.arm({'portfolio': {'universe': ['AAA']}})

@@ -34,6 +34,11 @@ test('portfolio backtest submits the universe and shows weights, attribution and
   await expect(page.getByRole('figure', { name: 'Portfolio equity' })).toBeVisible();
   await expect(page.getByRole('cell', { name: '60.0%' })).toBeVisible();
   await expect(page.getByRole('cell', { name: '$20,000.00' })).toBeVisible();
+  let armed: Record<string, unknown> = {};
+  await page.route('**/api/v1/signals/armed', route => { armed = route.request().postDataJSON(); return route.fulfill({ status: 201, json: { id: 'f'.repeat(32), name: 'Momentum · 3 names', latest: { action: 'rebalance' } } }); });
+  await page.getByRole('button', { name: 'Arm live' }).click();
+  await expect(page.getByText(/armed · latest: rebalance/)).toBeVisible();
+  expect(armed).toMatchObject({ portfolio: { universe: ['AAA', 'BBB', 'CCC'], rebalance: 'weekly' } });
   await page.getByText('Assumptions & data').click();
   await expect(page.getByText(/survivorship bias/)).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

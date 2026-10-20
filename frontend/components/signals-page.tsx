@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { api } from '../lib/api';
 import { errorMessage, price } from '../lib/format';
 import { useStreamEvents } from '../lib/market-socket';
-import { actionTone, positionLabel, type ArmedStrategy, type LiveSignal } from '../lib/signals';
+import { actionTone, changesLabel, targetLabel, type ArmedStrategy, type LiveSignal } from '../lib/signals';
 import { EmptyState, ErrorBanner } from './ui/feedback';
 import { Panel } from './ui/panel';
 
@@ -32,12 +32,12 @@ export function SignalsPage() {
 
   return <div className="results-column">
       {error && <ErrorBanner title="Signals request failed" onDismiss={() => setError('')}>{error}</ErrorBanner>}
-      <Panel title="Armed strategies" subtitle="Evaluated on each completed daily bar · same engine as the backtest" actions={<Link className="text-link" href="/backtest">Arm from a backtest →</Link>}>
+      <Panel title="Armed strategies" subtitle="Evaluated on each completed daily bar · same engine as the backtest" actions={<Link className="text-link" href="/backtest">Arm from a backtest or portfolio backtest →</Link>}>
         {armed && armed.length ? <div className="table-scroll"><table><thead><tr><th>Strategy</th><th>Symbol</th><th>Target</th><th>Last action</th><th>Session</th><th>Status</th><th /></tr></thead>
           <tbody>{armed.map(item => <tr key={item.id}>
             <td className="text">{item.name}{item.last_error && <small className="error" title={item.last_error}> · last check failed</small>}</td>
             <td>{item.symbol}</td>
-            <td>{positionLabel(item.latest?.target_weight)}</td>
+            <td className="text">{targetLabel(item.latest)}</td>
             <td className={actionTone(item.latest?.action ?? '')}>{item.latest?.action ?? '—'}</td>
             <td>{item.latest?.session ?? '—'}</td>
             <td><span className="subtle-badge">{item.status}</span></td>
@@ -52,7 +52,7 @@ export function SignalsPage() {
       <Panel title="Signal feed" subtitle="One entry per strategy and session; the target applies from the next open">
         {feed.length ? <div className="table-scroll"><table><thead><tr><th>Session</th><th>Strategy</th><th>Symbol</th><th>Action</th><th>Target</th><th>Close</th><th>Reason</th></tr></thead>
           <tbody>{feed.map(signal => <tr key={signal.id}><td>{signal.session}</td><td className="text">{signal.name}</td><td>{signal.symbol}</td>
-            <td className={actionTone(signal.action)}>{signal.action}</td><td>{positionLabel(signal.target_weight)}</td><td>{price(signal.close)}</td><td className="text muted">{signal.reason}</td></tr>)}</tbody></table></div>
+            <td className={actionTone(signal.action)}>{signal.action}</td><td className="text">{targetLabel(signal)}</td><td>{price(signal.close)}</td><td className="text muted">{signal.kind === 'portfolio' && signal.changes?.length ? changesLabel(signal) : signal.reason}</td></tr>)}</tbody></table></div>
           : <p className="empty-small">Signals appear here as sessions complete.</p>}
         <p className="retention">Signals are research output, not orders: nothing is sent to a broker. The stream service checks armed strategies every few minutes (QUANTERM_SIGNAL_EVERY).</p>
       </Panel>
@@ -67,7 +67,7 @@ export function SignalFeed() {
   useStreamEvents(useCallback(event => { if (event.type === 'signal') load(); }, [load]));
   return <Panel title="Live signals" actions={<Link className="text-link" href="/signals">Signals →</Link>}>
     {feed && feed.length ? <div className="table-scroll"><table><thead><tr><th>Session</th><th>Symbol</th><th>Action</th><th>Target</th></tr></thead>
-      <tbody>{feed.map(signal => <tr key={signal.id}><td>{signal.session}</td><td>{signal.symbol}</td><td className={actionTone(signal.action)}>{signal.action}</td><td>{positionLabel(signal.target_weight)}</td></tr>)}</tbody></table></div>
+      <tbody>{feed.map(signal => <tr key={signal.id}><td>{signal.session}</td><td>{signal.symbol}</td><td className={actionTone(signal.action)}>{signal.action}</td><td className="text">{targetLabel(signal)}</td></tr>)}</tbody></table></div>
       : <p className="empty-small">{feed ? 'Arm a strategy from the backtest lab to see its signals here.' : 'Loading…'}</p>}
   </Panel>;
 }
