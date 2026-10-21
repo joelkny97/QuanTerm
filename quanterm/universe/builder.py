@@ -50,6 +50,9 @@ MAX_UNIVERSE = 60
 FRONTIER = 15
 BENCHMARK = 'SPY'
 FRESH_DAYS = 7
+# Per-symbol steps and how long a symbol's result stays fresh (days): a rebuild only runs a step for symbols it has not built
+# recently, so symbols already in the graph are not fetched and written again.
+SYMBOL_STEPS = {'profiles': 7, 'fundamentals': 7, 'leadership': 7, 'annual': 7, 'events': 7, 'prices': 1, 'news': 1, 'options': 1}
 SIC_DIVISIONS = [(100, 999, 'Agriculture, forestry & fishing'), (1000, 1499, 'Mining'), (1500, 1799, 'Construction'), (2000, 3999, 'Manufacturing'),
                  (4000, 4999, 'Transportation, communications & utilities'), (5000, 5199, 'Wholesale trade'), (5200, 5999, 'Retail trade'),
                  (6000, 6799, 'Finance, insurance & real estate'), (7000, 8999, 'Services'), (9100, 9729, 'Public administration')]
@@ -58,6 +61,13 @@ ETFS = {'SPY', 'QQQ', 'IWM', 'DIA', 'XLK', 'XLF', 'XLE', 'XLV', 'XLY', 'XLP', 'X
 ENTITY_WORDS = re.compile(r'\b(LLC|L\.?P\.?|INC|CORP|CORPORATION|TRUST|FUND|CAPITAL|PARTNERS|HOLDINGS|MANAGEMENT|GROUP|LTD|BANK|ADVISORS|FOUNDATION|CO)\b\.?', re.I)
 STATEMENT_FIELDS = ('revenue', 'net_income', 'operating_income', 'eps_diluted', 'operating_cash_flow', 'total_assets', 'total_liabilities', 'equity', 'cash',
                     'long_term_debt', 'shares_outstanding')
+
+
+def _recent(stamp: Optional[str], days: float, now: datetime) -> bool:
+    try:
+        return bool(stamp) and now - datetime.fromisoformat(stamp) < timedelta(days=days)
+    except ValueError:
+        return False
 
 
 def slug(text: str) -> str:
@@ -146,6 +156,7 @@ class UniverseBuilder:
         self.funds = funds if funds is not None else dict(sources.FUNDS)
         self.progress = progress
         self.seeds: List[str] = []
+        self.everyone: List[str] = []  # the whole universe, for steps that compare new symbols with the ones already built
         self.refresh = False
         self._listing: Optional[Dict[str, Any]] = None
         self._matcher: Optional[sources.OrgMatcher] = None
@@ -263,17 +274,34 @@ class UniverseBuilder:
         symbols = self.universe(seeds)
         if not symbols and set(steps) - set(GLOBAL_STEPS):
             raise ValueError('nothing to build: give a symbol or add symbols to the watchlist')
-        report: Dict[str, Any] = {'universe': symbols, 'steps': {}}
+        self.everyone = symbols
+        report: Dict[str, Any] = {'universe': symbols, 'steps': {}, 'built': {}}
+        built = {key[len('meta:built:'):]: stamp for key, stamp in self.graph.aliases_with_prefix('meta:built:').items()}
+        now = datetime.now(timezone.utc)
         ordered = [step for step in STEPS if step in steps]
         for index, step in enumerate(ordered):
             self.progress(0.05 + 0.9 * index / len(ordered), f'universe: {step}')
             if step in GLOBAL_STEPS and not refresh and self._fresh(step):
                 report['steps'][step] = {'skipped': f'built within {FRESH_DAYS} days (use refresh to rebuild)'}
                 continue
+            todo = symbols
+            if step in SYMBOL_STEPS and not refresh:
+                todo = [s for s in symbols if not _recent(built.get(f'{step}:{s}'), SYMBOL_STEPS[step], now)]
+                if not todo:
+                    report['steps'][step] = {'skipped': f'all {len(symbols)} symbols built within {SYMBOL_STEPS[step]} day(s) (use refresh to rebuild)'}
+                    continue
             try:
-                report['steps'][step] = getattr(self, f'step_{step}')(symbols)
+                result = getattr(self, f'step_{step}')(todo)
                 if step in GLOBAL_STEPS:
-                    self.graph.set_meta(f'built:{step}', datetime.now(timezone.utc).isoformat())
+                    self.graph.set_meta(f'built:{step}', now.isoformat())
+                elif step in SYMBOL_STEPS:
+                    failed = {re.split(r'[: ]', error, 1)[0] for error in result.get('errors') or []}
+                    done = [s for s in todo if s not in failed]
+                    self.graph.set_metas({f'built:{step}:{s}': now.isoformat() for s in done})
+                    result = {**result, 'symbols': len(todo), 'up_to_date': len(symbols) - len(todo)}
+                    for s in done:
+                        report['built'].setdefault(s, []).append(step)
+                report['steps'][step] = result
             except Exception as exc:  # one failing source must not stop the rest
                 report['steps'][step] = {'skipped': f'{type(exc).__name__}: {exc}'[:300]}
         report['stats'] = self.graph.stats()
@@ -581,7 +609,8 @@ class UniverseBuilder:
                     continue
                 counts[{'supplier': 'suppliers', 'customer': 'customers', 'competitor': 'competitors', 'partner': 'partners'}[found['kind']]] += 1
                 batch.relate('DISCLOSES', doc, uid, confidence='medium')
-        self.graph.set_meta('frontier', json.dumps([t for t in dict.fromkeys(frontier) if t not in companies][:FRONTIER * 2]))
+        earlier = json.loads(self.graph.get_meta('frontier') or '[]')  # counterparties found by earlier builds stay queued
+        self.graph.set_meta('frontier', json.dumps([t for t in dict.fromkeys([*frontier, *earlier]) if t not in companies and t not in self.everyone][:FRONTIER * 2]))
         return {**batch.write('annual', scope={cik_uid(cik) for cik in companies.values()}), **counts, 'errors': errors[:10]}
 
     # Holdings -----------------------------------------------------------------------------------
@@ -742,16 +771,20 @@ class UniverseBuilder:
 
     def step_prices(self, symbols: List[str]) -> Dict[str, Any]:
         from statsmodels.tsa.stattools import coint
-        closes = self._closes(list(dict.fromkeys([*symbols, BENCHMARK])))
+        everyone = list(dict.fromkeys([*symbols, *self.everyone]))
+        closes = self._closes(list(dict.fromkeys([*everyone, BENCHMARK])))
         if closes.shape[1] < 2:
             return {'skipped': 'not enough price history'}
         returns = np.log(closes).diff()
         batch = Batch(self.graph)
-        names = [s for s in closes.columns if s != BENCHMARK or BENCHMARK in symbols]
+        names = [s for s in closes.columns if s != BENCHMARK or BENCHMARK in everyone]
         corr = returns[names].corr(min_periods=120)
         as_of = closes.index[-1].date().isoformat()
+        new = set(symbols)
         for i, a in enumerate(names):
             for b in names[i + 1:]:
+                if a not in new and b not in new:  # pairs of symbols built earlier keep their links
+                    continue
                 rho = corr.loc[a, b]
                 if not np.isfinite(rho) or abs(rho) < 0.5:
                     continue
@@ -822,7 +855,7 @@ class UniverseBuilder:
                 batch.entity('Security', security(a))
                 batch.entity('Security', security(b))
                 batch.relate('CO_MENTIONED', tid(a), tid(b), weight=float(count), items=count, window_days=30, confidence='medium')
-        return {**batch.write('news'), 'co_mentioned': sum(r['type'] == 'CO_MENTIONED' for r in batch.relations)}
+        return {**batch.write('news', scope={tid(s) for s in symbols}), 'co_mentioned': sum(r['type'] == 'CO_MENTIONED' for r in batch.relations)}
 
     def step_events(self, symbols: List[str]) -> Dict[str, Any]:
         from quanterm.events import EventsService
@@ -856,7 +889,7 @@ class UniverseBuilder:
                 'session', 'atm_iv_30', 'term_slope', 'skew_25d', 'put_call_volume', 'gamma_exposure', 'iv_rv_spread')}})
             batch.entity('Security', security(symbol))
             batch.relate('HAS_OPTIONS', tid(symbol), key, weight=latest.get('atm_iv_30'), as_of=latest.get('session'), confidence='high')
-        return batch.write('options')
+        return batch.write('options', scope={tid(s) for s in symbols})
 
     def step_portfolio(self, symbols: List[str]) -> Dict[str, Any]:
         from quanterm.storage.multi import MultiBookStore

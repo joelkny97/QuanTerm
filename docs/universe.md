@@ -140,6 +140,14 @@ background job (the Celery `data` queue, or the local pool). Poll it with
 - **Per-company steps:** `profiles`, `fundamentals`, `leadership`, `annual`, `prices`, `news`,
   `events`, `options`, `portfolio` and `strategies` run for the given symbols plus the watchlist,
   holdings, armed strategies and co-mentions (up to 60).
+- **Incremental:** a rebuild only runs each per-company step for symbols it hasn't built recently.
+  SEC steps (profiles, fundamentals, leadership, annual, events) stay fresh for 7 days; prices,
+  news and options for 1 day.
+  - New symbols' price correlations and co-mentions are still computed against the symbols
+    already in the graph, and only their own links are replaced.
+  - A symbol whose step failed is retried on the next build.
+  - **Refresh** ("Rebuild everything") ignores freshness. The page reports what a build did:
+    "Built 1 symbol (KO) · 5 already up to date".
 - **Caching:** filings never change, so parsed Form 4s, 10-Ks, proxies, 8-Ks, 13Fs and N-PORTs
   are cached by accession number (and parser version) in the document cache. Repeat builds only
   fetch new filings.

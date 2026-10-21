@@ -401,7 +401,9 @@ def test_builder_links_companies_people_supply_chains_funds_and_managers(tmp_pat
     graph = GraphStore(str(tmp_path / 'g.kuzu'))
     report = builder(tmp_path, graph).build(['AAPL'], steps=SEC_STEPS)
     assert all('skipped' not in result for result in report['steps'].values()), report['steps']
-    assert report['steps']['fundamentals'] == {'companies': 1, 'errors': ['KO: no facts', 'CRUS: no facts', 'PG: no facts']}, 'funds (VOO) are not companies'
+    assert report['steps']['fundamentals'] == {'companies': 1, 'errors': ['KO: no facts', 'CRUS: no facts', 'PG: no facts'], 'symbols': 5, 'up_to_date': 0}, \
+        'funds (VOO) are not companies'
+    assert set(report['built']['AAPL']) == {'profiles', 'fundamentals', 'leadership', 'annual'} and 'fundamentals' not in report['built']['KO'], 'failed symbols retry next build'
 
     apple = graph.node('cik:320193')
     assert apple['props']['industry'] == 'Electronic Computers' and apple['props']['fundamentals']['revenue'] == 416e9
@@ -578,3 +580,38 @@ def test_universe_api(tmp_path, monkeypatch) -> None:
             break
         time.sleep(0.05)
     assert state['status'] == 'succeeded' and state['result']['universe'] == ['KO'] and state['result']['refresh'] is True, state
+
+
+def test_rebuilds_only_build_symbols_not_already_in_the_graph(tmp_path) -> None:
+    graph = GraphStore(str(tmp_path / 'g.kuzu'))
+    sec = FakeSec()
+    fetched = []
+    original = sec.get
+    sec.get = lambda url, max_age: (fetched.append(url) if 'submissions' in url else None, original(url, max_age))[1]
+    history = FakeHistory()
+    store = ResearchStore(str(tmp_path / 'r.sqlite3'))
+    universe = ['AAPL', 'KO']
+
+    def build(**kwargs):
+        built = UniverseBuilder(graph, store, sec=sec, history=history, fundamentals=FakeFundamentals(), managers={}, funds={})
+        built.universe = lambda seeds=(): list(universe)
+        return built.build(['AAPL'], steps=['identity', 'profiles', 'prices'], **kwargs)
+
+    first = build()
+    assert first['steps']['profiles']['symbols'] == 2 and len(fetched) == 2 and first['built'] == {'AAPL': ['profiles', 'prices'], 'KO': ['profiles', 'prices']}
+
+    fetched.clear()
+    second = build()
+    assert second['steps']['profiles'] == {'skipped': 'all 2 symbols built within 7 day(s) (use refresh to rebuild)'} and fetched == []
+    assert second['steps']['prices']['skipped'].startswith('all 2 symbols') and second['built'] == {}
+
+    universe[:] = ['AAPL', 'KO', 'PEP', 'XOM']
+    third = build()
+    assert (third['steps']['profiles']['symbols'], third['steps']['profiles']['up_to_date']) == (2, 2), 'only the new symbols are fetched'
+    assert fetched == ['https://data.sec.gov/submissions/CIK0000077476.json'], 'PEP is new (XOM is not an SEC-listed company here)'
+    ko = {e['dst'] if e['src'] == 'ticker:KO' else e['src'] for e in graph.edges_of('ticker:KO', ['CORRELATED'])}
+    assert 'ticker:PEP' in ko, 'a new symbol is compared with the symbols already in the graph'
+
+    fetched.clear()
+    forced = build(refresh=True)
+    assert forced['steps']['profiles']['symbols'] == 4 and len(fetched) == 3, 'refresh rebuilds everything'

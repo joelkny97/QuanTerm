@@ -60,6 +60,17 @@ function Tiles({ entity }: { entity: Entity }) {
   return tiles.length ? <div className="metrics-grid">{tiles.slice(0, 4).map(([label, value, detail]) => <KpiTile key={label} label={label} value={value} detail={detail || undefined} />)}</div> : null;
 }
 
+interface BuildResult { universe: string[]; built?: Record<string, string[]>; steps: Record<string, { skipped?: string; up_to_date?: number }> }
+
+/** "Built 1 new symbol (ACME) · 5 already up to date" from a build job's result. */
+export function buildSummary(result?: BuildResult): string {
+  if (!result) return '';
+  const built = Object.keys(result.built ?? {});
+  const fresh = result.universe.length - built.length;
+  if (!built.length) return `Everything was already up to date (${result.universe.length} symbols). Tick “Rebuild everything” to refetch.`;
+  return `Built ${built.length} symbol${built.length === 1 ? '' : 's'} (${built.slice(0, 6).join(', ')}${built.length > 6 ? '…' : ''})${fresh > 0 ? ` · ${fresh} already up to date` : ''}.`;
+}
+
 export function UniversePage() {
   const router = useRouter();
   const params = useSearchParams();
@@ -78,6 +89,7 @@ export function UniversePage() {
   const [error, setError] = useState('');
   const [missing, setMissing] = useState('');
   const [refresh, setRefresh] = useState(false);
+  const [note, setNote] = useState('');
 
   const types = FILTERS.filter(item => filters.has(item[0])).flatMap(item => item[2]);
   const loadStats = useCallback(() => api<UniverseStats>('v1/universe/stats').then(setStats).catch(() => setStats(null)), []);
@@ -125,13 +137,13 @@ export function UniversePage() {
   }
 
   async function build(symbol: string) {
-    setBusy('Building universe…'); setError('');
+    setBusy('Building universe…'); setError(''); setNote('');
     try {
       const job = await api<{ id: string }>('v1/universe/build', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ symbols: symbol ? [symbol] : [], refresh }) });
       for (let attempt = 0; attempt < 600; attempt += 1) {
         await new Promise(resolve => setTimeout(resolve, 1500));
-        const state = await api<{ status: string; error: string | null; stage?: string }>(`v1/universe/jobs/${job.id}`);
-        if (state.status === 'succeeded') break;
+        const state = await api<{ status: string; error: string | null; stage?: string; result?: BuildResult }>(`v1/universe/jobs/${job.id}`);
+        if (state.status === 'succeeded') { setNote(buildSummary(state.result)); break; }
         if (state.status === 'failed' || state.status === 'cancelled') throw new Error(state.error ?? 'universe build failed');
         setBusy(state.stage?.startsWith('universe: ') ? `Building · ${state.stage.slice(10)}…` : 'Building universe…');
       }
@@ -172,7 +184,8 @@ export function UniversePage() {
       </form>
       <div className="form-body universe-build">
         <button type="button" className="text-button" disabled={!!busy} onClick={() => void build(buildSymbol)}>{busy.startsWith('Building') ? busy : buildSymbol ? `Build / refresh around ${buildSymbol}` : 'Build from watchlist'}</button>
-        <label className="check"><input type="checkbox" checked={refresh} onChange={event => setRefresh(event.target.checked)} />Refetch company list, funds and 13F managers</label>
+        <label className="check"><input type="checkbox" checked={refresh} onChange={event => setRefresh(event.target.checked)} />Rebuild everything, including symbols already in the graph</label>
+        {note && <p className="fineprint" role="status">{note}</p>}
         <p className="fineprint">From SEC EDGAR: every listed company; boards and executives (Forms 3/4/5, proxies, 8-K Item 5.02); customers, suppliers, competitors and subsidiaries (10-K); 13F managers and N-PORT fund holdings. Plus prices, news, events, options, books and strategies. Every link cites its filing.</p>
         {stats && <p className="fineprint">{stats.engine === 'neo4j' ? 'Neo4j' : 'Kùzu (embedded)'} · {compactNumber(Object.values(stats.nodes).reduce((a, b) => a + b, 0))} entities · {compactNumber(Object.values(stats.edges).reduce((a, b) => a + b, 0))} links · {compactNumber(stats.aliases)} identifiers</p>}
       </div>

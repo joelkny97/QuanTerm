@@ -308,6 +308,12 @@ class GraphStore:
         with self._connect() as conn:
             conn.execute('MERGE (a:Alias {key: $key}) SET a.target = $value', {'key': f'meta:{key}', 'value': value})
 
+    def set_metas(self, values: Mapping[str, str]) -> None:
+        rows = [{'key': f'meta:{key}', 'target': value} for key, value in values.items()]
+        with self._connect() as conn:
+            for batch in _chunks(rows):
+                conn.execute('UNWIND $rows AS row MERGE (a:Alias {key: row.key}) SET a.target = row.target', {'rows': batch})
+
     def get_meta(self, key: str) -> Optional[str]:
         with self._connect() as conn:
             rows = conn.execute('MATCH (a:Alias {key: $key}) RETURN a.target', {'key': f'meta:{key}'})

@@ -128,11 +128,13 @@ test('universe: a symbol that is not built yet can be built from the page', asyn
   await page.unroute('**/api/v1/universe/entity/**');
   await page.route('**/api/v1/universe/entity/**', route => built ? route.fulfill({ json: ENTITY }) : route.fulfill({ status: 404, json: { error: 'KO is not in the universe yet; build it first' } }));
   await page.route('**/api/v1/universe/build', route => { built = true; return route.fulfill({ status: 202, json: { id: 'b'.repeat(32), status: 'queued' } }); });
-  await page.route(`**/api/v1/universe/jobs/${'b'.repeat(32)}`, route => route.fulfill({ json: { id: 'b'.repeat(32), status: 'succeeded', stage: 'succeeded', error: null } }));
+  await page.route(`**/api/v1/universe/jobs/${'b'.repeat(32)}`, route => route.fulfill({ json: { id: 'b'.repeat(32), status: 'succeeded', stage: 'succeeded', error: null,
+    result: { universe: ['KO', 'AAPL', 'MSFT'], built: { KO: ['profiles', 'leadership'] }, steps: {} } } }));
   await page.goto('/universe?q=KO');
   await expect(page.getByText('KO is not in the universe yet.')).toBeVisible();
   await page.getByRole('button', { name: 'Build / refresh around KO' }).click();
   await expect(page.locator('.entity-heading').getByRole('heading', { name: 'Apple Inc.' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'Built 1 symbol (KO) · 2 already up to date.' })).toBeVisible();
 });
 
 test('universe routes pass through the API proxy', async ({ request }) => {
