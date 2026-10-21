@@ -57,6 +57,11 @@ A ratio is left empty when its inputs are missing. The page colours common thres
 example, an emergency fund under 3 months, or debt-to-income above 43%); these are rules of
 thumb, not advice.
 
+## Importing
+
+**Import & transactions** fills the sheet from statements, exports, P&L reports and positions via the
+ledger microservice. It uses rules only and never an AI model; see docs/ledger.md.
+
 ## History
 
 Every change to a sheet records that day's snapshot, replacing an earlier one from the same

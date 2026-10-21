@@ -14,7 +14,7 @@ test('balance sheet: create a sheet, add assets and liabilities, see net worth, 
   const name = `Household ${Date.now()}`;
   await page.getByLabel('Name', { exact: true }).first().fill(name);
   await page.getByRole('button', { name: 'Create sheet' }).click();
-  await expect(page.getByLabel('Balance sheet')).toContainText(name);
+  await expect(page.getByLabel('Balance sheet', { exact: true })).toContainText(name);
 
   const form = page.locator('.balance-form');
   await form.getByLabel('Name').fill('Savings');
@@ -62,7 +62,7 @@ test('balance sheet: create a sheet, add assets and liabilities, see net worth, 
   expect((await request.get(`/api/v1/balance-sheets/${created.id}/snapshots`)).ok()).toBeTruthy();
   page.once('dialog', dialog => void dialog.accept());
   await page.getByRole('button', { name: 'Delete sheet' }).click();
-  await expect(page.getByLabel('Balance sheet')).not.toContainText(name);
+  await expect(page.getByLabel('Balance sheet', { exact: true })).not.toContainText(name);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 

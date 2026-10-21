@@ -53,6 +53,11 @@ services:
       QUANTERM_GRAPH_URL: bolt://neo4j:7687
       QUANTERM_GRAPH_USER: neo4j
       QUANTERM_GRAPH_PASSWORD: ${NEO4J_PASSWORD}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-}
+      OLLAMA_API_KEY: ${OLLAMA_API_KEY:-}
+      QUANTERM_LLM_MODEL: ${QUANTERM_LLM_MODEL:-qwen2.5:3b-instruct}
+      QUANTERM_EMBED_MODEL: ${QUANTERM_EMBED_MODEL:-nomic-embed-text}
+      QUANTERM_EMBED_DIM: ${QUANTERM_EMBED_DIM:-768}
     volumes: [model-artifacts:/app/artifacts/models]
     depends_on: &api-deps
       db:
@@ -97,12 +102,32 @@ services:
       - "127.0.0.1:${STREAM_PORT:-5002}:5002"
     depends_on: *api-deps
     restart: unless-stopped
+  ledger:
+    # Statement and transaction ingestion: rule-based parsing only, no model or outside service sees the files.
+    build: *api-build
+    environment:
+      QUANTERM_API_URL: http://api:5001
+      QUANTERM_LEDGER_HOST: 0.0.0.0
+      QUANTERM_LEDGER_PORT: "5004"
+      QUANTERM_LEDGER_DB_PATH: /app/ledger/ledger.sqlite3
+    command: ["gunicorn", "--bind", "0.0.0.0:5004", "--workers", "1", "--threads", "4", "--timeout", "120", "services.ledger:create_ledger_app()"]
+    volumes: [ledger-data:/app/ledger]
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5004/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
   frontend:
     build:
       context: .
       dockerfile: docker/frontend.Dockerfile
     environment:
       QUANTERM_API_URL: http://api:5001
+      QUANTERM_LEDGER_URL: http://ledger:5004
     ports:
       - "127.0.0.1:${WEB_PORT:-3000}:3000"
     depends_on:
@@ -126,6 +151,7 @@ services:
       db:
         condition: service_healthy
 volumes:
+  ledger-data:
   postgres-data:
   neo4j-data:
   model-artifacts:

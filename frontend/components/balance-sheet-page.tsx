@@ -6,12 +6,14 @@ import { currency, grouped, ratioViews, SOURCE_LABELS, type BalanceItem, type Ba
 import { errorMessage } from '../lib/format';
 import { SYMBOL_PATTERN } from '../lib/nav';
 import { AllocationChart } from './allocation-chart';
+import { LedgerPanel } from './ledger-panel';
 import { HighchartsChart } from './highcharts-chart';
 import { EmptyState, ErrorBanner, KpiTile } from './ui/feedback';
 import { Panel } from './ui/panel';
 import { ButtonTabs } from './ui/tabs';
 
 const KINDS = [['asset', 'Asset'], ['liability', 'Liability']] as const;
+const VIEWS = [['sheet', 'Balance sheet'], ['import', 'Import & transactions']] as const;
 const VALUATIONS: [Valuation, string][] = [['manual', 'Enter a value'], ['holding', 'Shares or coins (market price)'], ['paper_book', 'A paper book']];
 const BLANK = { name: '', category: '', valuation: 'manual' as Valuation, value: '', institution: '', symbol: '', quantity: '', cost_basis: '', book_id: '',
   interest_rate: '', monthly_payment: '', notes: '' };
@@ -61,6 +63,7 @@ export function BalanceSheetPage() {
   const [kind, setKind] = useState<ItemKind>('asset');
   const [draft, setDraft] = useState<Draft>(BLANK);
   const [editing, setEditing] = useState<string | null>(null);
+  const [view, setView] = useState<'sheet' | 'import'>('sheet');
 
   const labels = useMemo(() => Object.fromEntries([...(catalog?.assets ?? []), ...(catalog?.liabilities ?? [])].map(c => [c.key, c.label])), [catalog]);
   const categories = kind === 'asset' ? catalog?.assets ?? [] : catalog?.liabilities ?? [];
@@ -135,7 +138,7 @@ export function BalanceSheetPage() {
           <button type="button" className="text-button" disabled={busy} onClick={() => void run(() => api<BalanceSheet>(`v1/balance-sheets/${sheet.id}/snapshots`, json('POST')))}>Record today’s snapshot</button>
           <button type="button" className="text-button danger" disabled={busy} onClick={() => {
             if (!window.confirm(`Delete “${sheet.name}” and its history? This cannot be undone.`)) return;
-            void run(async () => { await api(`v1/balance-sheets/${sheet.id}`, json('DELETE')); setSheet(null); setHistory([]); const list = (await api<{ sheets: SheetSummary[] }>('v1/balance-sheets')).sheets; if (list[0]) await show(list[0].id); });
+            void run(async () => { await api(`v1/balance-sheets/${sheet.id}`, json('DELETE')); await fetch(`/api/ledger/v1/ledger/sheets/${sheet.id}`, { method: 'DELETE' }).catch(() => undefined); setSheet(null); setHistory([]); const list = (await api<{ sheets: SheetSummary[] }>('v1/balance-sheets')).sheets; if (list[0]) await show(list[0].id); });
           }}>Delete sheet</button>
         </div>}
       </div>
@@ -155,6 +158,8 @@ export function BalanceSheetPage() {
           <KpiTile label="Liabilities" value={currency(sheet.totals.liabilities, code)} detail={`${currency(sheet.totals.monthly_debt_payments, code)}/mo · ${currency(sheet.totals.annual_interest, code)} interest/yr`} />
           <KpiTile label="Emergency fund" value={sheet.ratios.emergency_fund_months === null ? '—' : `${sheet.ratios.emergency_fund_months} mo`} detail="Liquid assets ÷ monthly expenses" />
         </div>
+        <ButtonTabs label="Balance sheet views" items={VIEWS} active={view} onSelect={setView} />
+        {view === 'import' ? <LedgerPanel sheetId={sheet.id} code={code} onApplied={() => show(sheet.id)} /> : <>
         {sheet.notes.length > 0 && <ul className="balance-notes" role="status">{sheet.notes.map(note => <li key={note}>{note}</li>)}</ul>}
         <div className="two-column">
           <Panel title="Assets" subtitle={currency(sheet.totals.assets, code)}>
@@ -211,6 +216,7 @@ export function BalanceSheetPage() {
             { label: 'Liabilities', values: history.map(point => Number(point.liabilities)), color: 'down', dashed: true }]} />
             : <p className="empty-small">{history.length === 1 ? `First snapshot: ${currency(history[0].net_worth, code)} on ${history[0].date}. The chart starts with the second day.` : 'No snapshots yet.'}</p>}
         </Panel>
+        </>}
       </> : !error && <EmptyState title="Know your net worth.">Create a balance sheet, then add what you own (cash, investments, retirement accounts, property) and what you owe. Stocks and crypto can be valued from market quotes, and paper books from their marks.</EmptyState>}
     </div>
   </div>;
