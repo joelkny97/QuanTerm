@@ -61,7 +61,7 @@ class ResearchStore:
 
     def begin_write(self, db, table):
         # Serialize read/modify/write operations, including inserts of absent keys.
-        allowed = {'multi_books','live_chart_history','strategy_definitions','datasets','portfolio_books','order_books','runs','tickers','paper_backtests'}
+        allowed = {'multi_books','live_chart_history','strategy_definitions','datasets','portfolio_books','order_books','runs','tickers','paper_backtests','balance_sheets'}
         if table not in allowed:
             raise ValueError('unknown write table')
         if self.postgres:

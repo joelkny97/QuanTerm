@@ -1,7 +1,8 @@
 export async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
-  const response = await fetch(`/api/${path}`, {
-    ...options, headers: { "Content-Type": "application/json", ...options.headers }, cache: "no-store",
-  });
+  // Headers are case-insensitive: a caller's own content type replaces the default instead of being sent twice.
+  const headers = new Headers(options.headers);
+  if (!headers.has("Content-Type")) headers.set("Content-Type", "application/json");
+  const response = await fetch(`/api/${path}`, { ...options, headers, cache: "no-store" });
   let body;
   try { body = await response.json(); }
   catch { throw new Error("The research service returned an unreadable response. Try again."); }

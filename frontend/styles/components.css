@@ -321,3 +321,29 @@ a.tag:hover { border-color: var(--line-strong); color: var(--ink); }
 .leadership .table-scroll { max-height: 520px; }
 .leadership-table th, .leadership-table td { text-align: left; white-space: normal; }
 .leadership-table td:nth-last-child(1) { white-space: nowrap; text-align: right; }
+
+/* Balance sheets */
+.balance-settings, .new-sheet { display: grid; gap: 10px; }
+.new-sheet { border-top: 1px solid var(--line); }
+.button-row { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
+.text-button.danger { color: var(--down); }
+.balance-group { padding: 10px 14px 4px; }
+.balance-group h4 { margin: 0 0 4px; display: flex; justify-content: space-between; font-size: 11px; font-weight: 600; color: var(--ink-2); text-transform: uppercase; letter-spacing: .04em; }
+.balance-group h4 span { font: 600 12px var(--font-mono); color: var(--ink); text-transform: none; }
+.balance-list { list-style: none; margin: 0; padding: 0; }
+.balance-item { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 2px 10px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 12px; }
+.balance-item > div { min-width: 0; }
+.balance-item strong { display: block; font-weight: 500; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.balance-item small { display: block; color: var(--muted); font-size: 11px; }
+.balance-value { font: 12px var(--font-mono); text-align: right; color: var(--ink); }
+.balance-value small { text-align: right; }
+.balance-actions { grid-column: 1 / -1; display: flex; gap: 12px; }
+.balance-actions .text-button { font-weight: 500; font-size: 11px; }
+.source-market { color: var(--up); } .source-last_entered { color: var(--warn); }
+.balance-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 10px 14px; padding: 12px 14px 14px; align-items: end; }
+.balance-form label { display: grid; gap: 4px; }
+.balance-notes { margin: 0; padding: 8px 14px 8px 30px; border: 1px solid color-mix(in srgb, var(--warn) 40%, var(--line)); border-radius: var(--radius-sm); color: var(--ink-2); font-size: 12px; }
+.ratio-list { list-style: none; margin: 0; padding: 8px 14px 12px; display: grid; gap: 2px; }
+.ratio-list li { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 12px; }
+.ratio-list small { display: block; color: var(--muted); font-size: 10px; }
+.ratio-list strong { font: 600 13px var(--font-mono); white-space: nowrap; }

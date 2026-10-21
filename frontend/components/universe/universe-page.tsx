@@ -139,7 +139,7 @@ export function UniversePage() {
   async function build(symbol: string) {
     setBusy('Building universe…'); setError(''); setNote('');
     try {
-      const job = await api<{ id: string }>('v1/universe/build', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ symbols: symbol ? [symbol] : [], refresh }) });
+      const job = await api<{ id: string }>('v1/universe/build', { method: 'POST', body: JSON.stringify({ symbols: symbol ? [symbol] : [], refresh }) });
       for (let attempt = 0; attempt < 600; attempt += 1) {
         await new Promise(resolve => setTimeout(resolve, 1500));
         const state = await api<{ status: string; error: string | null; stage?: string; result?: BuildResult }>(`v1/universe/jobs/${job.id}`);

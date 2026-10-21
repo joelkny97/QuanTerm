@@ -8,13 +8,15 @@ export const NAV: readonly NavItem[] = [
   { href: '/forecast', label: 'Forecast', icon: 'forecast', match: ['/forecast'], keywords: ['forecast', 'projection', 'monte carlo', 'stress', 'scenario', 'var'] },
   { href: '/backtest', label: 'Backtest', icon: 'backtest', match: ['/backtest'], keywords: ['backtest', 'lab', 'run'] },
   { href: '/signals', label: 'Signals', icon: 'signals', match: ['/signals'], keywords: ['signals', 'live', 'armed', 'alerts'] },
-  { href: '/portfolio', label: 'Portfolio', icon: 'portfolio', match: ['/portfolio'], keywords: ['portfolio', 'paper', 'orders', 'book'] },
+  { href: '/portfolio', label: 'Portfolio', icon: 'portfolio', match: ['/portfolio'], keywords: ['portfolio', 'paper', 'orders', 'book', 'balance sheet', 'net worth', 'assets', 'liabilities', 'debt', 'mortgage'] },
   { href: '/universe', label: 'Universe', icon: 'universe', match: ['/universe'], keywords: ['universe', 'graph', 'relationships', 'entity', 'company', 'insiders', 'directors', 'officers', 'holders', '13f', 'funds', 'managers', 'cusip', 'cik', 'lei'] },
   { href: '/data/historical', label: 'Data', icon: 'data', match: ['/data'], keywords: ['data', 'history', 'live', 'options', 'ticks', 'stream', 'import', 'fred', 'crypto', 'connectors', 'fundamentals', 'financials', 'earnings', 'events', 'filings', 'news', 'social', 'reddit', 'stocktwits'] },
   { href: '/strategies', label: 'Strategies', icon: 'strategies', match: ['/strategies'], keywords: ['strategies', 'strategy', 'builder', 'docs'] },
   { href: '/library', label: 'Library', icon: 'library', match: ['/library'], keywords: ['library', 'reports', 'datasets', 'objects'] },
   { href: '/settings', label: 'Settings', icon: 'settings', match: ['/settings'], keywords: ['settings', 'sources', 'config'] },
 ];
+
+export const PORTFOLIO_TABS = [{ href: '/portfolio', label: 'Paper books' }, { href: '/portfolio/balance-sheet', label: 'Balance sheet' }] as const;
 
 export function isActive(item: NavItem, path: string): boolean {
   return item.match.some(prefix => prefix === '/' ? path === '/' : path === prefix || path.startsWith(`${prefix}/`));
@@ -36,6 +38,7 @@ const PAGES: readonly Command[] = [
   { code: 'PBT', label: 'Portfolio backtest', href: '/backtest/portfolio' },
   { code: 'SIG', label: 'Live strategy signals', href: '/signals' },
   { code: 'PORT', label: 'Paper portfolio', href: '/portfolio' },
+  { code: 'NW', label: 'Balance sheet and net worth', href: '/portfolio/balance-sheet' },
   { code: 'HIST', label: 'Historical data', href: '/data/historical' },
   { code: 'LIVE', label: 'Live daily data', href: '/data/live' },
   { code: 'FA', label: 'Company fundamentals', href: '/data/fundamentals' },

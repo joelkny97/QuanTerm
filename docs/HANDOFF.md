@@ -31,6 +31,7 @@ _Last updated: 2026-10-19 · branch `redesign/phase-1-shell` (not pushed, not me
 | 11 Relationship graph (Neo4j in Docker, embedded Kùzu locally) | see git log | done |
 | 12 Universe: one id per entity (CIK/series/ticker + CUSIP/ISIN/LEI aliases), insiders, 13F managers, N-PORT funds, profiles, fundamentals; Universe page with zoomable graph | see git log | done (docs/universe.md) |
 | 13 Typed universe model: Company/Fund/Person/Security/Document…, leadership (Forms 3/4/5 + DEF 14A + 8-K 5.02), supply chain (10-K XBRL customers, Exhibit 21, text rules), cited sources; Leadership and Supply chain (Sankey) tabs | see git log | done (docs/universe.md) |
+| 14 Personal balance sheet: assets/liabilities (manual, market-priced holdings, paper books), net worth, ratios, daily history; Portfolio › Balance sheet | see git log | done (docs/balance-sheet.md) |
 
 Working tree was clean at handoff. Test status at `bf693fa`: backend 320 passed / 1 skipped;
 frontend unit 19/19; Playwright 31/31.

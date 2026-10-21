@@ -5,6 +5,8 @@ import { PortfolioGreeks } from "../../components/portfolio-greeks";
 import { PaperBacktest } from '../../components/paper-backtest';
 import { EmptyState, ErrorBanner } from '../../components/ui/feedback';
 import { PageHeading, Panel } from '../../components/ui/panel';
+import { RouteTabs } from '../../components/route-tabs';
+import { PORTFOLIO_TABS } from '../../lib/nav';
 import { ButtonTabs } from '../../components/ui/tabs';
 import { api } from '../../lib/api';
 import { downloadJson } from '../../lib/download';
@@ -86,6 +88,7 @@ export default function PortfolioPage() {
 
   return <div className="page">
     <PageHeading eyebrow="Paper trading" title="Portfolio" description="Paper positions and order records across stocks, ETFs, crypto and option contracts."><span className="scope-tag">USD · paper only</span></PageHeading>
+    <RouteTabs items={PORTFOLIO_TABS} label="Portfolio views" />
     {error && <ErrorBanner>{error}</ErrorBanner>}
     <div className="portfolio-layout">
       <aside className="results-column">

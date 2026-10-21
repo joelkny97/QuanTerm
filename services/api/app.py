@@ -7,8 +7,11 @@ from pathlib import Path
 from dataclasses import asdict
 from typing import Any, Dict, Optional, Tuple, Union
 
+from dotenv import load_dotenv
 from flask import Flask, Response, jsonify, render_template, request
 from werkzeug.exceptions import HTTPException
+
+load_dotenv()  # repo-root .env for local dev; Docker sets credentials via compose.yaml instead
 
 from quanterm.research import ResearchConfig, research_backtest
 from quanterm.risk import binary_kelly
@@ -25,6 +28,7 @@ from .research import research_routes
 from .connectors import connector_routes
 from .fundamentals import fundamentals_routes
 from .signals import signal_routes
+from .balance import balance_routes
 from .universe import universe_routes
 from .news import news_routes
 from quanterm.storage import ResearchStore
@@ -76,6 +80,7 @@ def create_app(job_service: Optional[JobQueue] = None, market_data: Optional[Yah
     app.register_blueprint(market_routes(board))
     app.register_blueprint(research_routes(database))
     app.register_blueprint(universe_routes(database, graph))
+    app.register_blueprint(balance_routes(database))
     app.register_blueprint(connector_routes(database))
     app.extensions["research_jobs"] = jobs
     app.register_blueprint(object_routes(database, jobs, app.extensions["paper_jobs"]))
