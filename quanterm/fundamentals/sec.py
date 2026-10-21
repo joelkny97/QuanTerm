@@ -54,8 +54,8 @@ class SecClient:
         self.min_interval, self.retries = min_interval, retries
         self._lock, self._last = Lock(), 0.0
 
-    def _fetch(self, url: str) -> Any:
-        headers = {'User-Agent': self.agent or user_agent(), 'Accept-Encoding': 'gzip, deflate', 'Accept': 'application/json'}
+    def _fetch(self, url: str, *, text: bool = False) -> Any:
+        headers = {'User-Agent': self.agent or user_agent(), 'Accept-Encoding': 'gzip, deflate', 'Accept': '*/*' if text else 'application/json'}
         for attempt in range(self.retries + 1):
             with self._lock:
                 wait = self.min_interval - (time.monotonic() - self._last)
@@ -67,7 +67,7 @@ class SecClient:
                     body = response.read()
                     if response.headers.get('Content-Encoding') == 'gzip' or body[:2] == b'\x1f\x8b':
                         body = gzip.decompress(body)
-                    return json.loads(body)
+                    return body.decode('utf-8', errors='replace') if text else json.loads(body)
             except HTTPError as exc:
                 if exc.code == 404:
                     raise LookupError(url) from exc
@@ -97,6 +97,10 @@ class SecClient:
         if self.cache is not None:
             self.cache.put(f'sec:{url}', document)
         return document
+
+    def text(self, url: str) -> str:
+        """An uncached text document (filing XML, Atom feeds). Callers cache what they parse from it."""
+        return self._fetch(url, text=True)
 
     def tickers(self) -> Dict[str, Dict[str, Any]]:
         table = self.get(TICKERS_URL, 7 * DAY)

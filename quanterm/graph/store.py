@@ -1,11 +1,11 @@
-"""Relationship graph of instruments and everything related to them, in a graph database.
+"""Graph database behind the universe: entities, instruments and everything related to them.
 
-Nodes are ``type:key`` (``stock:AAPL``, ``industry:semiconductors-and-related-devices``,
-``article:<id>``, ``event:<accession>``, ``book:<id>``, ``strategy:<id>``…) with a label and
-JSON properties. Edges are typed (``IN_INDUSTRY``, ``CORRELATED``, ``COINTEGRATED``, ``BETA_TO``,
-``MENTIONS``, ``CO_MENTIONED``, ``HAS_EVENT``, ``HAS_OPTIONS``, ``HOLDS``, ``TRADES``, ``READS``,
-``OPTION_ON``) with a weight, properties and the build step that produced them, so one step can
-be rebuilt without touching the others.
+Nodes carry a universe id (see ``quanterm.universe``: ``cik:320193``, ``series:S000002839``,
+``ticker:AAPL``, ``industry:…``, ``article:…``…), a type, a label and JSON properties. Edges are
+typed (``ISSUED_BY``, ``OFFICER_OF``, ``DIRECTOR_OF``, ``HOLDS``, ``CORRELATED``, ``MENTIONS``…) with
+a weight, properties and the build step that produced them, so one step can be rebuilt without
+touching the others. ``Alias`` records map every other identifier (ticker, CIK, CUSIP, ISIN, LEI,
+fund series and class, names) to a node's universe id.
 
 Two engines run the same Cypher:
 
@@ -24,18 +24,24 @@ import threading
 import time
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Dict, Iterable, Iterator, List, Optional, Sequence, Set
+from typing import Any, Dict, Iterable, Iterator, List, Mapping, Optional, Sequence, Set
 
 from quanterm.storage.research import _now
 
-NODE_TYPES = ('stock', 'etf', 'index', 'industry', 'sector', 'article', 'social', 'event', 'options', 'book', 'strategy', 'crypto', 'macro')
-EDGE_TYPES = ('IN_INDUSTRY', 'IN_SECTOR', 'CORRELATED', 'COINTEGRATED', 'BETA_TO', 'MENTIONS', 'CO_MENTIONED', 'HAS_EVENT', 'HAS_OPTIONS',
-              'HOLDS', 'TRADES', 'READS', 'OPTION_ON')
+NODE_TYPES = ('company', 'person', 'manager', 'trust', 'fund', 'stock', 'etf', 'mutual_fund', 'index', 'crypto', 'macro', 'industry', 'sector',
+              'article', 'social', 'event', 'options', 'book', 'strategy', 'entity')
+EDGE_TYPES = ('ISSUED_BY', 'SHARE_CLASS_OF', 'SERIES_OF', 'IN_INDUSTRY', 'IN_SECTOR', 'DIRECTOR_OF', 'OFFICER_OF', 'OWNS_10PCT', 'INSIDER_OF',
+              'HOLDS', 'FUND_HOLDS', 'CORRELATED', 'COINTEGRATED', 'BETA_TO', 'MENTIONS', 'CO_MENTIONED', 'HAS_EVENT', 'HAS_OPTIONS',
+              'BOOK_HOLDS', 'TRADES', 'READS')
+SCHEMA_VERSION = '2'
 DEFAULT_PATH = Path(__file__).resolve().parents[2] / 'artifacts/graph.kuzu'
 KUZU_SCHEMA = ('CREATE NODE TABLE IF NOT EXISTS Node(id STRING, type STRING, label STRING, props STRING, updated_at STRING, PRIMARY KEY(id))',
-          'CREATE REL TABLE IF NOT EXISTS Rel(FROM Node TO Node, type STRING, weight DOUBLE, props STRING, step STRING, updated_at STRING)')
+               'CREATE REL TABLE IF NOT EXISTS Rel(FROM Node TO Node, type STRING, weight DOUBLE, props STRING, step STRING, updated_at STRING)',
+               'CREATE NODE TABLE IF NOT EXISTS Alias(key STRING, uid STRING, PRIMARY KEY(key))')
 NEO4J_SCHEMA = ('CREATE CONSTRAINT quanterm_node_id IF NOT EXISTS FOR (n:Node) REQUIRE n.id IS UNIQUE',
+                'CREATE CONSTRAINT quanterm_alias_key IF NOT EXISTS FOR (a:Alias) REQUIRE a.key IS UNIQUE',
                 'CREATE INDEX quanterm_rel_step IF NOT EXISTS FOR ()-[r:Rel]-() ON (r.step)')
+CHUNK = 5000
 _LOCK = threading.Lock()
 
 
@@ -45,6 +51,11 @@ def node_id(kind: str, key: str) -> str:
 
 def graph_path() -> str:
     return os.environ.get('QUANTERM_GRAPH_PATH', str(DEFAULT_PATH))
+
+
+def _chunks(rows: List[Any], size: int = CHUNK) -> Iterator[List[Any]]:
+    for start in range(0, len(rows), size):
+        yield rows[start:start + size]
 
 
 class _Session:
@@ -69,6 +80,12 @@ class GraphStore:
         with self._connect() as conn:
             for statement in (NEO4J_SCHEMA if self.engine == 'neo4j' else KUZU_SCHEMA):
                 conn.execute(statement)
+            version = conn.execute("MATCH (a:Alias {key: 'meta:schema'}) RETURN a.uid")
+            if not version or version[0][0] != SCHEMA_VERSION:
+                # Graphs from before universe ids (stock:AAPL…) are rebuilt rather than migrated.
+                conn.execute('MATCH (n:Node) DETACH DELETE n')
+                conn.execute('MATCH (a:Alias) DELETE a')
+                conn.execute("CREATE (a:Alias {key: 'meta:schema', uid: $version})", {'version': SCHEMA_VERSION})
 
     @contextmanager
     def _connect(self, *, read_only: bool = False) -> Iterator[_Session]:
@@ -122,28 +139,28 @@ class GraphStore:
 
     # Writes -----------------------------------------------------------------------------------
     def upsert_nodes(self, nodes: Iterable[Dict[str, Any]]) -> int:
-        """Create or update nodes, merging properties and keeping the label when none is given (a later step never erases what an earlier one added)."""
+        """Create or update nodes, merging properties and keeping the label and type when none is given (a later step never erases what an earlier one added)."""
         merged: Dict[str, Dict[str, Any]] = {}
         for node in nodes:  # one row per id: Kùzu misapplies SET when a batch repeats a MERGE key
             before = merged.get(node['id'], {})
-            merged[node['id']] = {**before, **node, 'label': node.get('label') or before.get('label'),
+            merged[node['id']] = {**before, **node, 'label': node.get('label') or before.get('label'), 'type': node.get('type') or before.get('type'),
                                   'props': {**(before.get('props') or {}), **(node.get('props') or {})}}
-        nodes = list(merged.values())
-        if not nodes:
+        if not merged:
             return 0
         now = _now()
         with self._connect() as conn:
-            existing = {row[0]: (row[1], json.loads(row[2] or '{}')) for row in self._rows(
-                conn, 'MATCH (n:Node) WHERE n.id IN $ids RETURN n.id, n.label, n.props', {'ids': [node['id'] for node in nodes]})}
-            rows = []
-            for node in nodes:
-                label, props = existing.get(node['id'], (None, {}))
-                rows.append({'id': node['id'], 'type': node['type'], 'updated_at': now,
-                             'label': node.get('label') or label or node['id'].split(':', 1)[-1],  # no label given: keep the one already there
-                             'props': json.dumps({**props, **{k: v for k, v in (node.get('props') or {}).items() if v is not None}}, default=str)})
-            conn.execute('UNWIND $rows AS row MERGE (n:Node {id: row.id}) SET n.type = row.type, n.label = row.label, n.props = row.props, n.updated_at = row.updated_at',
-                         {'rows': rows})
-        return len(rows)
+            for batch in _chunks(list(merged.values())):
+                existing = {row[0]: (row[1], json.loads(row[2] or '{}'), row[3]) for row in self._rows(
+                    conn, 'MATCH (n:Node) WHERE n.id IN $ids RETURN n.id, n.label, n.props, n.type', {'ids': [node['id'] for node in batch]})}
+                rows = []
+                for node in batch:
+                    label, props, kind = existing.get(node['id'], (None, {}, None))
+                    rows.append({'id': node['id'], 'type': node.get('type') or kind or node['id'].split(':', 1)[0], 'updated_at': now,
+                                 'label': node.get('label') or label or node['id'].split(':', 1)[-1],  # no label given: keep the one already there
+                                 'props': json.dumps({**props, **{k: v for k, v in (node.get('props') or {}).items() if v is not None}}, default=str)})
+                conn.execute('UNWIND $rows AS row MERGE (n:Node {id: row.id}) SET n.type = row.type, n.label = row.label, n.props = row.props, n.updated_at = row.updated_at',
+                             {'rows': rows})
+        return len(merged)
 
     def replace_edges(self, step: str, edges: Iterable[Dict[str, Any]], *, scope: Optional[Set[str]] = None) -> int:
         """Replace one build step's edges (only those touching ``scope`` nodes when given). Missing endpoints become bare nodes."""
@@ -152,62 +169,115 @@ class GraphStore:
         with self._connect() as conn:
             if scope is None:
                 conn.execute('MATCH (:Node)-[r:Rel]->(:Node) WHERE r.step = $step DELETE r', {'step': step})
-            elif scope:
-                conn.execute('MATCH (a:Node)-[r:Rel]->(b:Node) WHERE r.step = $step AND (a.id IN $ids OR b.id IN $ids) DELETE r', {'step': step, 'ids': sorted(scope)})
+            else:
+                for batch in _chunks(sorted(scope)):
+                    conn.execute('MATCH (a:Node)-[r:Rel]->(b:Node) WHERE r.step = $step AND (a.id IN $ids OR b.id IN $ids) DELETE r', {'step': step, 'ids': batch})
             if not edges:
                 return 0
             endpoints = sorted({edge['src'] for edge in edges} | {edge['dst'] for edge in edges})
-            known = {row[0] for row in self._rows(conn, 'MATCH (n:Node) WHERE n.id IN $ids RETURN n.id', {'ids': endpoints})}
+            known: Set[str] = set()
+            for batch in _chunks(endpoints):
+                known |= {row[0] for row in self._rows(conn, 'MATCH (n:Node) WHERE n.id IN $ids RETURN n.id', {'ids': batch})}
             missing = [{'id': key, 'type': key.split(':', 1)[0], 'label': key.split(':', 1)[-1]} for key in endpoints if key not in known]
-            if missing:
-                conn.execute('UNWIND $rows AS row CREATE (n:Node {id: row.id, type: row.type, label: row.label, props: "{}", updated_at: $now})', {'rows': missing, 'now': now})
-            # One edge per (src, dst, type): drop any older copy from another step first.
-            keys = [{'src': edge['src'], 'dst': edge['dst'], 'type': edge['type']} for edge in edges]
-            conn.execute('UNWIND $rows AS row MATCH (a:Node {id: row.src})-[r:Rel]->(b:Node {id: row.dst}) WHERE r.type = row.type DELETE r', {'rows': keys})
+            for batch in _chunks(missing):
+                conn.execute('UNWIND $rows AS row CREATE (n:Node {id: row.id, type: row.type, label: row.label, props: "{}", updated_at: $now})', {'rows': batch, 'now': now})
             rows = [{'src': edge['src'], 'dst': edge['dst'], 'type': edge['type'], 'weight': float(edge['weight']) if edge.get('weight') is not None else None,
                      'props': json.dumps(edge.get('props') or {}, default=str)} for edge in edges]
-            conn.execute('UNWIND $rows AS row MATCH (a:Node {id: row.src}), (b:Node {id: row.dst}) '
-                         'CREATE (a)-[:Rel {type: row.type, weight: row.weight, props: row.props, step: $step, updated_at: $now}]->(b)',
-                         {'rows': rows, 'step': step, 'now': now})
+            for batch in _chunks(rows):
+                # One edge per (src, dst, type): drop any older copy from another step first.
+                conn.execute('UNWIND $rows AS row MATCH (a:Node {id: row.src})-[r:Rel]->(b:Node {id: row.dst}) WHERE r.type = row.type DELETE r', {'rows': batch})
+                conn.execute('UNWIND $rows AS row MATCH (a:Node {id: row.src}), (b:Node {id: row.dst}) '
+                             'CREATE (a)-[:Rel {type: row.type, weight: row.weight, props: row.props, step: $step, updated_at: $now}]->(b)',
+                             {'rows': batch, 'step': step, 'now': now})
         return len(rows)
 
-    # Reads ------------------------------------------------------------------------------------
-    def node(self, key: str) -> Optional[Dict[str, Any]]:
+    def add_aliases(self, aliases: Mapping[str, str]) -> int:
+        """Point identifier keys (``ticker:AAPL``, ``cusip:037833100``…) at universe ids. A key moves when it is re-pointed."""
+        rows = [{'key': key, 'uid': uid} for key, uid in aliases.items() if key and uid and not key.startswith('meta:')]
         with self._connect() as conn:
-            rows = self._rows(conn, 'MATCH (n:Node {id: $id}) RETURN n.id, n.type, n.label, n.props, n.updated_at', {'id': key})
-        return _node(rows[0]) if rows else None
+            for batch in _chunks(rows):
+                conn.execute('UNWIND $rows AS row MERGE (a:Alias {key: row.key}) SET a.uid = row.uid', {'rows': batch})
+        return len(rows)
+
+    def set_meta(self, key: str, value: str) -> None:
+        with self._connect() as conn:
+            conn.execute('MERGE (a:Alias {key: $key}) SET a.uid = $value', {'key': f'meta:{key}', 'value': value})
+
+    def get_meta(self, key: str) -> Optional[str]:
+        with self._connect() as conn:
+            rows = self._rows(conn, 'MATCH (a:Alias {key: $key}) RETURN a.uid', {'key': f'meta:{key}'})
+        return rows[0][0] if rows else None
+
+    # Reads ------------------------------------------------------------------------------------
+    def resolve(self, keys: Sequence[str]) -> Dict[str, str]:
+        """Universe ids for identifier keys; a key that is itself a node id resolves to itself."""
+        keys = list(dict.fromkeys(keys))
+        if not keys:
+            return {}
+        with self._connect() as conn:
+            found = {row[0]: row[1] for batch in _chunks(keys) for row in self._rows(conn, 'MATCH (a:Alias) WHERE a.key IN $keys RETURN a.key, a.uid', {'keys': batch})}
+            nodes = {row[0] for batch in _chunks(keys) for row in self._rows(conn, 'MATCH (n:Node) WHERE n.id IN $keys RETURN n.id', {'keys': batch})}
+        return {key: key if key in nodes else found[key] for key in keys if key in nodes or key in found}
+
+    def aliases_with_prefix(self, prefix: str) -> Dict[str, str]:
+        with self._connect() as conn:
+            return {row[0]: row[1] for row in self._rows(conn, 'MATCH (a:Alias) WHERE a.key STARTS WITH $prefix RETURN a.key, a.uid', {'prefix': prefix})}
+
+    def aliases_of(self, uid: str) -> List[str]:
+        with self._connect() as conn:
+            return sorted(row[0] for row in self._rows(conn, 'MATCH (a:Alias) WHERE a.uid = $uid RETURN a.key', {'uid': uid}))
+
+    def node(self, key: str) -> Optional[Dict[str, Any]]:
+        found = self.nodes([key])
+        return found.get(key)
+
+    def nodes(self, keys: Sequence[str]) -> Dict[str, Dict[str, Any]]:
+        with self._connect() as conn:
+            return {row[0]: _node(row) for batch in _chunks(list(keys)) for row in self._rows(
+                conn, 'MATCH (n:Node) WHERE n.id IN $ids RETURN n.id, n.type, n.label, n.props, n.updated_at', {'ids': batch})}
 
     def edges_of(self, key: str, types: Optional[Sequence[str]] = None) -> List[Dict[str, Any]]:
         with self._connect() as conn:
             return self._edges_of(conn, key, types)
 
     def _edges_of(self, conn: Any, key: str, types: Optional[Sequence[str]] = None) -> List[Dict[str, Any]]:
-        query = 'MATCH (a:Node)-[r:Rel]->(b:Node) WHERE (a.id = $id OR b.id = $id)' + (' AND r.type IN $types' if types else '') + \
-                ' RETURN a.id, b.id, r.type, r.weight, r.props, r.step, r.updated_at'
-        return [_edge(row) for row in self._rows(conn, query, {'id': key, **({'types': list(types)} if types else {})})]
+        params = {'id': key, **({'types': list(types)} if types else {})}
+        where = ' AND r.type IN $types' if types else ''
+        # Two directed matches use the primary-key index on each side; an OR over both ends would scan.
+        out = self._rows(conn, f'MATCH (a:Node {{id: $id}})-[r:Rel]->(b:Node) WHERE true{where} RETURN a.id, b.id, r.type, r.weight, r.props, r.step, r.updated_at', params)
+        into = self._rows(conn, f'MATCH (a:Node)-[r:Rel]->(b:Node {{id: $id}}) WHERE true{where} RETURN a.id, b.id, r.type, r.weight, r.props, r.step, r.updated_at', params)
+        return [_edge(row) for row in out + into]
 
     def neighborhood(self, center: str, *, depth: int = 1, types: Optional[Sequence[str]] = None, node_types: Optional[Sequence[str]] = None,
                      per_node: int = 40, max_nodes: int = 250) -> Dict[str, Any]:
-        """Breadth-first ego graph: at each node keep the ``per_node`` strongest edges (by |weight|)."""
+        """Breadth-first ego graph: at each node keep the ``per_node`` strongest edges of each type (by |weight|)."""
         seen: Dict[str, int] = {center: 0}
         edges: Dict[tuple, Dict[str, Any]] = {}
         with self._connect() as conn:
             frontier = [center]
             for hop in range(1, depth + 1):
-                following = []
+                candidates: List[tuple] = []
                 for current in frontier:
-                    linked = self._edges_of(conn, current, types)
-                    linked.sort(key=lambda edge: -abs(edge['weight'] if edge['weight'] is not None else 1.0))
-                    for edge in linked[:per_node]:
-                        other = edge['dst'] if edge['src'] == current else edge['src']
-                        if node_types and other.split(':', 1)[0] not in node_types:
+                    by_type: Dict[str, List[Dict[str, Any]]] = {}
+                    for edge in self._edges_of(conn, current, types):
+                        by_type.setdefault(edge['type'], []).append(edge)
+                    for linked in by_type.values():
+                        linked.sort(key=lambda edge: -abs(edge['weight'] if edge['weight'] is not None else 1.0))
+                        candidates += [(current, edge) for edge in linked[:per_node]]
+                if node_types:  # ids do not carry types (cik:… is a company, person or manager), so look them up
+                    new = list({edge['dst'] if edge['src'] == current else edge['src'] for current, edge in candidates} - set(seen))
+                    kinds = {row[0]: row[1] for row in self._rows(conn, 'MATCH (n:Node) WHERE n.id IN $ids RETURN n.id, n.type', {'ids': new})}
+                following = []
+                for current, edge in candidates:
+                    other = edge['dst'] if edge['src'] == current else edge['src']
+                    if other not in seen:
+                        if node_types and kinds.get(other, other.split(':', 1)[0]) not in node_types:
                             continue
-                        if other not in seen:
-                            if len(seen) >= max_nodes:
-                                continue
-                            seen[other] = hop
-                            following.append(other)
-                        edges[(edge['src'], edge['dst'], edge['type'])] = edge
+                        if len(seen) >= max_nodes:
+                            continue
+                        seen[other] = hop
+                        following.append(other)
+                    edges[(edge['src'], edge['dst'], edge['type'])] = edge
                 frontier = following
             ids = list(seen)
             # Edges among included nodes complete the picture (e.g. peers correlated with each other).
@@ -217,9 +287,9 @@ class GraphStore:
                 edges.setdefault((row[0], row[1], row[2]), _edge(row))
             nodes = {row[0]: _node(row) for row in self._rows(conn, 'MATCH (n:Node) WHERE n.id IN $ids RETURN n.id, n.type, n.label, n.props, n.updated_at', {'ids': ids})}
         out = []
-        for key, hop in seen.items():
+        for key in ids:
             found = nodes.get(key) or {'id': key, 'type': key.split(':', 1)[0], 'label': key.split(':', 1)[-1], 'props': {}, 'updated_at': None}
-            out.append({**found, 'hop': hop, 'degree': sum(1 for edge in edges.values() if key in (edge['src'], edge['dst']))})
+            out.append({**found, 'hop': seen[key], 'degree': sum(1 for edge in edges.values() if key in (edge['src'], edge['dst']))})
         return {'center': center, 'nodes': out, 'edges': list(edges.values())}
 
     def query(self, cypher: str, params: Optional[Dict[str, Any]] = None, *, limit: int = 500) -> List[List[Any]]:
@@ -233,14 +303,20 @@ class GraphStore:
         with self._connect() as conn:
             nodes = {row[0]: row[1] for row in self._rows(conn, 'MATCH (n:Node) RETURN n.type, count(*)')}
             edges = {row[0]: row[1] for row in self._rows(conn, 'MATCH ()-[r:Rel]->() RETURN r.type, count(*)')}
+            aliases = self._rows(conn, 'MATCH (a:Alias) RETURN count(*)')
             updated = self._rows(conn, 'MATCH ()-[r:Rel]->() RETURN max(r.updated_at)')
-        return {'nodes': nodes, 'edges': edges, 'updated_at': updated[0][0] if updated else None, 'engine': self.engine, 'location': self.url or self.path}
+        return {'nodes': nodes, 'edges': edges, 'aliases': max(0, (aliases[0][0] if aliases else 0) - 1), 'updated_at': updated[0][0] if updated else None,
+                'engine': self.engine, 'location': self.url or self.path}
 
     def search(self, text: str, limit: int = 20) -> List[Dict[str, Any]]:
+        """Nodes whose id or label contains the text, exact label matches first, then the most connected."""
         with self._connect() as conn:
-            rows = self._rows(conn, 'MATCH (n:Node) WHERE lower(n.id) CONTAINS $q OR lower(n.label) CONTAINS $q RETURN n.id, n.type, n.label, n.props, n.updated_at LIMIT $limit',
-                              {'q': text.lower(), 'limit': limit})
-        return [_node(row) for row in rows]
+            rows = self._rows(conn, 'MATCH (n:Node) WHERE lower(n.id) CONTAINS $q OR lower(n.label) CONTAINS $q '
+                                    'RETURN n.id, n.type, n.label, n.props, n.updated_at LIMIT $limit', {'q': text.lower(), 'limit': limit * 10})
+        found = [_node(row) for row in rows]
+        q = text.lower()
+        found.sort(key=lambda node: (node['label'].lower() != q, not node['label'].lower().startswith(q), node['type'] in ('article', 'event', 'social'), len(node['label'])))
+        return found[:limit]
 
 
 def _node(row: Sequence[Any]) -> Dict[str, Any]:

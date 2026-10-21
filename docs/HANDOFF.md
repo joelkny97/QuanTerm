@@ -28,7 +28,8 @@ _Last updated: 2026-10-19 · branch `redesign/phase-1-shell` (not pushed, not me
 | 8d Options from Cboe delayed chains with greeks (Yahoo falls back to Cboe) | see git log | done |
 | 9 Greeks & options metrics: BSM/IV, point-in-time options feed, block + SDK, portfolio greeks, strategy exposure | see git log | done (docs/options-and-greeks.md) |
 | 10 News & social feeds (RSS, Reddit, StockTwits, Unusual Whales), parser, PIT metrics, News tab, Top news on home | see git log | done (docs/news-and-social.md) |
-| 11 Relationship graph (Neo4j in Docker, embedded Kùzu locally), builder, API, Relationships tab | see git log | done (docs/relationship-graph.md); full stock 360 page is next |
+| 11 Relationship graph (Neo4j in Docker, embedded Kùzu locally) | see git log | done |
+| 12 Universe: one id per entity (CIK/series/ticker + CUSIP/ISIN/LEI aliases), insiders, 13F managers, N-PORT funds, profiles, fundamentals; Universe page with zoomable graph | see git log | done (docs/universe.md) |
 
 Working tree was clean at handoff. Test status at `bf693fa`: backend 320 passed / 1 skipped;
 frontend unit 19/19; Playwright 31/31.

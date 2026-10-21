@@ -66,4 +66,4 @@ session.
   - `GET /v1/news/<symbol>/flow` (Unusual Whales)
 
 Co-mentions (tickers in the same item) feed the relationship graph's `CO_MENTIONED` links
-(see docs/relationship-graph.md).
+(see docs/universe.md).

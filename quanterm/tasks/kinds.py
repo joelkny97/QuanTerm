@@ -125,23 +125,24 @@ PORTFOLIO = JobKind(name='portfolio', queue='backtest', encode=lambda rows, requ
                     run=_portfolio_run, complete=lambda store, key, result: _results(store).save(key, 'portfolio', result),
                     load=lambda store, key: _results(store).get(key))
 
-def _graph_run(params: Dict[str, Any], progress: Progress, store: Any = None) -> Dict[str, Any]:
-    from quanterm.graph.builder import GraphBuilder
+def _universe_run(params: Dict[str, Any], progress: Progress, store: Any = None) -> Dict[str, Any]:
     from quanterm.graph.store import GraphStore
+    from quanterm.universe.builder import UniverseBuilder
+    request = params['request']
     graph = GraphStore()
     try:
-        return GraphBuilder(graph, store, progress=progress).build(params['request']['seeds'], params['request']['steps'])
+        return UniverseBuilder(graph, store, progress=progress).build(request['seeds'], request['steps'], refresh=bool(request.get('refresh')))
     finally:
         graph.close()
 
 
-GRAPH_BUILD = JobKind(name='graph_build', queue='data', encode=lambda rows, request: {'request': request},
-                      describe=lambda request: {'symbol': ','.join(request['seeds'])[:60] or 'watchlist', 'strategy': 'graph:' + ','.join(request['steps'])[:70]},
-                      run=_graph_run, complete=lambda store, key, result: _results(store).save(key, 'graph_build', result),
-                      load=lambda store, key: _results(store).get(key))
+UNIVERSE_BUILD = JobKind(name='universe_build', queue='data', encode=lambda rows, request: {'request': request},
+                         describe=lambda request: {'symbol': ','.join(request['seeds'])[:60] or 'watchlist', 'strategy': 'universe:' + ','.join(request['steps'])[:68]},
+                         run=_universe_run, complete=lambda store, key, result: _results(store).save(key, 'universe_build', result),
+                         load=lambda store, key: _results(store).get(key))
 
 KINDS: Dict[str, JobKind] = {kind.name: kind for kind in (RESEARCH, PAPER, _lab('research_eval'), _lab('research_stats'), _lab('research_custom'), ML_TRAIN, FORECAST, PORTFOLIO,
-                                                          GRAPH_BUILD)}
+                                                          UNIVERSE_BUILD)}
 
 SAFE_ERRORS = (ValueError, KeyError, TypeError, OverflowError)
 
