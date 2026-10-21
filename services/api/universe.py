@@ -154,11 +154,13 @@ def universe_routes(store: Any, graph: Optional[Callable[[], GraphStore]] = None
     @api.get('/v1/universe/supply-chain/<path:key>')
     def supply_chain(key: str) -> Response:
         """Suppliers (upstream tiers −1, −2…) and customers (downstream +1, +2…) of a company."""
+        depth, per_node, direction = integer('depth', 2, 1, 3), integer('per_node', 25, 1, 100), request.args.get('direction', 'both')
+        if direction not in ('up', 'down', 'both'):
+            raise ValueError('direction must be up, down or both')
         uid = resolve(key)
         if uid is None:
             return missing(key)
-        direction = request.args.get('direction', 'both')
-        return jsonify(current().supply_chain(uid, direction=direction, depth=integer('depth', 2, 1, 3), per_node=integer('per_node', 25, 1, 100)))
+        return jsonify(current().supply_chain(uid, direction=direction, depth=depth, per_node=per_node))
 
     @api.get('/v1/universe/relationship/<rid>')
     def relationship(rid: str) -> Response:

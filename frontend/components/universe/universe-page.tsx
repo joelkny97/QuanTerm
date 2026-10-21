@@ -6,20 +6,19 @@ import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../../lib/api';
 import { errorMessage } from '../../lib/format';
 import {
-  compactMoney, compactNumber, relationDetail, relationSection, relationTitle, symbolOf, TYPE_LABELS, universeHref,
-  type Entity, type Neighborhood, type RelationGroup, type UniverseNode, type UniverseStats,
+  compactMoney, compactNumber, sectionOf, SECTION_LABELS, symbolOf, TYPE_LABELS, universeHref,
+  type Entity, type Neighborhood, type RelationGroup, type Section, type UniverseNode, type UniverseStats,
 } from '../../lib/universe';
 import { EmptyState, ErrorBanner, KpiTile } from '../ui/feedback';
 import { Panel } from '../ui/panel';
 import { ButtonTabs } from '../ui/tabs';
 import { GraphView } from './graph-view';
+import { LeadershipSection, RelationTable, SupplySection } from './sections';
 
-const SECTIONS = [['overview', 'Overview'], ['people', 'People'], ['ownership', 'Ownership'], ['structure', 'Structure'], ['market', 'Market'],
-  ['news', 'News & events'], ['portfolio', 'Books & strategies']] as const;
-type Section = typeof SECTIONS[number][0];
 const FILTERS: [string, string, string[]][] = [
-  ['structure', 'Issuers, listings & industries', ['ISSUED_BY', 'SHARE_CLASS_OF', 'SERIES_OF', 'IN_INDUSTRY', 'IN_SECTOR']],
-  ['people', 'Directors, officers & owners', ['DIRECTOR_OF', 'OFFICER_OF', 'OWNS_10PCT', 'INSIDER_OF']],
+  ['structure', 'Issuers, subsidiaries & industries', ['ISSUED_BY', 'SHARE_CLASS_OF', 'SERIES_OF', 'SUBSIDIARY_OF', 'IN_INDUSTRY', 'IN_SECTOR']],
+  ['leadership', 'Board, executives & owners', ['BOARD_MEMBER_OF', 'EXECUTIVE_OF', 'OWNS_STAKE', 'INSIDER_OF']],
+  ['supply', 'Suppliers, customers & peers', ['SUPPLIES', 'COMPETES_WITH', 'PARTNER_OF']],
   ['ownership', 'Managers & funds', ['HOLDS', 'FUND_HOLDS']],
   ['market', 'Price relations & options', ['CORRELATED', 'COINTEGRATED', 'BETA_TO', 'HAS_OPTIONS']],
   ['news', 'News, social & events', ['MENTIONS', 'CO_MENTIONED', 'HAS_EVENT']],
@@ -27,6 +26,7 @@ const FILTERS: [string, string, string[]][] = [
 ];
 const IDENTIFIER_LABELS: Record<string, string> = { ticker: 'Ticker', cik: 'CIK', cusip: 'CUSIP', isin: 'ISIN', lei: 'LEI', series: 'Series', class: 'Class', ein: 'EIN' };
 const HIDDEN_PROPS = new Set(['fundamentals', 'tickers', 'description', 'manager']);
+const DEFAULT_FILTERS = ['structure', 'leadership', 'supply', 'ownership', 'market', 'news', 'portfolio'];  // references (filings) are listed, not drawn
 
 function propValue(key: string, value: unknown): string {
   if (value === null || value === undefined || value === '') return '—';
@@ -45,28 +45,19 @@ function Tiles({ entity }: { entity: Entity }) {
   if (['company', 'trust', 'entity'].includes(node.type)) {
     if (props.sector || props.industry) tiles.push(['Sector', String(props.sector ?? '—'), String(props.industry ?? '')]);
     if (fundamentals.revenue !== undefined) tiles.push(['Revenue', compactMoney(fundamentals.revenue), `${fundamentals.period ?? ''} · net income ${compactMoney(fundamentals.net_income)}`]);
-    const insiders = count('DIRECTOR_OF', 'in') + count('OFFICER_OF', 'in') + count('OWNS_10PCT', 'in') + count('INSIDER_OF', 'in');
-    if (insiders) tiles.push(['Insiders', String(insiders), `${count('DIRECTOR_OF', 'in')} directors · ${count('OFFICER_OF', 'in')} officers`]);
+    const leaders = count('BOARD_MEMBER_OF', 'in') + count('EXECUTIVE_OF', 'in');
+    if (leaders) tiles.push(['Leadership', `${count('BOARD_MEMBER_OF', 'in')} board · ${count('EXECUTIVE_OF', 'in')} exec`, 'Directors and executives on file']);
+    const chain = count('SUPPLIES', 'in') + count('SUPPLIES', 'out');
+    if (chain) tiles.push(['Supply chain', `${count('SUPPLIES', 'in')} up · ${count('SUPPLIES', 'out')} down`, 'Suppliers and customers disclosed']);
     const holders = count('HOLDS', 'in') + count('FUND_HOLDS', 'in');
     if (holders) tiles.push(['Holders', String(holders), `${count('HOLDS', 'in')} 13F managers · ${count('FUND_HOLDS', 'in')} funds tracked`]);
   }
   if (props.manager || node.type === 'manager') tiles.push(['13F portfolio', compactMoney(props.reported_value_13f), `${compactNumber(props.positions_13f)} positions · ${props.period_13f ?? ''}`]);
+  if (props.fundamentals === undefined && tiles.length < 4 && ['company', 'trust'].includes(node.type) && count('SUBSIDIARY_OF', 'in')) tiles.push(['Subsidiaries', String(count('SUBSIDIARY_OF', 'in')), 'Exhibit 21']);
   if (node.type === 'person') tiles.push(['Roles', String(relations.filter(group => group.direction === 'out').reduce((total, group) => total + group.count, 0)), 'Boards, offices and 10% stakes']);
   if (node.type === 'fund') tiles.push(['Net assets', compactMoney(props.net_assets), `${compactNumber(props.holdings_count)} holdings · ${props.period ?? ''}`], ['Trust', String(props.trust ?? '—')]);
   if (['stock', 'etf', 'mutual_fund', 'index', 'crypto'].includes(node.type)) tiles.push(['Exchange', String(props.exchange ?? '—'), String(props.issuer ?? '')]);
   return tiles.length ? <div className="metrics-grid">{tiles.slice(0, 4).map(([label, value, detail]) => <KpiTile key={label} label={label} value={value} detail={detail || undefined} />)}</div> : null;
-}
-
-function RelationTable({ group, onOpen }: { group: RelationGroup; onOpen: (id: string) => void }) {
-  return <div className="relation-group">
-    <h4>{relationTitle(group.type, group.direction)} <span className="subtle-badge">{group.count}</span></h4>
-    <ul className="relation-list">{group.items.map(item => <li key={`${item.node.id}-${group.type}`}>
-      <button type="button" className="text-link" onClick={() => onOpen(item.node.id)}>{item.node.label}</button>
-      <span className="subtle-badge">{TYPE_LABELS[item.node.type] ?? item.node.type}</span>
-      <span className="relation-detail">{relationDetail(group.type, item.weight, item.props)}</span>
-    </li>)}</ul>
-    {group.count > group.items.length && <p className="fineprint">Showing the {group.items.length} strongest of {group.count}.</p>}
-  </div>;
 }
 
 export function UniversePage() {
@@ -79,7 +70,7 @@ export function UniversePage() {
   const [graph, setGraph] = useState<Neighborhood | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [depth, setDepth] = useState(1);
-  const [filters, setFilters] = useState<Set<string>>(new Set(FILTERS.map(item => item[0])));
+  const [filters, setFilters] = useState<Set<string>>(new Set(DEFAULT_FILTERS));
   const [hidden, setHidden] = useState<Set<string>>(new Set());
   const [section, setSection] = useState<Section>('overview');
   const [stats, setStats] = useState<UniverseStats | null>(null);
@@ -152,12 +143,12 @@ export function UniversePage() {
   const groups = useMemo(() => {
     const out = new Map<Section, RelationGroup[]>();
     for (const group of entity?.relations ?? []) {
-      const key = relationSection(group.type);
+      const key = sectionOf(group.type, group.family);
       out.set(key, [...(out.get(key) ?? []), group]);
     }
     return out;
   }, [entity]);
-  const tabs = SECTIONS.filter(([key]) => key === 'overview' || groups.has(key));
+  const tabs = SECTION_LABELS.filter(([key]) => key === 'overview' || groups.has(key) || (key === 'supply' && ['company', 'private'].includes(entity?.node.type ?? '')));
   const node = entity?.node;
   const symbol = node ? symbolOf(node) : null;
   const selectedNode = graph?.nodes.find(item => item.id === selected);
@@ -182,7 +173,7 @@ export function UniversePage() {
       <div className="form-body universe-build">
         <button type="button" className="text-button" disabled={!!busy} onClick={() => void build(buildSymbol)}>{busy.startsWith('Building') ? busy : buildSymbol ? `Build / refresh around ${buildSymbol}` : 'Build from watchlist'}</button>
         <label className="check"><input type="checkbox" checked={refresh} onChange={event => setRefresh(event.target.checked)} />Refetch company list, funds and 13F managers</label>
-        <p className="fineprint">Every listed company, insiders from Forms 3/4/5, 13F managers and N-PORT fund holdings from SEC EDGAR, plus prices, news, events, options, books and strategies. One id per entity links them all.</p>
+        <p className="fineprint">From SEC EDGAR: every listed company; boards and executives (Forms 3/4/5, proxies, 8-K Item 5.02); customers, suppliers, competitors and subsidiaries (10-K); 13F managers and N-PORT fund holdings. Plus prices, news, events, options, books and strategies. Every link cites its filing.</p>
         {stats && <p className="fineprint">{stats.engine === 'neo4j' ? 'Neo4j' : 'Kùzu (embedded)'} · {compactNumber(Object.values(stats.nodes).reduce((a, b) => a + b, 0))} entities · {compactNumber(Object.values(stats.edges).reduce((a, b) => a + b, 0))} links · {compactNumber(stats.aliases)} identifiers</p>}
       </div>
     </Panel>
@@ -223,7 +214,9 @@ export function UniversePage() {
             {node.props.fundamentals ? <table className="graph-props"><caption>Latest fiscal year</caption><tbody>{Object.entries(node.props.fundamentals as Record<string, unknown>).map(([key, value]) =>
               <tr key={key}><th>{key.replace(/_/g, ' ')}</th><td>{/eps/.test(key) ? String(value) : propValue(key === 'shares_outstanding' ? 'shares' : `${key}_value`, value)}</td></tr>)}</tbody></table>
               : <div>{entity.relations.slice(0, 3).map(group => <RelationTable key={`${group.type}${group.direction}`} group={group} onOpen={open} />)}</div>}
-          </div> : <div className="relation-columns">{(groups.get(section) ?? []).map(group => <RelationTable key={`${group.type}${group.direction}`} group={group} onOpen={open} />)}</div>}
+          </div> : section === 'leadership' ? <LeadershipSection groups={groups.get('leadership') ?? []} onOpen={open} />
+            : section === 'supply' ? <SupplySection uid={entity.uid} groups={groups.get('supply') ?? []} onOpen={open} />
+            : <div className="relation-columns">{(groups.get(section) ?? []).map(group => <RelationTable key={`${group.type}${group.direction}`} group={group} onOpen={open} />)}</div>}
         </Panel>
       </> : !error && <EmptyState title={missing ? `${missing} is not in the universe yet.` : 'One id for every company, person, fund and instrument.'}>
         {missing ? `Build around ${buildSymbol || 'it'} to pull its SEC profile, insiders, fund and 13F holders, prices, news and events.`

@@ -46,8 +46,9 @@ IGNORE = {'ernst young', 'pricewaterhousecoopers', 'kpmg', 'deloitte touche', 'd
 SUPPLIER = re.compile(r'\b(supplied by|suppliers?|sole[- ]source\w*|single[- ]source\w*|manufactured by|manufactur\w+ (?:\w+ )?for us|foundr(?:y|ies)|'
                       r'contract manufactur\w*|assembl(?:ed|y|ers?) (?:by|partners?)|(?:rely|relies|depend|depends) (?:primarily |heavily |substantially |solely )?on|'
                       r'purchase[sd]? (?:\w+ ){0,5}from|licens(?:e|es|ed) (?:\w+ ){0,3}from)\b', re.I)
-CUSTOMER = re.compile(r'(?P<names>[^;]{0,240}?)\baccounted for (?:approximately |about |over |more than |less than )?(?P<pct>\d{1,2}(?:\.\d+)?)\s*%\s+of (?:our |its |the Company.s )?'
+CUSTOMER = re.compile(r'(?P<names>[^;]{0,600}?)\baccounted for (?:approximately |about |over |more than |less than )?(?P<pct>\d{1,2}(?:\.\d+)?)\s*%\s+of (?:our |its |the Company.s )?'
                       r'(?:total |net |consolidated |worldwide )*(?:net )?(?:revenue|revenues|sales)', re.I)
+CUSTOMER_HINT = re.compile(r'\b(sales to|sold to|revenue from|customers?|end markets?)\b', re.I)
 CUSTOMER_LIST = re.compile(r'\b(?:our (?:largest|major|significant) customers?|customers? (?:include|includes|such as))\b', re.I)
 COMPETITOR = re.compile(r'\b(competitors? (?:include|includes|such as|are)|compete[sd]? (?:primarily |directly |principally )?with|competition from)\b', re.I)
 PARTNER = re.compile(r'\b(partner(?:ship|ed|s)? with|strategic (?:alliance|partnership|collaboration) with|collaborat\w+ with|joint venture with)\b', re.I)
@@ -149,7 +150,7 @@ def extract(sentences: Iterable[str], matcher: OrgMatcher, *, self_uid: str, sel
             for org in orgs:
                 if org['start'] >= after:
                     add('competitor', org, sentence)
-        elif SUPPLIER.search(sentence):
+        elif SUPPLIER.search(sentence) and not CUSTOMER_HINT.search(sentence):  # 'sales to … contract manufacturers' describes customers
             single = bool(re.search(r'\b(sole|single)[- ]source', sentence, re.I))
             for org in orgs:
                 add('supplier', org, sentence, role=_role(sentence), single_source=single)

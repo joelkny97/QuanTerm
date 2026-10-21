@@ -10,7 +10,7 @@ from quanterm.fundamentals.sec import SecClient
 
 INDEX_URL = 'https://www.sec.gov/Archives/edgar/data/{cik}/{accession}/index.json'
 # Part of every parsed-filing cache key: bump it when a parser changes so cached results are parsed again.
-PARSER_VERSION = 2
+PARSER_VERSION = 3
 
 
 def xml(text: str) -> ET.Element:

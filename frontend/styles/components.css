@@ -248,12 +248,15 @@ a.tag:hover { border-color: var(--line-strong); color: var(--ink); }
 .graph-toolbar .icon-button.wide { width: auto; padding: 0 9px; font-size: 11px; }
 .graph-zoom { margin-left: auto; font: 11px var(--font-mono); color: var(--muted); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 4px 7px; }
 .graph-edge { stroke: var(--line-strong); opacity: 0.7; }
-.graph-edge.t-correlated, .graph-edge.t-beta_to { stroke: var(--chart-2); }
+.graph-edge.f-market { stroke: var(--chart-2); }
 .graph-edge.t-cointegrated { stroke: var(--up); }
 .graph-edge.negative { stroke: var(--down); stroke-dasharray: 4 3; }
-.graph-edge.t-holds, .graph-edge.t-fund_holds { stroke: var(--up); opacity: 0.4; }
-.graph-edge.t-director_of, .graph-edge.t-officer_of, .graph-edge.t-owns_10pct, .graph-edge.t-insider_of { stroke: var(--warn); }
-.graph-edge.t-mentions, .graph-edge.t-co_mentioned { stroke-dasharray: 2 3; }
+.graph-edge.f-ownership { stroke: var(--up); opacity: 0.4; }
+.graph-edge.f-leadership { stroke: var(--warn); }
+.graph-edge.f-supply_chain { stroke: var(--chart-3); stroke-width: 1.6px; opacity: 0.85; }
+.graph-edge.f-peers { stroke: var(--chart-3); stroke-dasharray: 5 4; }
+.graph-edge.f-media { stroke-dasharray: 2 3; }
+.graph-edge.f-references { stroke: var(--muted); opacity: 0.35; }
 .graph-edge.dim { opacity: 0.08; }
 .graph-node { cursor: pointer; --node: var(--chart-1); }
 .graph-node circle { fill: var(--node); stroke: var(--bg); stroke-width: 1.5px; vector-effect: non-scaling-stroke; }
@@ -263,7 +266,7 @@ a.tag:hover { border-color: var(--line-strong); color: var(--ink); }
 .graph-node.pinned circle:first-child { stroke-dasharray: 2 2; stroke: var(--ink-2); }
 .graph-node.dim { opacity: 0.18; }
 .g-issuer { --node: var(--chart-1); } .g-people { --node: var(--warn); } .g-owners { --node: var(--up); }
-.g-market { --node: var(--chart-2); } .g-class { --node: var(--muted); } .g-media { --node: var(--ink-2); }
+.g-market { --node: var(--chart-2); } .g-class { --node: var(--muted); } .g-media { --node: var(--ink-2); } .g-docs { --node: var(--line-strong); }
 .graph-tooltip { position: absolute; right: 8px; bottom: 44px; z-index: 2; display: grid; gap: 2px; max-width: min(320px, calc(100% - 16px)); padding: 8px 10px;
   background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius-sm); box-shadow: var(--shadow); font-size: 11px; pointer-events: none; }
 .graph-tooltip strong { font-size: 12px; color: var(--ink); }
@@ -288,3 +291,33 @@ a.tag:hover { border-color: var(--line-strong); color: var(--ink); }
 @media (max-width: 640px) { .graph-frame { height: 440px; } .graph-toolbar .icon-button.wide { padding: 0 6px; } }
 .relation-columns, .two-column.flat { padding: 12px 14px 14px; }
 .relation-columns > .relation-group { margin-top: 0; }
+
+/* Universe: sources, leadership and supply chain */
+.relation-meta { display: inline-flex; gap: 6px; align-items: center; justify-self: end; }
+.confidence { font: 600 9px var(--font-mono); text-transform: uppercase; letter-spacing: .04em; padding: 1px 5px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
+.confidence.high { color: var(--up); border-color: color-mix(in srgb, var(--up) 40%, transparent); }
+.confidence.medium { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 40%, transparent); }
+.evidence { position: relative; display: inline-flex; }
+.evidence .text-button { font-size: 10px; font-weight: 500; }
+.evidence-popover { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; width: min(380px, 80vw); display: grid; gap: 6px; padding: 10px 12px;
+  background: var(--surface-2); border: 1px solid var(--line-strong); border-radius: var(--radius-sm); box-shadow: var(--shadow); font-size: 12px; color: var(--ink-2); text-align: left; white-space: normal; }
+.evidence-popover q { display: block; color: var(--ink); font-size: 12px; line-height: 1.45; quotes: "“" "”"; border-left: 2px solid var(--line-strong); padding-left: 8px; }
+.evidence-popover ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+.evidence-popover a { color: var(--link); }
+.evidence-popover .subtle, .supply-head .subtle { color: var(--muted); font-size: 11px; }
+.leadership { display: grid; gap: 14px; padding: 12px 14px 14px; }
+.leadership .relation-group + .relation-group { margin-top: 0; }
+.leadership-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.leadership-table th { text-align: left; font-weight: 500; color: var(--muted); font-size: 11px; padding: 4px 8px 4px 0; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.leadership-table td { padding: 5px 8px 5px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+.leadership-table td small { display: block; color: var(--muted); font-size: 10px; }
+.leadership-table td .subtle-badge { margin-left: 6px; }
+.leadership-table tr.former td { opacity: .55; }
+.leadership-table button.text-link, .supply button.text-link { background: none; border: 0; padding: 0; font: inherit; color: var(--link); cursor: pointer; text-align: left; }
+.relation-columns.flush { padding: 0; }
+.supply { display: grid; gap: 12px; padding: 12px 14px 14px; }
+.supply-head { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; }
+.supply-head label { display: inline-flex; gap: 6px; align-items: center; font-size: 11px; color: var(--muted); }
+.leadership .table-scroll { max-height: 520px; }
+.leadership-table th, .leadership-table td { text-align: left; white-space: normal; }
+.leadership-table td:nth-last-child(1) { white-space: nowrap; text-align: right; }

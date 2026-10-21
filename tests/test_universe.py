@@ -287,6 +287,13 @@ def test_annual_report_customers_subsidiaries_and_text_rules() -> None:
                           ('competitor', 'Qualcomm Incorporated', None), ('competitor', 'Analog Devices, Inc', 'cik:6281'), ('partner', 'Acme Widgets Co., Ltd', None)}, \
         "'the Company’s global' is not S&P Global"
     assert found[('supplier', 'GlobalFoundries', None)]['role'] == 'foundry' and 'GLOBALFOUNDRIES' in found[('supplier', 'GlobalFoundries', None)]['excerpt']
+    long_way = ('Apple, through sales to multiple distributors and contract manufacturers for applications including smartphones, tablets, desktop and notebook computers, '
+                'wearables and other consumer electronics sold around the world under its own brands, accounted for approximately 67% of our net revenue.')
+    assert [(r['kind'], r['name'], r['revenue_share']) for r in sources.extract([long_way], sources.OrgMatcher({}, {'Apple': ('Apple', 'cik:320193')}), self_uid='cik:4127')] == \
+        [('customer', 'Apple', 0.67)], 'a customer reached through contract manufacturers is still a customer'
+    assert sources.extract(['Apple sells through contract manufacturers to end customers.'], sources.OrgMatcher({}, {'Apple': ('Apple', 'cik:320193')}), self_uid='cik:4127') == []
+    from quanterm.universe.sources.annual import is_anonymous
+    assert [is_anonymous(n) for n in ('Company A', 'Customer 1', 'Ten Largest Customers', 'United States Based End Customers', 'Apple, Inc.', 'Foxconn')] == [True] * 4 + [False] * 2
     customer = sources.extract(['Sales to Walmart Inc. accounted for approximately 16% of our net sales.'], sources.OrgMatcher({'walmart': 'cik:104169'}), self_uid='cik:80424')
     assert customer == [{'kind': 'customer', 'name': 'Walmart Inc', 'uid': 'cik:104169', 'revenue_share': 0.16,
                          'excerpt': 'Sales to Walmart Inc. accounted for approximately 16% of our net sales.'}]

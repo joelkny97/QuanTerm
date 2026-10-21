@@ -153,7 +153,7 @@ export function GraphView({ data, selected, onSelect, onExpand, hidden, onToggle
           if (!a || !b) return null;
           const lit = !neighbours || (neighbours.has(edge.src) && neighbours.has(edge.dst) && (edge.src === focus || edge.dst === focus));
           return <line key={`${edge.src}>${edge.dst}>${edge.type}`} x1={a.x} y1={a.y} x2={b.x} y2={b.y}
-            className={`graph-edge t-${edge.type.toLowerCase()} ${edge.weight !== null && edge.weight < 0 && edge.type !== 'MENTIONS' ? 'negative' : ''} ${lit ? '' : 'dim'}`}
+            className={`graph-edge f-${edge.family ?? 'structure'} t-${edge.type.toLowerCase()} ${edge.weight !== null && edge.weight < 0 && edge.type !== 'MENTIONS' ? 'negative' : ''} ${lit ? '' : 'dim'}`}
             strokeWidth={(edge.type === 'CORRELATED' || edge.type === 'COINTEGRATED' ? 1 + Math.abs(edge.weight ?? 0) * 2 : 1) / Math.sqrt(view.k)} />;
         })}
         {visible.map(node => {

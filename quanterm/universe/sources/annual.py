@@ -9,7 +9,7 @@ from quanterm.fundamentals.sec import SecClient, archive_url
 
 from .common import PARSER_VERSION, cached, filing_index, html_text, latest_filing, sentences, xml
 
-ANONYMOUS = re.compile(r'^(customer|customers|distributor|oem|odm|reseller|client|top|largest|ten|five|four|three|two|one|other|major|significant|direct|indirect)\b|'
+ANONYMOUS = re.compile(r'^(company|customer|client|distributor|oem)\s+[a-z0-9]{1,2}$|^(customer|customers|distributor|oem|odm|reseller|client|top|largest|ten|five|four|three|two|one|other|major|significant|direct|indirect)\b|'
                        r'\b(customers?|distributors?|resellers?|clients?|end users?|based|segment|channel|partners)\b', re.I)
 CUES = re.compile(r'\b(suppl(?:y|ied|ier|iers)|sole[- ]source|single[- ]source|manufactur\w*|foundr(?:y|ies)|assembl\w+|rely on|relies on|depend(?:s|ent)? on|'
                   r'purchase[sd]? |license[sd]? from|accounted for|largest customers?|customers? (?:include|such as)|competit\w+|compete[sd]? |'
