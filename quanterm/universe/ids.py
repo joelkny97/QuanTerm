@@ -85,7 +85,9 @@ ABBREVIATIONS = {'finl': 'financial', 'fin': 'financial', 'svcs': 'services', 's
 def name_key(name: str) -> str:
     """Company name reduced to the words that identify it: 'Apple Inc.' and 'APPLE INC' → 'apple'."""
     text = re.sub(r'/[a-z]{2,3}/?$', ' ', name.lower())  # EDGAR state tags such as /DE/
+    text = re.sub(r'(?<=[a-z0-9])&(?=[a-z0-9])', '', text.replace('’', "'"))  # S&P → sp, AT&T → att
     text = text.replace('&', ' and ').replace("'", '')
+    text = re.sub(r'\b(and|&) (its |their )?(affiliates|subsidiaries|consolidated subsidiaries)\b', ' ', text)
     text = re.sub(r'\b(cap(ital)? stk|capital stock|common stock|com stk|com new|ord shs|sub vtg|non vtg|unit ben int|sh ben int)\b', ' ', text)
     words = [ABBREVIATIONS.get(word, word) for word in re.findall(r'[a-z0-9]+', text)]
     core = [word for word in words if word not in SUFFIXES and word != 'and']
@@ -141,3 +143,18 @@ class NameIndex:
             if len(hits) == 1:
                 return hits.pop()
         return None
+
+
+PERSON_NOISE = {'mr', 'ms', 'mrs', 'dr', 'jr', 'sr', 'ii', 'iii', 'iv', 'phd', 'md', 'esq', 'cpa'}
+
+
+def person_key(name: str, *, filer_order: bool = False) -> str:
+    """'last:first-initial', so 'COOK TIMOTHY D' (Form 4 order, ``filer_order``) and 'Tim Cook' or 'Mr. Cook' (proxy order) can be matched.
+
+    The initial is empty when only a surname is known ('Mr. Cook' → 'cook:').
+    """
+    tokens = [token for token in re.findall(r"[a-z][a-z'-]*", name.lower().replace('’', "'")) if token not in PERSON_NOISE and len(token) > 1]
+    if not tokens:
+        return ''
+    last, first = (tokens[0], tokens[1] if len(tokens) > 1 else '') if filer_order else (tokens[-1], tokens[0] if len(tokens) > 1 else '')
+    return f'{last}:{first[:1]}'
