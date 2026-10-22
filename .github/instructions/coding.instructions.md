@@ -1,11 +1,18 @@
 ---
-applyTo: '.py'
+applyTo: '**/*.py'
 ---
-Provide project context and coding guidelines that AI should follow when generating code, answering questions, or reviewing changes.
+Project context and coding guidelines for AI assistants generating code, answering questions, or reviewing changes.
 
-yPthon/C++ Hybrid Backtesting Development Guidelines
+Python/C++ Hybrid Backtesting Development Guidelines
+
+> Status: acceleration today is vectorized NumPy kernels (`quanterm/native/`), not a C++
+> extension. A C++/Pybind11 core was explored in phase 6e and found unnecessary (a 1,500-bar
+> backtest went 2.66 s → 0.08 s with batch NumPy). The guidance below keeps the code
+> "C++-ready" so the core can be revisited if a NumPy path ever becomes the bottleneck; see
+> `quanterm/native/README.md` for the conditions to revisit.
+
 1. Core Architectural Philosophy
-Performance Separation: Python is for configuration, research, and high-level strategy logic. C++ is for data iteration, order matching, and mathematical loops.
+Performance Separation: Python is for configuration, research, and high-level strategy logic. Hot loops (data iteration, order matching, mathematical loops) are kept vectorized and isolated so they could move to C++ if ever needed.
 Memory Management: All data structures must be "C++ friendly." Use contiguous memory (NumPy arrays) rather than Python lists of objects.
 Event-Driven Ready: Even in Python, write logic that processes one "bar" or "tick" at a time to ensure easy porting to a C++ event loop later.
 2. Design Principles (SOLID)
