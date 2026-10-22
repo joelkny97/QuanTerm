@@ -9,9 +9,12 @@ import os
 from typing import Optional
 
 from celery import Celery
+from dotenv import load_dotenv
 
 from .events import EventPublisher
 from .worker import execute, worker_store
+
+load_dotenv()  # repo-root .env for local dev; Docker sets credentials via compose.yaml instead
 
 QUEUES = ('backtest', 'research', 'data', 'ml')
 

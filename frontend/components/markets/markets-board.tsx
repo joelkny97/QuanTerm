@@ -5,6 +5,7 @@ import { type ReactNode, useCallback, useEffect, useState } from 'react';
 import { api } from '../../lib/api';
 import { errorMessage } from '../../lib/format';
 import type { Overview } from '../../lib/markets';
+import { TopNews } from '../news-page';
 import { Watchlist } from '../watchlist';
 import { CrossAsset, InstrumentChart, Movers, TickerStrip, WorldIndices } from './board';
 
@@ -33,6 +34,7 @@ export function MarketsBoard({ children }: { children?: ReactNode }) {
 
   return <>
     <TickerStrip onSelect={select} />
+    <TopNews />
     <div className="home-grid">
       <div className="span-5"><WorldIndices data={indices} error={error} selected={selected} onSelect={select} /></div>
       <div className="span-7"><InstrumentChart symbol={selected} /></div>

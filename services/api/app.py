@@ -33,6 +33,7 @@ from .bulk import bulk_routes
 from .notebooks import notebook_routes
 from .universe import universe_routes
 from .news import news_routes
+from .llm import llm_routes
 from quanterm.storage import ResearchStore
 from quanterm.storage.strategies import StrategyStore
 from quanterm.strategies.builder import strategy_catalog
@@ -63,7 +64,7 @@ def _backtest_input(payload: Any, store: Any = None) -> Tuple[list[Dict[str, Any
 
 def create_app(job_service: Optional[JobQueue] = None, market_data: Optional[YahooResearchData] = None, store: Optional[ResearchStore] = None, hub: Optional[ResearchDataHub] = None, board: Optional[Any] = None,
                fundamentals: Optional[Any] = None, events: Optional[Any] = None, live: Optional[Any] = None, news: Optional[Any] = None,
-               graph: Optional[Any] = None) -> Flask:
+               graph: Optional[Any] = None, llm: Optional[Any] = None) -> Flask:
     app = Flask(__name__)
     app.config["MAX_CONTENT_LENGTH"] = 1_000_000
     # Keep insertion order: ranked mappings (trending tickers, co-mentions, contributions) are ordered by count.
@@ -82,6 +83,7 @@ def create_app(job_service: Optional[JobQueue] = None, market_data: Optional[Yah
     app.register_blueprint(market_routes(board))
     app.register_blueprint(research_routes(database))
     app.register_blueprint(universe_routes(database, graph))
+    app.register_blueprint(llm_routes(database, llm))
     app.register_blueprint(balance_routes(database))
     app.register_blueprint(bulk_routes(database))
     app.register_blueprint(notebook_routes(database))

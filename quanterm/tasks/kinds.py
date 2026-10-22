@@ -141,8 +141,19 @@ UNIVERSE_BUILD = JobKind(name='universe_build', queue='data', encode=lambda rows
                          run=_universe_run, complete=lambda store, key, result: _results(store).save(key, 'universe_build', result),
                          load=lambda store, key: _results(store).get(key))
 
+def _llm_ingest_run(params: Dict[str, Any], progress: Progress, store: Any = None) -> Dict[str, Any]:
+    from quanterm.llm.ingest import ingest
+    request = params['request']
+    return ingest(store, symbols=request.get('symbols') or None, days=int(request.get('days', 120)), progress=progress)
+
+
+LLM_INGEST = JobKind(name='llm_ingest', queue='data', encode=lambda rows, request: {'request': request},
+                     describe=lambda request: {'symbol': ','.join(request.get('symbols') or [])[:60] or 'all stored', 'strategy': 'llm:embed'},
+                     run=_llm_ingest_run, complete=lambda store, key, result: _results(store).save(key, 'llm_ingest', result),
+                     load=lambda store, key: _results(store).get(key))
+
 KINDS: Dict[str, JobKind] = {kind.name: kind for kind in (RESEARCH, PAPER, _lab('research_eval'), _lab('research_stats'), _lab('research_custom'), ML_TRAIN, FORECAST, PORTFOLIO,
-                                                          UNIVERSE_BUILD)}
+                                                          UNIVERSE_BUILD, LLM_INGEST)}
 
 SAFE_ERRORS = (ValueError, KeyError, TypeError, OverflowError)
 

@@ -219,6 +219,16 @@ a.chip:hover { border-color: var(--accent); color: var(--accent-text); }
 /* Top news across the top of the Markets home: two columns of headlines on wide screens */
 .top-news .news-list.compact { grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); column-gap: 18px; }
 
+/* Assistant chat */
+.assistant-thread { display: flex; flex-direction: column; gap: 12px; padding: 4px 0; min-width: 0; }
+.assistant-turn { padding: 8px 12px; border-left: 2px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-2); min-width: 0; }
+.assistant-turn.user { border-left-color: var(--accent); }
+.assistant-turn .section-label { display: block; margin-bottom: 2px; }
+.assistant-text { margin: 0; font-size: 13px; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
+.assistant-sources { margin-top: 8px; }
+.assistant-input { display: flex; gap: 8px; margin-top: 4px; }
+.assistant-input input { flex: 1; min-width: 0; }
+
 .graph-props th { text-align: left; font-weight: 500; color: var(--muted); text-transform: capitalize; white-space: nowrap; }
 .graph-props td { text-align: right; font-variant-numeric: tabular-nums; word-break: break-word; }
 
