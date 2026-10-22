@@ -11,7 +11,9 @@ import { HighchartsChart } from '../highcharts-chart';
 import { ErrorBanner, KpiTile } from '../ui/feedback';
 import { JobProgress } from '../ui/job-progress';
 import { Panel } from '../ui/panel';
+import { ButtonTabs } from '../ui/tabs';
 import { ColumnChart } from './charts';
+import { NotebookLab, type TrainingSpec } from './notebook-lab';
 import { PipelineEditor } from './pipeline-editor';
 
 interface ModelParam { name: string; kind: 'int' | 'float' | 'choice'; default: number | string; min: number | null; max: number | null; choices: string[] | null }
@@ -34,6 +36,7 @@ const DEFAULT_FEATURES: Pipeline = { blocks: [
   { id: 'rsi14', op: 'rsi', input: 'close', params: { window: 14 } },
   { id: 'vol20', op: 'volatility', input: 'close', params: { window: 20 } },
 ] };
+const VIEWS = [['train', 'Train in QuanTerm'], ['notebook', 'Notebook · Jupyter']] as const;
 const fixed = (value: number | null | undefined, digits = 3) => value === null || value === undefined ? '—' : value.toFixed(digits);
 
 function MlResults({ record, onStrategy, onPredict, prediction }: { record: ModelRecord; onStrategy: () => void; onPredict: () => void; prediction: string }) {
@@ -42,7 +45,7 @@ function MlResults({ record, onStrategy, onPredict, prediction }: { record: Mode
   const metricKeys = classification ? ['auc', 'accuracy', 'precision', 'recall', 'base_rate'] : ['rank_ic', 'r2', 'mae', 'mse'];
   const equity = useMemo(() => [{ label: 'Out-of-sample signal', values: d.curves.equity, color: 'series1' as const }, { label: 'Buy & hold (same dates)', values: d.curves.benchmark, color: 'series2' as const, dashed: true }], [d]);
   return <div className="results-column">
-    <div className="results-heading"><div><span className="section-label">{record.model.type} · {String(record.label.type)} h={String(record.label.horizon)}</span><h2>{record.name}</h2></div>
+    <div className="results-heading"><div><span className="section-label">{record.model.type === 'external' ? `${String(record.model.params.class ?? 'model').split('.').pop()} · trained in a notebook on ${String(record.model.params.runtime)}` : record.model.type} · {String(record.label.type)} h={String(record.label.horizon)}</span><h2>{record.name}</h2></div>
       <div className="export-controls"><button className="secondary" onClick={onPredict}>Score latest bar</button><button className="primary" onClick={onStrategy}>Backtest as strategy →</button></div></div>
     {prediction && <p className="fineprint" role="status">{prediction}</p>}
     <div className="metrics-grid">
@@ -98,6 +101,7 @@ export function MlLab({ catalog, instruments, start, end }: { catalog: Catalog; 
   const [saved, setSaved] = useState<Summary[]>([]);
   const [prediction, setPrediction] = useState('');
   const [error, setError] = useState('');
+  const [view, setView] = useState<'train' | 'notebook'>('train');
   const abort = useRef<AbortController | null>(null);
   const busy = job?.status === 'queued' || job?.status === 'running';
 
@@ -121,14 +125,18 @@ export function MlLab({ catalog, instruments, start, end }: { catalog: Catalog; 
     catch (e) { setError(errorMessage(e)); }
   }
 
+  function requestBody() {
+    const label = { type: labelType, horizon, ...(labelType === 'direction' ? { threshold: labelThreshold } : {}), ...(labelType === 'triple_barrier' ? { profit, stop } : {}) };
+    return { name: name || undefined, instruments, start, end, features_pipeline: features, features: chosen, label, threshold,
+      model: { type: model!.key, params: Object.fromEntries(model!.params.map(param => [param.name, params[param.name] ?? param.default])) }, validation: { scheme, splits } };
+  }
+
   async function trainModel() {
     if (!model) return;
     abort.current?.abort();
     const controller = new AbortController(); abort.current = controller;
     setError(''); setRecord(null); setPrediction('');
-    const label = { type: labelType, horizon, ...(labelType === 'direction' ? { threshold: labelThreshold } : {}), ...(labelType === 'triple_barrier' ? { profit, stop } : {}) };
-    const body = { name: name || undefined, instruments, start, end, features_pipeline: features, features: chosen, label, threshold,
-      model: { type: model.key, params: Object.fromEntries(model.params.map(param => [param.name, params[param.name] ?? param.default])) }, validation: { scheme, splits } };
+    const body = requestBody();
     try {
       const submitted = await api<Job>('v1/ml/train', { method: 'POST', body: JSON.stringify(body), signal: controller.signal });
       setJob(submitted);
@@ -165,7 +173,18 @@ export function MlLab({ catalog, instruments, start, end }: { catalog: Catalog; 
   }
 
   if (!ml) return error ? <ErrorBanner>{error}</ErrorBanner> : <p className="fineprint">Loading model catalog…</p>;
+  const trainingName = name || `${instruments[0]?.symbol ?? ''} ${labelType} model`.trim();
+  const training: TrainingSpec | null = model && chosen.length && instruments.length ? {
+    request: requestBody(), name: trainingName, task,
+    summary: `${instruments.map(item => item.symbol).join(', ')} · ${chosen.length} feature${chosen.length === 1 ? '' : 's'} (${chosen.join(', ')}) · ${labelType} label, ${horizon}-bar horizon · ${scheme.replace('_', ' ')} ${splits} splits · ${start || 'all'} → ${end || 'latest'}`,
+  } : null;
+  const tabs = <ButtonTabs label="Model workflow" items={VIEWS} active={view} onSelect={setView} disabled={busy} />;
+  if (view === 'notebook') return <>
+    {tabs}
+    <NotebookLab training={training} onImported={id => { void openModel(id); void api<{ models: Summary[] }>('v1/ml/models').then(list => setSaved(list.models)); setView('train'); }} />
+  </>;
   return <>
+    {tabs}
     {error && <ErrorBanner onDismiss={() => setError('')}>{error}</ErrorBanner>}
     <Panel title="Features" subtitle={`Blocks computed on ${instruments[0]?.symbol ?? 'the primary instrument'}; external blocks can bring in FRED or other instruments`}>
       <PipelineEditor pipeline={features} catalog={catalog} symbols={instruments.map(item => item.symbol)} onChange={value => setFeatures({ blocks: value.blocks })} disabled={busy} />

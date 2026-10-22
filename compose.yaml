@@ -53,12 +53,19 @@ services:
       QUANTERM_GRAPH_URL: bolt://neo4j:7687
       QUANTERM_GRAPH_USER: neo4j
       QUANTERM_GRAPH_PASSWORD: ${NEO4J_PASSWORD}
+      QUANTERM_LLM_PROVIDER: ${QUANTERM_LLM_PROVIDER:-anthropic}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      QUANTERM_EMBED_PROVIDER: ${QUANTERM_EMBED_PROVIDER:-}
+      QUANTERM_LLM_MODEL: ${QUANTERM_LLM_MODEL:-}
+      QUANTERM_EMBED_MODEL: ${QUANTERM_EMBED_MODEL:-}
+      QUANTERM_EMBED_DIM: ${QUANTERM_EMBED_DIM:-}
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-}
       OLLAMA_API_KEY: ${OLLAMA_API_KEY:-}
-      QUANTERM_LLM_MODEL: ${QUANTERM_LLM_MODEL:-qwen2.5:3b-instruct}
-      QUANTERM_EMBED_MODEL: ${QUANTERM_EMBED_MODEL:-nomic-embed-text}
-      QUANTERM_EMBED_DIM: ${QUANTERM_EMBED_DIM:-768}
-    volumes: [model-artifacts:/app/artifacts/models]
+      # ML lab notebooks: the local EDA server below; runtime tokens are encrypted with the key in notebook-secrets.
+      QUANTERM_JUPYTER_URL: http://notebook:8888/
+      QUANTERM_JUPYTER_TOKEN: ${NOTEBOOK_TOKEN:?Set NOTEBOOK_TOKEN in .env.docker.local}
+      QUANTERM_SECRET_KEY_FILE: /app/secrets/notebook-key
+    volumes: [model-artifacts:/app/artifacts/models, notebook-secrets:/app/secrets]
     depends_on: &api-deps
       db:
         condition: service_healthy
@@ -121,6 +128,22 @@ services:
       timeout: 5s
       retries: 12
     restart: unless-stopped
+  notebook:
+    # Local Jupyter server for exploratory analysis in the ML lab (CPU only, capped). Heavy training runs on a remote GPU runtime.
+    build: *api-build
+    environment:
+      <<: *api-env
+      OMP_NUM_THREADS: "2"
+      OPENBLAS_NUM_THREADS: "2"
+      MKL_NUM_THREADS: "2"
+      QUANTERM_NOTEBOOK_RUNTIME: local
+    command: ["jupyter", "server", "--no-browser", "--ip=0.0.0.0", "--port=8888", "--IdentityProvider.token=${NOTEBOOK_TOKEN}",
+              "--ServerApp.root_dir=/app/notebooks", "--MappingKernelManager.cull_idle_timeout=7200", "--MappingKernelManager.cull_interval=600"]
+    volumes: [notebook-work:/app/notebooks, model-artifacts:/app/artifacts/models]
+    cpus: 2
+    mem_limit: 4g
+    depends_on: *api-deps
+    restart: unless-stopped
   frontend:
     build:
       context: .
@@ -152,6 +175,8 @@ services:
         condition: service_healthy
 volumes:
   ledger-data:
+  notebook-work:
+  notebook-secrets:
   postgres-data:
   neo4j-data:
   model-artifacts:

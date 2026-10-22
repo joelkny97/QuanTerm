@@ -423,3 +423,45 @@ ul.chips { list-style: none; margin: 0; padding: 0; }
 .symbol-field .symbol-token .token-pick { padding-left: 5px; }
 .symbol-token .token-remove { padding: 2px 8px 2px 2px; color: var(--muted); }
 .symbol-token .token-remove:hover:not(:disabled) { color: var(--down); }
+
+/* ML lab notebooks */
+.nb-lab { display: flex; flex-direction: column; gap: 14px; }
+.nb-runtime-bar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 16px; }
+.nb-runtime-bar label { flex: 1 1 260px; }
+.nb-status { font: 11px var(--font-mono); color: var(--muted); padding-bottom: 8px; }
+.nb-status.on { color: var(--up); }
+.nb-status.on::before { content: '● '; }
+.nb-runtime-form { display: flex; flex-direction: column; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-2); }
+.nb-setup pre { margin: 6px 0 0; max-height: 220px; overflow: auto; padding: 10px; border-radius: var(--radius-sm); background: var(--surface); font: 11px/1.5 var(--font-mono); white-space: pre; }
+.nb-data-row { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 10px 16px; }
+.nb-data-row > div, .nb-data-row > label { flex: 1 1 280px; min-width: 0; }
+.nb-data-row p { margin: 2px 0 0; }
+.workspace input.nb-title:not([type="checkbox"]) { margin: 0; height: 26px; font-size: 13px; font-weight: 600; background: transparent; border-color: transparent; padding: 0 4px; }
+.workspace input.nb-title:not([type="checkbox"]):hover, .workspace input.nb-title:not([type="checkbox"]):focus { border-color: var(--line); }
+.nb-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+.nb-toolbar .fineprint { margin-left: auto; }
+.nb-cells { list-style: none; margin: 0; padding: 8px 14px 14px; display: flex; flex-direction: column; gap: 4px; }
+.nb-cell { display: grid; grid-template-columns: 46px minmax(0, 1fr); gap: 6px; padding: 6px 0; border-left: 2px solid transparent; }
+.nb-cell:focus-within { border-left-color: var(--accent); }
+.nb-cell.is-running { border-left-color: var(--accent); }
+.nb-cell.is-error, .nb-cell.is-interrupted { border-left-color: var(--down); }
+.nb-gutter { padding-top: 30px; font: 11px var(--font-mono); color: var(--muted); text-align: right; }
+.nb-body { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.nb-cell-actions { display: flex; align-items: center; gap: 10px; justify-content: flex-end; min-height: 22px; }
+.workspace .nb-cell-actions select { margin: 0; height: 22px; width: auto; font-size: 11px; padding: 0 6px; }
+.workspace textarea.nb-source { margin: 0; width: 100%; resize: vertical; padding: 8px 10px; font: 12px/1.55 var(--font-mono); background: var(--surface-2); tab-size: 4; white-space: pre; overflow-x: auto; }
+.nb-md-view { padding: 4px 10px; cursor: text; border-radius: var(--radius-sm); }
+.nb-md-view:hover { background: var(--surface-2); }
+.nb-markdown h3, .nb-markdown h4 { margin: 6px 0; }
+.nb-markdown p, .nb-markdown ul { margin: 4px 0; font-size: 12px; line-height: 1.6; }
+.nb-markdown code { font: 11px var(--font-mono); padding: 0 3px; border-radius: 3px; background: var(--surface-3); }
+.nb-markdown pre, .nb-outputs pre { margin: 0; font: 11.5px/1.5 var(--font-mono); white-space: pre-wrap; word-break: break-word; }
+.nb-outputs { display: flex; flex-direction: column; gap: 6px; padding: 6px 10px; max-height: 640px; overflow: auto; border-left: 1px solid var(--line); }
+.nb-stream.stderr { color: var(--warn, var(--muted)); }
+.nb-error { color: var(--down); }
+.nb-image { max-width: 100%; height: auto; background: #fff; border-radius: 3px; align-self: flex-start; }
+.nb-html { width: 100%; height: 120px; border: 0; border-radius: 3px; background: #fff; }
+.workspace .nb-lab .panel-heading select { width: auto; max-width: 220px; margin: 0; height: 26px; }
+.nb-insert { display: flex; gap: 12px; opacity: 0; transition: opacity .12s; }
+.nb-cell:hover .nb-insert, .nb-cell:focus-within .nb-insert { opacity: 1; }
+@media (max-width: 720px) { .nb-cell { grid-template-columns: minmax(0, 1fr); } .nb-gutter { padding: 0; text-align: left; } .nb-toolbar .fineprint { margin-left: 0; } }

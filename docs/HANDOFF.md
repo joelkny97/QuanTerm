@@ -34,6 +34,7 @@ _Last updated: 2026-10-19 · branch `redesign/phase-1-shell` (not pushed, not me
 | 14 Personal balance sheet: assets/liabilities (manual, market-priced holdings, paper books), net worth, ratios, daily history; Portfolio › Balance sheet | see git log | done (docs/balance-sheet.md) |
 | 15 Ledger microservice: CSV/Excel/OFX statements, exports, P&L and positions → categorised transactions, cash flow and balance-sheet suggestions (rules only, no LLM); Import & transactions view | see git log | done (docs/ledger.md) |
 | 16b Bulk data: one feed (prices, quotes, fundamentals, events, options, news) for many symbols or an index/sector/industry/SIC list, CSV or ZIP, from a Bulk download button (enabled once 2+ symbols are ticked) in the multi-select symbol field on every data page | see git log | done (docs/bulk-data.md) |
+| 16c ML notebooks: Jupyter editor in the ML lab; local CPU server for EDA, Colab/Kaggle/JupyterHub/any Jupyter GPU runtime by URL + encrypted token; send training sets, import models with OOS diagnostics | see git log | done (docs/notebooks.md) |
 
 Working tree was clean at handoff. Test status at `bf693fa`: backend 320 passed / 1 skipped;
 frontend unit 19/19; Playwright 31/31.

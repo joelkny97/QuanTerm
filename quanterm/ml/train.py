@@ -75,12 +75,9 @@ def _score(estimator: Any, task: str, X: np.ndarray) -> np.ndarray:
     return estimator.predict_proba(X)[:, 1] if task == 'classification' else estimator.predict(X)
 
 
-def train(request: Dict[str, Any], *, store: Any, fetch: Optional[Callable] = None, progress: Progress = lambda *_: None) -> Dict[str, Any]:
-    from sklearn.base import clone
-    from sklearn.inspection import permutation_importance
+def training_data(request: Dict[str, Any], *, store: Any, fetch: Optional[Callable] = None, progress: Progress = lambda *_: None) -> Dict[str, Any]:
+    """Features and labels for a validated request: {'data' (features + '__label', complete rows only), 'frame', 'labels', 'sources'}."""
     from quanterm.research.lab import _saving, default_fetch
-    from .registry import ModelStore, save_artifact
-
     panel, sources = load_panel(request['instruments'], store=store, fetch=_saving(fetch or default_fetch, store), start=request['start'], end=request['end'], progress=progress)
     symbol = request['instruments'][0]['symbol']
     frame = panel[symbol]
@@ -91,6 +88,36 @@ def train(request: Dict[str, Any], *, store: Any, fetch: Optional[Callable] = No
         raise ValueError(f'only {len(data)} rows have every feature and a label; need {MIN_ROWS}+ (widen the range or shorten windows)')
     if request['task'] == 'classification' and data['__label'].nunique() < 2:
         raise ValueError('every label has the same class; adjust the horizon or threshold')
+    return {'data': data, 'frame': frame, 'labels': y_all, 'sources': sources}
+
+
+def evaluate_oos(task: str, threshold: float, tested: pd.Series, labels: pd.Series, close: pd.Series) -> Dict[str, Any]:
+    """Signal diagnostics, calibration and confusion for out-of-sample scores (dated, NaN-free)."""
+    # Long when the score clears the threshold, evaluated only where folds produced predictions.
+    position = (tested >= threshold).astype(float) if task == 'classification' else (tested > threshold).astype(float)
+    close = close.reindex(tested.index)
+    out: Dict[str, Any] = {'diagnostics': diagnose(close, position, tested), 'calibration': None, 'confusion': None,
+                           'oos': {'timestamps': [t.strftime('%Y-%m-%d') for t in tested.index], 'score': [clean(v) for v in tested.to_numpy()],
+                                   'close': [clean(v) for v in close.to_numpy()]}}
+    if task == 'classification':
+        labelled = labels.reindex(tested.index)
+        bins = pd.cut(tested, np.linspace(0, 1, 11), include_lowest=True)
+        grouped = pd.DataFrame({'score': tested, 'label': labelled}).groupby(bins, observed=True)
+        out['calibration'] = [{'predicted': clean(g['score'].mean()), 'observed': clean(g['label'].mean()), 'count': int(len(g))} for _, g in grouped if len(g)]
+        actual, predicted = labelled.to_numpy(), tested.to_numpy() >= threshold
+        out['confusion'] = {'tp': int(((predicted == 1) & (actual == 1)).sum()), 'fp': int(((predicted == 1) & (actual == 0)).sum()),
+                            'fn': int(((predicted == 0) & (actual == 1)).sum()), 'tn': int(((predicted == 0) & (actual == 0)).sum())}
+    return out
+
+
+def train(request: Dict[str, Any], *, store: Any, fetch: Optional[Callable] = None, progress: Progress = lambda *_: None) -> Dict[str, Any]:
+    from sklearn.base import clone
+    from sklearn.inspection import permutation_importance
+    from .registry import ModelStore, save_artifact
+
+    prepared = training_data(request, store=store, fetch=fetch, progress=progress)
+    data, frame, y_all, sources = prepared['data'], prepared['frame'], prepared['labels'], prepared['sources']
+    symbol = request['instruments'][0]['symbol']
     X, y = data[request['features']].to_numpy(), data['__label'].to_numpy()
     task, horizon = request['task'], request['label']['horizon']
     estimator = model_specs.build(request['model'])
@@ -120,23 +147,7 @@ def train(request: Dict[str, Any], *, store: Any, fetch: Optional[Callable] = No
     importance = permutation_importance(fitted, X[test_idx], y[test_idx], n_repeats=5, random_state=7, scoring='roc_auc' if task == 'classification' and len(set(y[test_idx])) > 1 else None)
     ranked = sorted(zip(request['features'], importance.importances_mean, importance.importances_std), key=lambda item: -item[1])
 
-    # Out-of-sample signal: long when the score clears the threshold, evaluated only where folds produced predictions.
-    tested = oos.dropna()
-    position = (tested >= request['threshold']).astype(float) if task == 'classification' else (tested > request['threshold']).astype(float)
-    close = frame['close'].reindex(tested.index)
-    diagnostics = diagnose(close, position, tested)
-    calibration = None
-    if task == 'classification':
-        labelled = y_all.reindex(tested.index)
-        bins = pd.cut(tested, np.linspace(0, 1, 11), include_lowest=True)
-        grouped = pd.DataFrame({'score': tested, 'label': labelled}).groupby(bins, observed=True)
-        calibration = [{'predicted': clean(g['score'].mean()), 'observed': clean(g['label'].mean()), 'count': int(len(g))} for _, g in grouped if len(g)]
-    confusion = None
-    if task == 'classification':
-        actual = y_all.reindex(tested.index).to_numpy()
-        predicted = (tested.to_numpy() >= request['threshold'])
-        confusion = {'tp': int(((predicted == 1) & (actual == 1)).sum()), 'fp': int(((predicted == 1) & (actual == 0)).sum()),
-                     'fn': int(((predicted == 0) & (actual == 1)).sum()), 'tn': int(((predicted == 0) & (actual == 0)).sum())}
+    evaluated = evaluate_oos(task, request['threshold'], oos.dropna(), y_all, frame['close'])
 
     progress(0.9, 'final fit')
     final = clone(estimator).fit(X, y)
@@ -147,9 +158,7 @@ def train(request: Dict[str, Any], *, store: Any, fetch: Optional[Callable] = No
             'train_start': data.index[0].strftime('%Y-%m-%d'), 'train_end': data.index[-1].strftime('%Y-%m-%d'), 'rows': int(len(data)), 'summary': summary}
     record = save_artifact(final, meta)
     ModelStore(store).register({**record, 'folds': folds, 'importance': [{'feature': f, 'mean': clean(m), 'std': clean(s)} for f, m, s in ranked],
-                                'diagnostics': diagnostics, 'calibration': calibration, 'confusion': confusion, 'sources': sources,
-                                'oos': {'timestamps': [t.strftime('%Y-%m-%d') for t in tested.index], 'score': [clean(v) for v in tested.to_numpy()],
-                                        'close': [clean(v) for v in close.to_numpy()]}})
+                                **evaluated, 'sources': sources})
     progress(0.98, 'saved')
     return {'kind': 'ml', 'model_id': record['id']}
 

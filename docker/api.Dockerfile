@@ -5,9 +5,9 @@ COPY pyproject.toml README.md ./
 COPY quanterm ./quanterm
 COPY services ./services
 COPY configs ./configs
-RUN pip install '.[web,data,postgres,worker,research,connectors,ml,graph,llm]' 'gunicorn>=23,<24' \
+RUN pip install '.[web,data,postgres,worker,research,connectors,ml,graph,llm,notebook]' 'gunicorn>=23,<24' \
     && useradd --create-home quanterm \
-    && mkdir -p /app/artifacts /app/ledger && chown quanterm:quanterm /app/artifacts /app/ledger
+    && mkdir -p /app/artifacts /app/ledger /app/notebooks /app/secrets && chown quanterm:quanterm /app/artifacts /app/ledger /app/notebooks /app/secrets
 USER quanterm
 EXPOSE 5001
 # Live subscriptions are process-local: keep one worker. Jobs run on Celery workers.
