@@ -4,10 +4,10 @@ import { FormEvent, useEffect, useState } from 'react';
 import { api } from '../lib/api';
 import { compact, EVENT_GROUPS, TIMING, type CompanyEvent, type EventsResult, type Study } from '../lib/company';
 import { errorMessage, percent } from '../lib/format';
-import { SYMBOL_PATTERN } from '../lib/nav';
 import { HighchartsChart } from './highcharts-chart';
 import { EmptyState, ErrorBanner, KpiTile } from './ui/feedback';
 import { Panel } from './ui/panel';
+import { SymbolField } from './symbol-field';
 
 function detail(event: CompanyEvent): string {
   if (event.type === 'earnings') {
@@ -66,7 +66,7 @@ export function EventsPage() {
   return <div className="data-layout">
     <Panel className="data-config" title="Corporate events" subtitle="Earnings releases, 8-K events, filings, dividends and splits">
       <form className="form-body" onSubmit={load}>
-        <label>Symbol<input value={symbol} pattern={SYMBOL_PATTERN} maxLength={22} required disabled={busy} onChange={e => setSymbol(e.target.value.toUpperCase())} /></label>
+        <SymbolField value={symbol} feed="events" disabled={busy} onChange={setSymbol} />
         <label>Show<select value={group} disabled={busy} onChange={e => setGroup(e.target.value)}>{EVENT_GROUPS.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
         <div className="field-pair"><label>From<input type="date" required value={start} disabled={busy} onChange={e => setStart(e.target.value)} /></label><label>To<input type="date" required min={start} value={end} disabled={busy} onChange={e => setEnd(e.target.value)} /></label></div>
         <p className="fineprint">Times are SEC acceptance times. The reaction session is the first close that could reflect the event: after-close news moves the next session.</p>

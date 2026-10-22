@@ -4,10 +4,10 @@ import { FormEvent, useEffect, useState } from 'react';
 import { api } from '../lib/api';
 import { compact, type DailyFundamentals, type Statements } from '../lib/company';
 import { errorMessage, percent } from '../lib/format';
-import { SYMBOL_PATTERN } from '../lib/nav';
 import { HighchartsChart } from './highcharts-chart';
 import { EmptyState, ErrorBanner, KpiTile } from './ui/feedback';
 import { Panel } from './ui/panel';
+import { SymbolField } from './symbol-field';
 
 const STATEMENTS = [['income', 'Income statement'], ['per_share', 'Per share'], ['cash_flow', 'Cash flow'], ['balance', 'Balance sheet'], ['shares', 'Shares']] as const;
 const CHARTED = [['pe_ttm', 'P/E (TTM)', 'number'], ['ps_ttm', 'P/S (TTM)', 'number'], ['pb', 'P/B', 'number'], ['earnings_yield', 'Earnings yield', 'return'],
@@ -53,7 +53,7 @@ export function FundamentalsPage() {
   return <div className="data-layout">
     <Panel className="data-config" title="Company fundamentals" subtitle="Reported financials and point-in-time valuation">
       <form className="form-body" onSubmit={load}>
-        <label>Symbol<input value={symbol} pattern={SYMBOL_PATTERN} maxLength={22} required disabled={busy} onChange={e => setSymbol(e.target.value.toUpperCase())} /></label>
+        <SymbolField value={symbol} feed="fundamentals" disabled={busy} onChange={setSymbol} />
         <div className="field-pair">
           <label>Periods<select value={period} disabled={busy} onChange={e => setPeriod(e.target.value as 'Q' | 'FY')}><option value="Q">Quarterly</option><option value="FY">Annual</option></select></label>
           <label>Source<select value={source} disabled={busy} onChange={e => setSource(e.target.value)}><option value="auto">Automatic</option><option value="sec">SEC EDGAR</option><option value="yahoo">Yahoo</option></select></label>

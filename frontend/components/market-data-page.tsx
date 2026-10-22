@@ -6,12 +6,12 @@ import { api } from '../lib/api';
 import { DATASET_KEY, EXPORT_FORMATS, INLINE_ROW_LIMIT, type Dataset } from '../lib/dataset';
 import { parseMarketData } from '../lib/data';
 import { errorMessage, number } from '../lib/format';
-import { SYMBOL_PATTERN } from '../lib/nav';
 import { PRICE_ADJUSTMENTS, type DataSource } from '../lib/types';
 import { DataQualityPanel } from './data-quality';
 import { StockChart } from './stock-chart';
 import { EmptyState, ErrorBanner } from './ui/feedback';
 import { Panel } from './ui/panel';
+import { SymbolField } from './symbol-field';
 
 export function MarketDataPage({ mode }: { mode: 'history' | 'live' }) {
   const live = mode === 'live';
@@ -111,7 +111,7 @@ export function MarketDataPage({ mode }: { mode: 'history' | 'live' }) {
       <form className="form-body" onSubmit={submit}>
         <label>Data source<select value={source} disabled={busy || watching} onChange={e => { setSource(e.target.value); setDataset(null); }}>{sources.filter(value => value.kind === 'history' && (!live || value.provider === 'yahoo_finance')).map(value => <option key={value.id} value={value.id} disabled={!value.configured}>{value.label}{!value.configured ? ' · key required' : ''}</option>)}{!sources.length && <option value="yahoo_daily">Yahoo historical prices</option>}</select></label>
         {!live && <><label>Interval<select value={interval} disabled={busy} onChange={e => { setInterval(e.target.value); setFunctionName(e.target.value === '1d' ? 'TIME_SERIES_DAILY_ADJUSTED' : e.target.value === '1wk' ? 'TIME_SERIES_WEEKLY' : e.target.value === '1mo' ? 'TIME_SERIES_MONTHLY' : 'TIME_SERIES_INTRADAY'); setDataset(null); }}>{['1d', '1wk', '1mo', '1m', '5m', '15m', '30m', '60m'].map(value => <option key={value}>{value}</option>)}</select></label>{source === 'alpha_history' && <><label>History function<select value={functionName} onChange={e => setFunctionName(e.target.value)}>{['TIME_SERIES_DAILY_ADJUSTED', 'TIME_SERIES_DAILY', 'TIME_SERIES_INTRADAY', 'TIME_SERIES_WEEKLY', 'TIME_SERIES_MONTHLY'].map(value => <option key={value}>{value}</option>)}</select></label><label>Output size<select value={outputsize} onChange={e => setOutputsize(e.target.value)}><option>compact</option><option>full</option></select></label></>}</>}
-        <label>Symbol<input value={symbol} pattern={SYMBOL_PATTERN} maxLength={22} required disabled={busy || watching} onChange={e => { setSymbol(e.target.value.toUpperCase()); setDataset(null); }} /></label>
+        <SymbolField value={symbol} feed={live ? 'quotes' : 'history'} disabled={busy || watching} onChange={value => { setSymbol(value); setDataset(null); }} />
         {!live && <div className="field-pair"><label>Start date<input type="date" required value={start} disabled={busy} onChange={e => { setStart(e.target.value); setDataset(null); }} /></label><label>End date <span>inclusive</span><input type="date" required min={start} value={end} disabled={busy} onChange={e => { setEnd(e.target.value); setDataset(null); }} /></label></div>}
         <p className="fineprint">{live ? 'Refreshes every 30 seconds with one year of daily history. Provider prices may be delayed. This is polling, not a tick stream.' : 'Daily Yahoo history of any length, cached locally so repeat fetches only request new sessions. Splits and dividends are kept; backtests and exports choose how to adjust for them.'}</p>
         {!live && interval === '1d' && source !== 'alpha_history' && <label className="check"><input type="checkbox" checked={refresh} disabled={busy} onChange={e => setRefresh(e.target.checked)} /> Bypass the local cache</label>}

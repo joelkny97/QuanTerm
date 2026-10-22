@@ -79,7 +79,7 @@ ABBREVIATIONS = {'finl': 'financial', 'fin': 'financial', 'svcs': 'services', 's
                  'communication': 'communications', 'commun': 'communications', 'inds': 'industries', 'ind': 'industries', 'ent': 'entertainment',
                  'entmt': 'entertainment', 'hlth': 'health', 'hlthcare': 'healthcare', 'resh': 'research', 'res': 'resources', 'mfg': 'manufacturing',
                  'elec': 'electric', 'energies': 'energy', 'ctls': 'controls', 'semiconductors': 'semiconductor', 'solutions': 'solution', 'brands': 'brand',
-                 'airls': 'airlines', 'pac': 'pacific', 'ppl': 'people', 'cmnty': 'community', 'utils': 'utilities', 'util': 'utilities', 'bk': 'bank', 'invt': 'investment', 'invts': 'investments', 'stores': 'store', 'motors': 'motor', '&': 'and'}
+                 'airls': 'airlines', 'cos': 'companies', 'co.s': 'companies', 'pac': 'pacific', 'cmnty': 'community', 'utils': 'utilities', 'util': 'utilities', 'bk': 'bank', 'invt': 'investment', 'invts': 'investments', 'stores': 'store', 'motors': 'motor', '&': 'and'}
 
 
 def name_key(name: str) -> str:
@@ -88,6 +88,8 @@ def name_key(name: str) -> str:
     text = re.sub(r'(?<=[a-z0-9])&(?=[a-z0-9])', '', text.replace('’', "'"))  # S&P → sp, AT&T → att
     text = text.replace('&', ' and ').replace("'", '')
     text = re.sub(r'\b(and|&) (its |their )?(affiliates|subsidiaries|consolidated subsidiaries)\b', ' ', text)
+    text = re.sub(r'\b(n\.\s?v|s\.\s?a|a\.\s?g|s\.\s?e|p\.\s?l\.\s?c|l\.\s?p)\.?(?=\s|$)', ' ', text)  # N.V., S.A., A.G., P.L.C.
+    text = re.sub(r'\bpublic (limited )?(company|co)\b|\bpublic ltd\b', ' ', text)
     text = re.sub(r'\b(cap(ital)? stk|capital stock|common stock|com stk|com new|ord shs|sub vtg|non vtg|unit ben int|sh ben int)\b', ' ', text)
     words = [ABBREVIATIONS.get(word, word) for word in re.findall(r'[a-z0-9]+', text)]
     core = [word for word in words if word not in SUFFIXES and word != 'and']

@@ -4,12 +4,12 @@ import Link from 'next/link';
 import { FormEvent, useEffect, useState } from 'react';
 import { api } from '../lib/api';
 import { errorMessage, percent } from '../lib/format';
-import { SYMBOL_PATTERN } from '../lib/nav';
 import { actionLabel, ago, type NewsItem, type NewsResult } from '../lib/news';
 import { ColumnChart } from './research/charts';
 import { EmptyState, ErrorBanner, KpiTile } from './ui/feedback';
 import { Panel } from './ui/panel';
 import { ButtonTabs } from './ui/tabs';
+import { SymbolField } from './symbol-field';
 
 const KINDS = [['all', 'All'], ['news', 'News'], ['social', 'Social']] as const;
 
@@ -51,7 +51,7 @@ export function NewsPage() {
   return <div className="data-layout">
     <Panel className="data-config" title="News & social" subtitle="Headlines, articles and posts with sentiment, tickers and price action">
       <form className="form-body" onSubmit={(event: FormEvent) => { event.preventDefault(); void load(symbol); }}>
-        <label>Symbol<input value={symbol} pattern={SYMBOL_PATTERN} maxLength={22} required disabled={busy} onChange={e => setSymbol(e.target.value.toUpperCase())} /></label>
+        <SymbolField value={symbol} feed="news" disabled={busy} onChange={setSymbol} />
         <label>Window<select aria-label="Window" value={days} onChange={e => setDays(Number(e.target.value))}>{[1, 7, 30, 90, 365].map(value => <option key={value} value={value}>{value === 1 ? 'Last day' : `Last ${value} days`}</option>)}</select></label>
         <p className="fineprint">Google News, Nasdaq, Seeking Alpha, Reddit and StockTwits (plus Unusual Whales with UW_API_TOKEN). Every fetch is stored, so history grows beyond what feeds keep.</p>
         <button className="primary" type="submit" disabled={busy}>{busy ? 'Loading…' : 'Load feed'}<span aria-hidden="true">↗</span></button>

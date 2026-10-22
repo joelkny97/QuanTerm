@@ -29,6 +29,7 @@ from .connectors import connector_routes
 from .fundamentals import fundamentals_routes
 from .signals import signal_routes
 from .balance import balance_routes
+from .bulk import bulk_routes
 from .universe import universe_routes
 from .news import news_routes
 from quanterm.storage import ResearchStore
@@ -81,6 +82,7 @@ def create_app(job_service: Optional[JobQueue] = None, market_data: Optional[Yah
     app.register_blueprint(research_routes(database))
     app.register_blueprint(universe_routes(database, graph))
     app.register_blueprint(balance_routes(database))
+    app.register_blueprint(bulk_routes(database))
     app.register_blueprint(connector_routes(database))
     app.extensions["research_jobs"] = jobs
     app.register_blueprint(object_routes(database, jobs, app.extensions["paper_jobs"]))
