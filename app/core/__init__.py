@@ -1,1 +1,0 @@
-"""Core QuanTerm application package."""

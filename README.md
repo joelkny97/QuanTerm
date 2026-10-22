@@ -1,7 +1,9 @@
 # QuanTerm
 
 QuanTerm is a Python-first quantitative research and backtesting framework with
-configurable data feeds, source materialization, and a planned C++ numerical core.
+configurable data feeds, source materialization, and vectorized NumPy kernels for
+batch evaluation (see `quanterm/native/README.md`; a C++ core was explored and found
+unnecessary).
 
 
 New here? Follow [From idea to tested strategy](docs/research-workflow.md) for the research → build → test loop.
@@ -159,3 +161,11 @@ Pair strategies and paper order-book backtests: [usage, execution rules, CLI and
 Reusable user-defined strategies: [central registry, builder, persistence and service integration](docs/strategy-builder.md).
 
 Docker/PostgreSQL setup and CRUD management: [setup instructions](docs/docker-and-crud.md).
+
+## More capabilities
+
+- Entity universe and relationship graph — companies, funds, people, securities and filings, with leadership and supply-chain views: [universe](docs/universe.md).
+- Personal balance sheet — assets, liabilities, net worth and ratios with daily history: [balance sheet](docs/balance-sheet.md).
+- Ledger import — statements, P&L and positions categorised into transactions, cash flow and balance-sheet suggestions: [ledger](docs/ledger.md).
+- Bulk downloads — any feed for many symbols or an index/sector/industry/SIC list, as CSV or ZIP: [bulk data](docs/bulk-data.md).
+- ML notebooks — a Jupyter editor in the ML lab, with a local CPU server or a remote GPU runtime by URL: [notebooks](docs/notebooks.md).
