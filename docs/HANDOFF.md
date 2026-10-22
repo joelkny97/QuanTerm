@@ -33,7 +33,7 @@ _Last updated: 2026-10-19 · branch `redesign/phase-1-shell` (not pushed, not me
 | 13 Typed universe model: Company/Fund/Person/Security/Document…, leadership (Forms 3/4/5 + DEF 14A + 8-K 5.02), supply chain (10-K XBRL customers, Exhibit 21, text rules), cited sources; Leadership and Supply chain (Sankey) tabs | see git log | done (docs/universe.md) |
 | 14 Personal balance sheet: assets/liabilities (manual, market-priced holdings, paper books), net worth, ratios, daily history; Portfolio › Balance sheet | see git log | done (docs/balance-sheet.md) |
 | 15 Ledger microservice: CSV/Excel/OFX statements, exports, P&L and positions → categorised transactions, cash flow and balance-sheet suggestions (rules only, no LLM); Import & transactions view | see git log | done (docs/ledger.md) |
-| 16b Bulk data: one feed (prices, quotes, fundamentals, events, options, news) for many symbols or an index/sector/industry/SIC list, CSV or ZIP; multi-select symbol field on every data page | see git log | done (docs/bulk-data.md) |
+| 16b Bulk data: one feed (prices, quotes, fundamentals, events, options, news) for many symbols or an index/sector/industry/SIC list, CSV or ZIP, from a Bulk download button (enabled once 2+ symbols are ticked) in the multi-select symbol field on every data page | see git log | done (docs/bulk-data.md) |
 
 Working tree was clean at handoff. Test status at `bf693fa`: backend 320 passed / 1 skipped;
 frontend unit 19/19; Playwright 31/31.

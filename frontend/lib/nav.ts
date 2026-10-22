@@ -47,7 +47,6 @@ const PAGES: readonly Command[] = [
   { code: 'UNI', label: 'Universe: companies, people, funds and relationships', href: '/universe' },
   { code: 'TICK', label: 'Live tick stream', href: '/data/stream' },
   { code: 'OPT', label: 'Options chains', href: '/data/options' },
-  { code: 'BULK', label: 'Bulk data download', href: '/data/bulk' },
   { code: 'IMPORT', label: 'Data connectors', href: '/data/connectors' },
   { code: 'STRAT', label: 'Strategy library', href: '/strategies' },
   { code: 'LIB', label: 'Books & reports', href: '/library' },

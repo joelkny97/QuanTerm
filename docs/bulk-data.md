@@ -1,6 +1,6 @@
 # Bulk data downloads
 
-**Data → Bulk download** (`/data/bulk`) pulls one feed for many symbols at once and returns a single CSV or a ZIP with one CSV per symbol.
+Every data page (Historical, Live daily, Fundamentals, Events, News & social, Options) can pull its feed for many symbols at once and return a single CSV or a ZIP with one CSV per symbol. There is no separate tab: it is the **Bulk download** button in the page's symbol field.
 
 ## Feeds
 
@@ -23,12 +23,14 @@
 
 Lists can be combined, and single symbols can be added to or removed from the selection.
 
-## On the single-symbol data pages
+## The symbol field
 
-The Historical, Live, Fundamentals, Events, News and Options pages share a multi-select symbol field:
-- Typed symbols stay as chips, saved in this browser and shared between the pages.
-- Clicking a chip picks the symbol the page loads, and × removes it.
-- The **Bulk download** link beside the field opens this tab with that page's feed and every chip already selected.
+- **Chips:** typed symbols stay as chips, saved in this browser and shared by all data pages. Click a chip to load it on the page, and × to remove it.
+- **Bulk download:** stays disabled until two or more chips are ticked (or **Select all** is ticked). It opens a dialog on the same page with:
+  - the page's feed and its options (Options also offers options metrics; Live daily also offers daily prices);
+  - the ticked symbols, which can be edited or replaced with an index, sector, industry, SEC industry or the watchlist;
+  - progress, failures, and the CSV and ZIP downloads;
+  - that page's recent bulk downloads.
 
 ## How it runs
 

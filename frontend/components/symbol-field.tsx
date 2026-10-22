@@ -2,9 +2,12 @@
 
 import { KeyboardEvent, useEffect, useState } from 'react';
 import { addSymbols, parseSymbols, type FeedKey } from '../lib/bulk';
+import { BulkDialog } from './bulk-dialog';
 
 const KEY = 'quanterm.data.symbols';
 const MAX_SAVED = 30;
+// Feeds the bulk dialog offers from each page; the first is the page's own.
+const RELATED: Partial<Record<FeedKey, FeedKey[]>> = { options_chain: ['options_chain', 'options_metrics'], quotes: ['quotes', 'history'] };
 
 function readSaved(): string[] {
   try { const found = JSON.parse(localStorage.getItem(KEY) || '[]'); return Array.isArray(found) ? found.filter(item => typeof item === 'string') : []; }
@@ -15,11 +18,13 @@ function writeSaved(symbols: string[]) {
 }
 
 /** Multi-select symbol field for the single-symbol data pages: typed symbols stay as chips (saved in this browser and shared by every data page),
- *  the highlighted chip is the one the page loads, and the link beside it sends all chips to the bulk tab. */
+ *  the highlighted chip is the one the page loads. Ticking two or more chips (or Select all) enables Bulk download, which pulls the page's feed for all of them. */
 export function SymbolField({ value, onChange, feed, disabled }: { value: string; onChange: (symbol: string) => void; feed: FeedKey; disabled?: boolean }) {
   const [saved, setSaved] = useState<string[]>([]);
   const [text, setText] = useState('');
   const [invalid, setInvalid] = useState('');
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [bulk, setBulk] = useState(false);
 
   useEffect(() => { setSaved(readSaved()); }, []);
   useEffect(() => {
@@ -39,14 +44,24 @@ export function SymbolField({ value, onChange, feed, disabled }: { value: string
   function remove(symbol: string) {
     const next = saved.filter(item => item !== symbol);
     setSaved(next); writeSaved(next);
+    setSelected(current => { const out = new Set(current); out.delete(symbol); return out; });
     if (symbol === value && next.length) onChange(next.at(-1)!);
   }
 
-  const bulk = `/data/bulk?feed=${feed}${saved.length ? `&symbols=${encodeURIComponent(saved.join(','))}` : ''}`;
+  const ticked = saved.filter(symbol => selected.has(symbol));
+  const all = saved.length > 0 && ticked.length === saved.length;
   return <div className="symbol-field">
-    <div className="symbol-field-head"><span>Symbols</span><a className="text-link" href={bulk} title="Pull this feed for all of these symbols, or a whole index, sector or industry">Bulk download{saved.length > 1 ? ` (${saved.length})` : ''} →</a></div>
+    <div className="symbol-field-head"><span>Symbols</span>
+      <span className="button-row">
+        {saved.length > 1 && <label className="check"><input type="checkbox" checked={all} disabled={disabled} onChange={() => setSelected(all ? new Set() : new Set(saved))} />Select all</label>}
+        <button type="button" className="secondary bulk-open" disabled={disabled || ticked.length < 2} onClick={() => setBulk(true)}
+          title={ticked.length < 2 ? 'Tick two or more symbols to download them together' : `Download this data for ${ticked.length} symbols`}>Bulk download{ticked.length > 1 ? ` (${ticked.length})` : ''}</button>
+      </span>
+    </div>
     <div className={`symbol-field-box ${disabled ? 'disabled' : ''}`}>
-      <ul className="chips" aria-label="Saved symbols">{saved.map(symbol => <li key={symbol} className={`symbol-token ${symbol === value ? 'active' : ''}`}>
+      <ul className="chips" aria-label="Saved symbols">{saved.map(symbol => <li key={symbol} className={`symbol-token ${symbol === value ? 'active' : ''} ${selected.has(symbol) ? 'ticked' : ''}`}>
+        <input type="checkbox" aria-label={`Select ${symbol} for bulk download`} checked={selected.has(symbol)} disabled={disabled}
+          onChange={() => setSelected(current => { const out = new Set(current); if (out.has(symbol)) out.delete(symbol); else out.add(symbol); return out; })} />
         <button type="button" className="token-pick" disabled={disabled} aria-pressed={symbol === value} onClick={() => onChange(symbol)}>{symbol}</button>
         <button type="button" className="token-remove" disabled={disabled} aria-label={`Remove ${symbol}`} onClick={() => remove(symbol)}>×</button>
       </li>)}</ul>
@@ -58,5 +73,6 @@ export function SymbolField({ value, onChange, feed, disabled }: { value: string
         }} />
     </div>
     {invalid && <p className="fineprint bad">Not a ticker: {invalid}</p>}
+    {bulk && <BulkDialog feeds={RELATED[feed] ?? [feed]} symbols={ticked} onClose={() => setBulk(false)} />}
   </div>;
 }
