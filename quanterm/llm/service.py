@@ -1,31 +1,33 @@
-"""The assistant service: retrieval-augmented, tool-calling chat over QuanTerm's data."""
+"""The assistant service: one guarded LangGraph flow (``reasoning.py``) over QuanTerm's data, plus status, retrieval and ingest.
+
+The model only writes prose from facts the flow gathered in code; it never picks tools, never does arithmetic and is
+called at temperature 0 with a capped output length (see ``guardrails.py``).
+"""
 from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
 from .config import LlmConfig, chat_model, embeddings
-from .prompts import SYSTEM, format_context
-from .tools import build_tools
 from .vectors import VectorIndex
 
-MAX_ITERATIONS = 6
+MAX_OUTPUT_TOKENS = 900
 
 
 class LlmService:
     def __init__(self, store: Any, *, config: Optional[LlmConfig] = None, llm: Any = None, embedder: Any = None,
-                 tools: Optional[List[Any]] = None, index: Optional[VectorIndex] = None, snapshot: Any = None) -> None:
+                 index: Optional[VectorIndex] = None, analyst: Any = None) -> None:
         self.store = store
         self.config = config or LlmConfig.from_env()
         self._llm = llm
         self._embedder = embedder
-        self._tools = tools
-        self._snapshot = snapshot
+        self._analyst = analyst
         self.index = index if index is not None else VectorIndex(store, model=self.config.embed_model, dim=self.config.embed_dim)
 
     # Lazily built so constructing the service never reaches the endpoint.
     def llm(self) -> Any:
         if self._llm is None:
-            self._llm = chat_model(self.config)
+            limit = {'num_predict': MAX_OUTPUT_TOKENS} if self.config.provider == 'ollama' else {'max_tokens': MAX_OUTPUT_TOKENS}
+            self._llm = chat_model(self.config, temperature=0, **limit)
         return self._llm
 
     def embedder(self) -> Any:
@@ -33,47 +35,28 @@ class LlmService:
             self._embedder = embeddings(self.config)
         return self._embedder
 
-    def tools(self) -> List[Any]:
-        if self._tools is None:
-            self._tools = build_tools(self.store)
-        return self._tools
-
     def search(self, query: str, *, k: int = 6, kind: Optional[str] = None) -> List[Dict[str, Any]]:
         query = (query or '').strip()
         if not query:
             raise ValueError('query must not be empty')
         return self.index.search(self.embedder().embed_query(query), k=k, kind=kind)
 
-    def snapshot(self, symbol: Optional[str]) -> str:
-        """Price and valuation lines for the focus ticker, so small local models see the numbers even when they skip tool calls."""
-        if not symbol:
-            return '(no focus ticker)'
-        if self._snapshot is not None:
-            return self._snapshot(symbol)
-        from .market import snapshot
-        return snapshot(symbol) or f'(no price or fundamentals data could be loaded for {symbol})'
+    def analyst(self) -> Any:
+        """The guarded flow, built once; retrieval is best-effort (an empty index or a down embedder just means no documents)."""
+        if self._analyst is None:
+            from .reasoning import Analyst
+            self._analyst = Analyst(self.store, self.llm, retrieve=lambda query, k: self.search(query, k=k))
+        return self._analyst
 
-    def chat(self, prompt: str, *, symbol: Optional[str] = None, k: int = 6) -> Dict[str, Any]:
+    def chat(self, prompt: str, *, symbol: Optional[str] = None, mode: Optional[str] = None, refs: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
+        """One message through the guarded flow, synchronously (the UI uses the background ``Analyses`` runner instead)."""
         prompt = (prompt or '').strip()
         if not prompt:
             raise ValueError('message must not be empty')
-        from langchain.agents import AgentExecutor, create_tool_calling_agent
-        from langchain_core.prompts import ChatPromptTemplate
-
-        retrieval_query = f'{symbol} {prompt}' if symbol else prompt
-        try:
-            sources = self.index.search(self.embedder().embed_query(retrieval_query), k=k)
-        except Exception:
-            sources = []  # retrieval is best-effort; the tools still work without it
-
-        template = ChatPromptTemplate.from_messages([('system', SYSTEM), ('human', '{input}'), ('placeholder', '{agent_scratchpad}')])
-        agent = create_tool_calling_agent(self.llm(), self.tools(), template)
-        executor = AgentExecutor(agent=agent, tools=self.tools(), max_iterations=MAX_ITERATIONS,
-                                 handle_parsing_errors=True, return_intermediate_steps=True)
-        user_input = f'[focus ticker: {symbol}] {prompt}' if symbol else prompt
-        result = executor.invoke({'input': user_input, 'context': format_context(sources), 'snapshot': self.snapshot(symbol)})
-        calls = [{'tool': action.tool, 'input': action.tool_input} for action, _ in result.get('intermediate_steps', [])]
-        return {'answer': result.get('output', ''), 'sources': _cite(sources), 'tool_calls': calls, 'model': self.config.chat_model}
+        result = self.analyst().run(prompt, symbol=symbol, mode=mode, refs=refs)
+        return {'answer': result.get('answer', ''), 'intent': result.get('intent'), 'sources': _cite(result.get('sources') or []),
+                'steps': result.get('trace', []), 'notes': result.get('notes', []), 'guard': result.get('guard', {}), 'issues': result.get('issues', []),
+                'tool_calls': [{'tool': name, 'input': {'symbol': result.get('symbol')}} for name in (result.get('facts') or {})], 'model': self.config.chat_model}
 
     def status(self) -> Dict[str, Any]:
         info: Dict[str, Any] = {'provider': self.config.provider, 'embed_provider': self.config.embed_provider,
@@ -109,9 +92,5 @@ class LlmService:
 
 
 def _cite(sources: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    out = []
-    for source in sources:
-        meta = source.get('meta') or {}
-        out.append({'kind': source.get('kind'), 'score': source.get('score'), 'title': meta.get('title') or source.get('text', '')[:120],
-                    'source': meta.get('source'), 'url': meta.get('url') or source.get('ref'), 'published_at': meta.get('published_at')})
-    return out
+    return [{'n': source.get('n'), 'kind': source.get('kind'), 'score': source.get('score'), 'title': source.get('title') or (source.get('text') or '')[:120],
+             'source': source.get('source'), 'url': source.get('url'), 'published_at': source.get('published_at')} for source in sources]

@@ -1,53 +1,67 @@
 "use client";
 
 import { FormEvent, useEffect, useRef, useState } from 'react';
-import { api } from '../lib/api';
+import { api, pause } from '../lib/api';
 import { errorMessage } from '../lib/format';
 import { SYMBOL_PATTERN } from '../lib/nav';
-import type { ChatResponse, ChatTurn, LlmStatus } from '../lib/llm';
+import { parseRef, type AnalysisTask, type LlmStatus } from '../lib/llm';
+import { AnalysisTurn, RefPicker, type AttachedRef } from './assistant-analysis';
 import { EmptyState, ErrorBanner, KpiTile } from './ui/feedback';
 import { Panel } from './ui/panel';
 
-function Sources({ turn }: { turn: ChatTurn }) {
-  if (!turn.sources?.length && !turn.toolCalls?.length) return null;
-  return <div className="news-tags wrap assistant-sources">
-    {turn.toolCalls?.map((call, index) => <span key={`t${index}`} className="chip action" title={JSON.stringify(call.input)}>{call.tool}</span>)}
-    {turn.sources?.map((source, index) => source.url
-      ? <a key={index} className="chip" href={source.url} target="_blank" rel="noreferrer">{source.source || source.kind || 'source'}: {source.title.slice(0, 48)}</a>
-      : <span key={index} className="chip">{source.title.slice(0, 48)}</span>)}
-  </div>;
-}
+type Turn = { role: 'user'; content: string; refs: AttachedRef[] } | { role: 'assistant'; task: AnalysisTask };
 
+const EXAMPLES = ["What's AAPL's P/E and net margin?", 'Why did NVDA move over the last month?', 'Compare MSFT, GOOGL and AMZN', 'Analyze the financials of $COST',
+  'What is the CAGR from 120 to 310 over 6 years?'];
+
+/** The assistant: every message runs QuanTerm's guarded flow (services/api/llm.py → quanterm/llm/reasoning.py), from quick answers to step-by-step analyses. */
 export function AssistantPage() {
   const [symbol, setSymbol] = useState('');
-  const [turns, setTurns] = useState<ChatTurn[]>([]);
+  const [turns, setTurns] = useState<Turn[]>([]);
   const [input, setInput] = useState('');
+  const [refs, setRefs] = useState<AttachedRef[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [status, setStatus] = useState<LlmStatus | null>(null);
   const [ingesting, setIngesting] = useState('');
   const endRef = useRef<HTMLDivElement>(null);
+  const abort = useRef<AbortController | null>(null);
 
   function loadStatus() { api<LlmStatus>('v1/llm/status').then(setStatus).catch(() => setStatus(null)); }
   useEffect(() => {
     loadStatus();
-    const requested = new URLSearchParams(window.location.search).get('symbol');
+    const params = new URLSearchParams(window.location.search);
+    const requested = params.get('symbol');
     if (requested) setSymbol(requested.toUpperCase().slice(0, 20));
+    const ref = parseRef(params.get('ref') ?? '');
+    if (ref) setRefs([ref]);
+    return () => abort.current?.abort();
   }, []);
-  useEffect(() => { endRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [turns, busy]);
+  useEffect(() => { endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }); }, [turns.length, busy]);
 
-  async function send(event: FormEvent) {
-    event.preventDefault();
-    const prompt = input.trim();
-    if (!prompt || busy) return;
-    setTurns(current => [...current, { role: 'user', content: prompt }]);
-    setInput(''); setBusy(true); setError('');
+  async function ask(text: string) {
+    const question = text.trim() || (refs.length ? 'Is this any good, and what could make the result misleading?' : '');
+    if (!question || busy) return;
+    const attached = refs;
+    setTurns(current => [...current, { role: 'user', content: question, refs: attached }]);
+    setInput(''); setRefs([]); setBusy(true); setError('');
+    const controller = new AbortController(); abort.current = controller;
+    const show = (task: AnalysisTask) => setTurns(current => {
+      const index = current.findIndex(turn => turn.role === 'assistant' && turn.task.id === task.id);
+      return index < 0 ? [...current, { role: 'assistant', task }] : current.map((turn, i) => i === index ? { role: 'assistant', task } : turn);
+    });
     try {
-      const body = JSON.stringify(symbol ? { prompt, symbol } : { prompt });
-      const result = await api<ChatResponse>('v1/llm/chat', { method: 'POST', body });
-      setTurns(current => [...current, { role: 'assistant', content: result.answer, sources: result.sources, toolCalls: result.tool_calls }]);
+      let task = await api<AnalysisTask>('v1/llm/analyze', { method: 'POST', signal: controller.signal,
+        body: JSON.stringify({ question, symbol: symbol || undefined, refs: attached.map(({ kind, id }) => ({ kind, id })) }) });
+      show(task);
+      while (task.status === 'running') {
+        await pause(700, controller.signal);
+        task = await api<AnalysisTask>(`v1/llm/analyses/${task.id}`, { signal: controller.signal });
+        show(task);
+      }
+      if (task.error) setError(task.error);
     } catch (failure) {
-      setError(errorMessage(failure, 'The assistant is unavailable. Check the LLM endpoint in Settings.'));
+      if ((failure as Error).name !== 'AbortError') setError(errorMessage(failure, 'The assistant is unavailable. Check the LLM endpoint in Settings.'));
     } finally { setBusy(false); }
   }
 
@@ -67,8 +81,9 @@ export function AssistantPage() {
   }
 
   const ready = status?.reachable && status?.chat_ready;
+  const doneIngesting = ingesting.includes('Embedded') || ingesting.includes('check');
   return <div className="data-layout">
-    <Panel className="data-config" title="Assistant" subtitle="Ask about stocks, companies, filings, news and the entity graph — grounded in QuanTerm's data">
+    <Panel className="data-config" title="Assistant" subtitle="Financial research over QuanTerm's data, with every figure checked">
       <div className="form-body">
         <label>Focus ticker (optional)<input value={symbol} pattern={SYMBOL_PATTERN} maxLength={22} placeholder="e.g. AAPL"
           onChange={event => setSymbol(event.target.value.toUpperCase())} /></label>
@@ -78,30 +93,34 @@ export function AssistantPage() {
           <KpiTile label="Embeddings" value={(status?.embed_model || '—').split('/').pop() || '—'} detail={status?.embed_ready ? `${status?.embed_provider} · ${status?.embed_dim}-dim` : 'unavailable'} tone={status?.embed_ready ? 'positive' : ''} />
           <KpiTile label="Indexed" value={status ? String(status.vectors) : '—'} detail="documents embedded" />
         </div>
-        <button type="button" className="secondary" disabled={!!ingesting && !ingesting.includes('Embedded') && !ingesting.includes('check')} onClick={() => void ingest()}>
-          {ingesting && !ingesting.includes('Embedded') && !ingesting.includes('check') ? ingesting : symbol ? `Ingest news for ${symbol}` : 'Ingest stored news'}
+        <button type="button" className="secondary" disabled={!!ingesting && !doneIngesting} onClick={() => void ingest()}>
+          {ingesting && !doneIngesting ? ingesting : symbol ? `Ingest news for ${symbol}` : 'Ingest stored news'}
         </button>
-        {ingesting && (ingesting.includes('Embedded') || ingesting.includes('check')) && <p className="fineprint">{ingesting}</p>}
-        <p className="fineprint">{status?.provider === 'anthropic' ? `Chat runs on Claude (${status?.chat_model || 'configured model'}); embeddings run locally on CPU.` : `Chat and embeddings run on the configured Ollama endpoint.`} Answers cite retrieved news and filings; exact figures come from tool calls. Not investment advice.</p>
+        {ingesting && doneIngesting && <p className="fineprint">{ingesting}</p>}
+        <p className="fineprint">Guardrails: questions outside financial research are declined; numbers come from QuanTerm&apos;s data and calculator, never from the
+          model; every figure in an answer is checked and unverified ones are removed. {status?.provider === 'anthropic' ? `Writing runs on Claude (${status?.chat_model || 'configured model'}).` : 'Writing runs on the configured Ollama model.'} Not investment advice.</p>
       </div>
     </Panel>
     <div className="results-column">
-      {error && <ErrorBanner title="Assistant">{error}</ErrorBanner>}
+      {error && <ErrorBanner title="Assistant" onDismiss={() => setError('')}>{error}</ErrorBanner>}
       {status && !ready && <ErrorBanner title="Assistant not ready">{status.error ? status.error : status.provider === 'anthropic' ? 'Set ANTHROPIC_API_KEY in the API environment (or run `ant auth login`) and restart the API.' : !status.reachable ? `Cannot reach ${status.base_url}. Set OLLAMA_BASE_URL (and OLLAMA_API_KEY) and restart the API.` : `Pull the chat model on the endpoint: ollama pull ${status.chat_model}.`}</ErrorBanner>}
-      {turns.length === 0 && !busy
-        ? <EmptyState title="Ask about anything in your data.">Try "What's the latest on AAPL and its most recent revenue?" or "Which tickers are co-mentioned with NVDA this month?" Answers are grounded in your embedded news and the fundamentals, events, options and graph services.</EmptyState>
+      {turns.length === 0
+        ? <EmptyState title="Ask about a ticker, a company or your saved research.">
+            Quick questions get a direct answer; "why", "analyze" and "review" questions are worked through step by step, and every figure is checked against QuanTerm&apos;s data.
+            <span className="chips assistant-examples">{EXAMPLES.map(example => <button key={example} type="button" className="chip-button" onClick={() => void ask(example)}>{example}</button>)}</span>
+          </EmptyState>
         : <div className="assistant-thread">
-          {turns.map((turn, index) => <div key={index} className={`assistant-turn ${turn.role}`}>
-            <span className="section-label">{turn.role === 'user' ? 'You' : 'Assistant'}</span>
-            <p className="assistant-text">{turn.content}</p>
-            <Sources turn={turn} />
-          </div>)}
-          {busy && <div className="assistant-turn assistant"><span className="section-label">Assistant</span><p className="assistant-text">Thinking…</p></div>}
+          {turns.map((turn, index) => turn.role === 'user'
+            ? <div key={index} className="assistant-turn user"><span className="section-label">You{turn.refs.length ? ` · ${turn.refs.map(ref => ref.title ?? `${ref.kind ?? 'saved'}:${ref.id.slice(0, 8)}`).join(', ')}` : ''}</span><p className="assistant-text">{turn.content}</p></div>
+            : <AnalysisTurn key={turn.task.id} task={turn.task} />)}
           <div ref={endRef} />
         </div>}
-      <form className="assistant-input" onSubmit={send}>
-        <input value={input} maxLength={4000} disabled={busy} placeholder={ready ? 'Ask a question…' : 'Configure the LLM endpoint to start'} onChange={event => setInput(event.target.value)} />
-        <button className="primary" type="submit" disabled={busy || !input.trim()}>{busy ? 'Thinking…' : 'Send'}</button>
+      <form className="assistant-composer" onSubmit={(event: FormEvent) => { event.preventDefault(); void ask(input); }}>
+        <RefPicker refs={refs} onChange={setRefs} disabled={busy} />
+        <div className="assistant-input">
+          <input aria-label="Message" value={input} maxLength={2000} disabled={busy} placeholder={ready ? (refs.length ? 'Ask about the attached work…' : 'Ask a question…') : 'Configure the LLM endpoint to start'} onChange={event => setInput(event.target.value)} />
+          <button className="primary" type="submit" disabled={busy || (!input.trim() && !refs.length)}>{busy ? 'Working…' : 'Send'}</button>
+        </div>
       </form>
     </div>
   </div>;

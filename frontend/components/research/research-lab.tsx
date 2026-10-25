@@ -172,6 +172,7 @@ export function ResearchLab() {
           <label>Open saved<select aria-label="Open saved session" value={session?.id ?? ''} onChange={event => void openSession(event.target.value)}>
             <option value="">Choose a session</option>{sessions.map(item => <option key={item.id} value={item.id}>{item.name} · {item.mode}</option>)}
           </select></label>
+          {session && <p className="fineprint">Session id <code>{session.id.slice(0, 8)}…</code> · <a className="text-link" href={`/assistant?ref=session:${session.id}`}>Analyze with the assistant →</a></p>}
         </div>
       </Panel>
     </aside>

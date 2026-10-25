@@ -1,4 +1,4 @@
-"""Assistant price and fundamentals tools: summaries over fake services (offline), and the focus-ticker snapshot."""
+"""Assistant price and fundamentals summaries over fake services (offline)."""
 from __future__ import annotations
 
 import json
@@ -9,9 +9,6 @@ import pandas as pd
 import pytest
 
 from quanterm.llm import market
-from quanterm.llm.service import LlmService
-from quanterm.llm.tools import build_tools
-from quanterm.storage import ResearchStore
 
 
 class FakeHistory:
@@ -79,25 +76,3 @@ def test_valuation_and_compare():
     with pytest.raises(ValueError):
         market.compare(['AAPL'], history=FakeHistory(), fundamentals=FakeFundamentals())
 
-
-def test_snapshot_reads_like_a_sentence():
-    text = market.snapshot('AAPL', history=FakeHistory(), fundamentals=FakeFundamentals())
-    assert text.startswith('AAPL last close') and 'P/E 39.9' in text and 'revenue growth y/y +14.2%' in text and 'net margin 27.6%' in text
-    assert market.snapshot('NOPE', history=FakeHistory(), fundamentals=FakeFundamentals()) == ''
-
-
-def test_tools_are_registered_and_return_data(monkeypatch):
-    monkeypatch.setattr(market, '_history', lambda history=None: FakeHistory())
-    monkeypatch.setattr(market, '_fundamentals', lambda fundamentals=None: FakeFundamentals())
-    tools = {tool.name: tool for tool in build_tools(None)}
-    assert {'get_quote', 'get_price_history', 'get_fundamentals', 'get_valuation', 'compare_stocks'} <= set(tools)
-    fundamentals = json.loads(tools['get_fundamentals'].invoke({'symbol': 'AAPL', 'metrics': ['revenue']}))
-    assert fundamentals['metrics'] == {'Revenue': ['109.42B', '111.00B', '143.00B', '102.00B']}, 'regression: the old tool always returned {}'
-    assert json.loads(tools['get_price_history'].invoke({'symbol': 'AAPL', 'period': '3m'}))['window']['sessions'] > 50
-    assert tools['get_price_history'].invoke({'symbol': 'NOPE'}).startswith('price history unavailable for NOPE')
-    assert json.loads(tools['compare_stocks'].invoke({'symbols': ['AAPL', 'MSFT']}))['symbols'] == ['AAPL', 'MSFT']
-
-
-def test_service_snapshot_uses_the_focus_ticker(tmp_path):
-    service = LlmService(ResearchStore(str(tmp_path / 'llm.sqlite3')), llm=object(), embedder=object(), tools=[], snapshot=lambda symbol: f'{symbol} snapshot')
-    assert service.snapshot('AAPL') == 'AAPL snapshot' and service.snapshot(None) == '(no focus ticker)'

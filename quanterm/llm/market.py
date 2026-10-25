@@ -199,28 +199,3 @@ def compare(symbols: Sequence[str], *, history: Any = None, fundamentals: Any = 
         out[symbol] = row
     return {'symbols': clean, 'comparison': out}
 
-
-def snapshot(symbol: str, *, history: Any = None, fundamentals: Any = None) -> str:
-    """A few lines on a ticker for the assistant's context; empty when nothing could be loaded."""
-    signed = lambda value: '—' if value is None else f'{value * 100:+.1f}%'
-    plain = lambda value: f'{value * 100:.1f}%'
-    lines = []
-    try:
-        prices = price_summary(symbol, period='1y', history=history)
-        r = prices['returns']
-        volatility = f"; 1y volatility {plain(prices['volatility_1y'])}" if prices['volatility_1y'] is not None else ''
-        lines.append(f"{prices['symbol']} last close {prices['last_close']} on {prices['as_of']} (1d {signed(prices['change_1d'])}, 1m {signed(r['1m'])}, "
-                     f"YTD {signed(r['ytd'])}, 1y {signed(r['1y'])}); 52-week range {prices['low_52w']}–{prices['high_52w']}{volatility}.")
-    except Exception:
-        pass
-    try:
-        ratios = valuation(symbol, history=history, fundamentals=fundamentals)['ratios']
-        formats = (('market_cap', 'market cap', str), ('pe_ttm', 'P/E', lambda v: f'{v:.1f}'), ('ps_ttm', 'P/S', lambda v: f'{v:.1f}'),
-                   ('net_margin', 'net margin', plain), ('revenue_growth_yoy', 'revenue growth y/y', signed), ('eps_growth_yoy', 'EPS growth y/y', signed),
-                   ('debt_to_equity', 'debt/equity', lambda v: f'{v:.2f}'))
-        parts = [f'{label} {fmt(ratios[key])}' for key, label, fmt in formats if ratios.get(key) is not None]
-        if parts:
-            lines.append('Valuation (trailing twelve months): ' + ', '.join(parts) + '.')
-    except Exception:
-        pass
-    return ' '.join(lines)

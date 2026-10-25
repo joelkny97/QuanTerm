@@ -1,4 +1,4 @@
-"""Assistant routes: status, retrieval-augmented chat, raw retrieval and embedding ingest."""
+"""Assistant routes: status, the guarded chat flow (synchronous /chat, or /analyze with live steps), retrieval, ingest and saved-work references."""
 from __future__ import annotations
 
 from typing import Any, Optional
@@ -11,15 +11,21 @@ from quanterm.llm.service import LlmService
 from .jobs import JobCapacityError, make_jobs
 
 
-def llm_routes(store: Any, service: Optional[LlmService] = None, jobs: Any = None) -> Blueprint:
+def llm_routes(store: Any, service: Optional[LlmService] = None, jobs: Any = None, analyses: Any = None) -> Blueprint:
     api = Blueprint('llm', __name__)
-    state = {'service': service}
+    state = {'service': service, 'analyses': analyses}
     queue = jobs if jobs is not None else make_jobs(store, 'llm_ingest')
 
     def assistant() -> LlmService:
         if state['service'] is None:
             state['service'] = LlmService(store)
         return state['service']
+
+    def analysis_runner() -> Any:
+        if state['analyses'] is None:
+            from quanterm.llm.reasoning import Analyses
+            state['analyses'] = Analyses(lambda: assistant().analyst())  # the service's guarded flow, built on first use
+        return state['analyses']
 
     @api.record_once
     def register(setup):
@@ -83,6 +89,29 @@ def llm_routes(store: Any, service: Optional[LlmService] = None, jobs: Any = Non
         except (TypeError, ValueError) as exc:
             raise ValueError('days must be an integer') from exc
         return jsonify(queue.submit([], {'symbols': [validate_symbol(s) for s in seeds], 'days': days})), 202
+
+    @api.post('/v1/llm/analyze')
+    def analyze() -> Response:
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict):
+            raise ValueError('send a JSON object')
+        refs = body.get('refs') or []
+        if not isinstance(refs, list) or len(refs) > 3:
+            raise ValueError('refs must be a list of at most 3 references')
+        return jsonify(analysis_runner().submit(str(body.get('question') or ''), symbol=body.get('symbol') or None,
+                                                mode=body.get('mode') or None, refs=refs)), 202
+
+    @api.get('/v1/llm/analyses/<key>')
+    def analysis(key: str) -> Response:
+        try:
+            return jsonify(analysis_runner().get(key))
+        except KeyError:
+            return jsonify(error='analysis not found'), 404
+
+    @api.get('/v1/llm/references')
+    def saved_references() -> Response:
+        from quanterm.llm import references
+        return jsonify(references=references.catalog(store, request.args.get('q', '')[:100]))
 
     @api.get('/v1/llm/jobs/<key>')
     def job(key: str) -> Response:

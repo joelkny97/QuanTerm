@@ -46,7 +46,7 @@ function MlResults({ record, onStrategy, onPredict, prediction }: { record: Mode
   const equity = useMemo(() => [{ label: 'Out-of-sample signal', values: d.curves.equity, color: 'series1' as const }, { label: 'Buy & hold (same dates)', values: d.curves.benchmark, color: 'series2' as const, dashed: true }], [d]);
   return <div className="results-column">
     <div className="results-heading"><div><span className="section-label">{record.model.type === 'external' ? `${String(record.model.params.class ?? 'model').split('.').pop()} · trained in a notebook on ${String(record.model.params.runtime)}` : record.model.type} · {String(record.label.type)} h={String(record.label.horizon)}</span><h2>{record.name}</h2></div>
-      <div className="export-controls"><button className="secondary" onClick={onPredict}>Score latest bar</button><button className="primary" onClick={onStrategy}>Backtest as strategy →</button></div></div>
+      <div className="export-controls"><a className="secondary" href={`/assistant?ref=model:${record.id}`}>Analyze with assistant</a><button className="secondary" onClick={onPredict}>Score latest bar</button><button className="primary" onClick={onStrategy}>Backtest as strategy →</button></div></div>
     {prediction && <p className="fineprint" role="status">{prediction}</p>}
     <div className="metrics-grid">
       {classification ? <KpiTile label="Mean AUC (CV)" value={fixed(record.summary.auc)} detail={`Accuracy ${percent(record.summary.accuracy ?? null, 1)} · precision ${percent(record.summary.precision ?? null, 1)}`} tone={(record.summary.auc ?? 0.5) > 0.52 ? 'positive' : ''} />
