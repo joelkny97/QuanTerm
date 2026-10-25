@@ -6,6 +6,10 @@ The **Assistant** page answers questions about markets, companies and your saved
 - **The language model** only writes prose from that data, and can ask for more data through an allowlist of tools.
 - **Code** then checks every figure in the answer before it is shown.
 
+> **Being restructured.** The single flow below is moving to orchestrated specialist subgraphs with an evidence ledger,
+> conversation memory, streaming and local Langfuse tracing. See [assistant-architecture.md](assistant-architecture.md) for the
+> design and the migration plan.
+
 The model can run locally with Ollama (the default for development, on CPU or Apple silicon), on a remote Ollama endpoint, or as Claude through the Anthropic API.
 
 ## Architecture
