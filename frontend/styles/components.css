@@ -489,10 +489,45 @@ ul.chips { list-style: none; margin: 0; padding: 0; }
 .analysis-picker { display: flex; flex-direction: column; gap: 6px; padding: 8px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-2); }
 .workspace .analysis-picker input { margin: 0; }
 .analysis-picker ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; max-height: 260px; overflow-y: auto; }
-.analysis-picker li button { width: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 5px 8px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--ink); text-align: left; font-size: 12px; }
+.analysis-picker li button { width: 100%; display: flex; align-items: center; gap: 10px; padding: 6px 8px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--ink); text-align: left; font-size: 12px; }
+.analysis-picker li button.attached { background: var(--surface-3); box-shadow: inset 2px 0 0 var(--accent); }
 .analysis-picker li button:hover:not(:disabled) { background: var(--surface-3); }
 .analysis-picker li button:disabled { opacity: .45; }
-.analysis-picker li span { font: 10.5px var(--font-mono); color: var(--muted); }
+.analysis-picker .ref-body { display: flex; flex-direction: column; gap: 1px; flex: 1; min-width: 0; }
+.analysis-picker .ref-body strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.analysis-picker .ref-body span { font: 10.5px var(--font-mono); color: var(--muted); overflow-wrap: anywhere; }
+.analysis-picker .ref-state { flex: none; font: 600 10.5px var(--font-sans, inherit); color: var(--link); }
+.analysis-picker button.attached .ref-state { color: var(--up); }
+.ref-kind { flex: none; display: inline-block; min-width: 58px; padding: 1px 6px; margin-right: 6px; border-radius: 3px; background: var(--surface-3); color: var(--ink-2); font: normal 600 9.5px var(--font-mono); text-transform: uppercase; letter-spacing: .4px; text-align: center; }
+.analysis-picker .ref-kind { margin-right: 0; }
+.analysis-refs-actions { display: inline-flex; align-items: center; gap: 10px; }
+.ref-count { font: 10.5px var(--font-mono); color: var(--muted); }
+
+/* Assistant configuration: a wrapping list instead of squeezed tiles */
+.assistant-config { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-2); }
+.assistant-config-head { display: flex; justify-content: space-between; align-items: center; }
+.assistant-config dl { margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.config-row { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 8px; align-items: start; }
+.config-row dt { display: flex; align-items: center; gap: 6px; font-size: 10px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); padding-top: 2px; }
+.config-row dt i { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); flex: none; }
+.config-row.ok dt i { background: var(--up); }
+.config-row.bad dt i { background: var(--down); }
+.config-row dd { margin: 0; display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.config-row dd code { font: 500 12px var(--font-mono); color: var(--ink); overflow-wrap: anywhere; }
+.config-row dd small { font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
+.config-row.bad dd small { color: var(--down); }
+.config-models summary { cursor: pointer; font-size: 11px; color: var(--link); }
+.config-models ul { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px; }
+.config-models li code { display: inline-block; padding: 1px 6px; border: 1px solid var(--line); border-radius: 10px; font: 10.5px var(--font-mono); color: var(--ink-2); }
+.config-models li.active code { border-color: var(--up); color: var(--up); }
+.assistant-config .fineprint code, .assistant-guardrails code { font: 10.5px var(--font-mono); }
+.assistant-index { display: grid; gap: 8px; }
+.assistant-index > div { display: flex; flex-direction: column; gap: 1px; }
+.assistant-index strong { font: 600 14px var(--font-mono); color: var(--ink); }
+.assistant-index small { font-size: 11px; color: var(--muted); }
+.assistant-guardrails ul { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.assistant-guardrails li { position: relative; padding-left: 16px; font-size: 11.5px; color: var(--ink-2); line-height: 1.4; }
+.assistant-guardrails li::before { content: '✓'; position: absolute; left: 0; color: var(--up); font-weight: 700; }
 .fineprint.ok { color: var(--up); }
 .analysis-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; counter-reset: step; }
 .analysis-steps > li { position: relative; padding: 5px 0 5px 22px; font-size: 12px; }

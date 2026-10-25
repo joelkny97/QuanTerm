@@ -13,6 +13,9 @@ const INTENT_LABELS: Record<string, string> = {
   price_move: 'Price move', research: 'Saved research review', refuse: 'Out of scope', clarify: 'Needs a ticker',
 };
 
+const KIND_LABELS: Record<SavedRef['kind'], string> = { run: 'Backtest', session: 'Session', result: 'Result', model: 'Model', forecast: 'Forecast' };
+const MAX_REFS = 3;
+
 export interface AttachedRef { kind: SavedRef['kind'] | null; id: string; title?: string }
 
 /** Saved runs, sessions, models, forecasts and results to attach to a question by id. */
@@ -30,17 +33,24 @@ export function RefPicker({ refs, onChange, disabled }: { refs: AttachedRef[]; o
   return <div className="analysis-refs">
     <div className="analysis-refs-head">
       {refs.length > 0 ? <ul className="chips" aria-label="Attached saved work">{refs.map(ref => <li key={ref.id} className="symbol-token active">
-        <span className="token-pick" title={ref.id}>{ref.title ? `${ref.title} · ` : ''}{shortRef({ kind: ref.kind ?? 'result', id: ref.id })}</span>
+        <span className="token-pick" title={ref.id}>{ref.kind && <em className="ref-kind">{KIND_LABELS[ref.kind]}</em>}{ref.title ? `${ref.title} · ` : ''}{shortRef({ kind: ref.kind ?? 'result', id: ref.id })}</span>
         <button type="button" className="token-remove" aria-label={`Remove ${ref.id}`} disabled={disabled} onClick={() => onChange(refs.filter(item => item.id !== ref.id))}>×</button>
       </li>)}</ul> : <span className="fineprint">Attach a backtest, research session, model or forecast to ask about it, or paste its id (run:…).</span>}
-      <button type="button" className="text-button" disabled={disabled || refs.length >= 3} onClick={() => setOpen(!open)}>{open ? 'Done' : '+ Saved work'}</button>
+      <span className="analysis-refs-actions">{refs.length > 0 && <small className="ref-count">{refs.length}/{MAX_REFS} attached</small>}
+        <button type="button" className="text-button" disabled={disabled || (!open && refs.length >= MAX_REFS)} onClick={() => setOpen(!open)}>{open ? 'Done' : '+ Saved work'}</button></span>
     </div>
     {open && <div className="analysis-picker">
       <input type="search" aria-label="Search saved work" placeholder="Search by ticker, name or id…" value={query} onChange={event => setQuery(event.target.value)} />
-      <ul aria-label="Saved work">{options.slice(0, 12).map(option => <li key={option.ref}>
-        <button type="button" disabled={refs.some(ref => ref.id === option.id) || refs.length >= 3} onClick={() => onChange([...refs, { kind: option.kind, id: option.id, title: option.title }])}>
-          <strong>{option.title}</strong><span>{option.detail}{option.detail ? ' · ' : ''}{new Date(option.created_at).toLocaleDateString()} · {shortRef(option)}</span>
-        </button></li>)}
+      <ul aria-label="Saved work">{options.slice(0, 12).map(option => {
+        const attached = refs.some(ref => ref.id === option.id);
+        return <li key={option.ref}>
+          <button type="button" className={attached ? 'attached' : ''} aria-pressed={attached} disabled={disabled || (!attached && refs.length >= MAX_REFS)}
+            onClick={() => onChange(attached ? refs.filter(ref => ref.id !== option.id) : [...refs, { kind: option.kind, id: option.id, title: option.title }])}>
+            <em className={`ref-kind ${option.kind}`}>{KIND_LABELS[option.kind]}</em>
+            <span className="ref-body"><strong>{option.title}</strong><span>{option.detail}{option.detail ? ' · ' : ''}{new Date(option.created_at).toLocaleDateString()} · {shortRef(option)}</span></span>
+            <span className="ref-state">{attached ? '✓ Attached' : refs.length >= MAX_REFS ? '' : 'Attach'}</span>
+          </button></li>;
+      })}
         {!options.length && <li className="fineprint">Nothing saved matches.</li>}
       </ul>
     </div>}

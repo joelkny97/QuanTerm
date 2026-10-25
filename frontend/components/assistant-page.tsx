@@ -6,7 +6,7 @@ import { errorMessage } from '../lib/format';
 import { SYMBOL_PATTERN } from '../lib/nav';
 import { parseRef, type AnalysisTask, type LlmStatus } from '../lib/llm';
 import { AnalysisTurn, RefPicker, type AttachedRef } from './assistant-analysis';
-import { EmptyState, ErrorBanner, KpiTile } from './ui/feedback';
+import { EmptyState, ErrorBanner } from './ui/feedback';
 import { Panel } from './ui/panel';
 
 type Turn = { role: 'user'; content: string; refs: AttachedRef[] } | { role: 'assistant'; task: AnalysisTask };
@@ -27,7 +27,11 @@ export function AssistantPage() {
   const endRef = useRef<HTMLDivElement>(null);
   const abort = useRef<AbortController | null>(null);
 
-  function loadStatus() { api<LlmStatus>('v1/llm/status').then(setStatus).catch(() => setStatus(null)); }
+  const [checking, setChecking] = useState(false);
+  function loadStatus() {
+    setChecking(true);
+    api<LlmStatus>('v1/llm/status').then(setStatus).catch(() => setStatus(null)).finally(() => setChecking(false));
+  }
   useEffect(() => {
     loadStatus();
     const params = new URLSearchParams(window.location.search);
@@ -87,18 +91,25 @@ export function AssistantPage() {
       <div className="form-body">
         <label>Focus ticker (optional)<input value={symbol} pattern={SYMBOL_PATTERN} maxLength={22} placeholder="e.g. AAPL"
           onChange={event => setSymbol(event.target.value.toUpperCase())} /></label>
-        <div className="metrics-grid">
-          <KpiTile label={status?.provider === 'anthropic' ? 'Claude' : 'Endpoint'} value={status ? (status.reachable ? 'Ready' : 'Offline') : '—'} detail={status?.provider === 'anthropic' ? (status?.authenticated ? 'API key set' : 'no API key') : (status?.base_url || '')} tone={status?.reachable ? 'positive' : 'negative'} />
-          <KpiTile label="Chat model" value={status?.chat_model?.split(':')[0] || '—'} detail={status?.chat_ready ? 'ready' : status?.provider === 'anthropic' ? 'needs key' : 'not pulled'} tone={status?.chat_ready ? 'positive' : ''} />
-          <KpiTile label="Embeddings" value={(status?.embed_model || '—').split('/').pop() || '—'} detail={status?.embed_ready ? `${status?.embed_provider} · ${status?.embed_dim}-dim` : 'unavailable'} tone={status?.embed_ready ? 'positive' : ''} />
-          <KpiTile label="Indexed" value={status ? String(status.vectors) : '—'} detail="documents embedded" />
+        <AssistantConfig status={status} checking={checking} onRecheck={loadStatus} />
+        <div className="assistant-index">
+          <div><span className="section-label">Search index</span>
+            <strong>{status ? `${status.vectors.toLocaleString()} document${status.vectors === 1 ? '' : 's'}` : '—'}</strong>
+            <small>{status?.vectors ? 'news embedded for retrieval' : 'nothing embedded yet; ingest news to search it'}</small></div>
+          <button type="button" className="secondary" disabled={(!!ingesting && !doneIngesting) || !status?.embed_ready} onClick={() => void ingest()}>
+            {ingesting && !doneIngesting ? ingesting : symbol ? `Ingest ${symbol} news` : 'Ingest stored news'}
+          </button>
+          {ingesting && doneIngesting && <p className="fineprint">{ingesting}</p>}
         </div>
-        <button type="button" className="secondary" disabled={!!ingesting && !doneIngesting} onClick={() => void ingest()}>
-          {ingesting && !doneIngesting ? ingesting : symbol ? `Ingest news for ${symbol}` : 'Ingest stored news'}
-        </button>
-        {ingesting && doneIngesting && <p className="fineprint">{ingesting}</p>}
-        <p className="fineprint">Guardrails: questions outside financial research are declined; numbers come from QuanTerm&apos;s data and calculator, never from the
-          model; every figure in an answer is checked and unverified ones are removed. {status?.provider === 'anthropic' ? `Writing runs on Claude (${status?.chat_model || 'configured model'}).` : 'Writing runs on the configured Ollama model.'} Not investment advice.</p>
+        <section className="assistant-guardrails" aria-label="Guardrails">
+          <span className="section-label">Guardrails</span>
+          <ul>
+            <li>Financial research only; anything else is declined.</li>
+            <li>Numbers come from QuanTerm&apos;s data and calculator, never from the model.</li>
+            <li>Every figure in an answer is checked; unverified ones are removed.</li>
+            <li>Not investment advice.</li>
+          </ul>
+        </section>
       </div>
     </Panel>
     <div className="results-column">
@@ -124,4 +135,34 @@ export function AssistantPage() {
       </form>
     </div>
   </div>;
+}
+
+type Health = 'ok' | 'bad' | 'idle';
+
+/** The LLM configuration as a list: provider, endpoint and models in full (they wrap instead of truncating), each with its state. */
+function AssistantConfig({ status, checking, onRecheck }: { status: LlmStatus | null; checking: boolean; onRecheck: () => void }) {
+  const claude = status?.provider === 'anthropic';
+  const ready = !!(status?.reachable && status?.chat_ready);
+  const overall = !status ? { text: checking ? 'Checking…' : 'Unknown', tone: '' } : ready ? { text: 'Ready', tone: 'ok' } : { text: status.reachable ? 'Setup needed' : 'Offline', tone: 'bad' };
+  const rows: { label: string; value: string; detail: string; health: Health }[] = status ? [
+    { label: 'Provider', value: claude ? 'Claude · Anthropic API' : 'Ollama', detail: claude ? (status.authenticated ? 'API key set' : 'no API key') : (status.reachable ? 'endpoint reachable' : 'endpoint unreachable'), health: status.reachable ? 'ok' : 'bad' },
+    ...(claude ? [] : [{ label: 'Endpoint', value: status.base_url || '—', detail: status.reachable ? 'OLLAMA_BASE_URL' : 'cannot connect; check OLLAMA_BASE_URL', health: (status.reachable ? 'ok' : 'bad') as Health }]),
+    { label: 'Chat model', value: status.chat_model || '—', detail: status.chat_ready ? 'ready' : claude ? 'needs an API key' : `not pulled: ollama pull ${status.chat_model}`, health: status.chat_ready ? 'ok' : 'bad' },
+    { label: 'Embeddings', value: status.embed_model || '—', detail: status.embed_ready ? `${status.embed_provider} · ${status.embed_dim}-dim` : 'unavailable; retrieval is off', health: status.embed_ready ? 'ok' : 'idle' },
+  ] : [];
+  return <section className="assistant-config" aria-label="Assistant configuration">
+    <div className="assistant-config-head">
+      <span className={`status-pill ${overall.tone}`}>{overall.text}</span>
+      <button type="button" className="text-button" disabled={checking} onClick={onRecheck}>{checking ? 'Checking…' : '↻ Recheck'}</button>
+    </div>
+    {rows.length > 0 ? <dl>{rows.map(row => <div key={row.label} className={`config-row ${row.health}`}>
+      <dt><i aria-hidden="true" />{row.label}</dt>
+      <dd><code title={row.value}>{row.value}</code><small>{row.detail}</small></dd>
+    </div>)}</dl> : <p className="fineprint">{checking ? 'Asking the API for the assistant configuration…' : 'Could not load the assistant configuration from the API.'}</p>}
+    {!claude && status && status.models.length > 0 && <details className="config-models">
+      <summary>{status.models.length} model{status.models.length === 1 ? '' : 's'} on the endpoint</summary>
+      <ul>{status.models.map(model => <li key={model} className={model === status.chat_model || model.startsWith(`${status.chat_model}:`) ? 'active' : ''}><code>{model}</code></li>)}</ul>
+    </details>}
+    <p className="fineprint">Change the provider and models in the API environment (<code>QUANTERM_LLM_PROVIDER</code>, <code>QUANTERM_LLM_MODEL</code>, <code>QUANTERM_EMBED_MODEL</code>); see docs/assistant.md.</p>
+  </section>;
 }
