@@ -82,7 +82,7 @@ class Toolbox:
             return {'tool': name, 'args': args, 'ok': False, 'error': str(exc)[:300]}
 
     def _call(self, name: str, args: Dict[str, Any]) -> Any:
-        from .reasoning import _entity, _events, _news_summary, _options
+        from .agent.sources import _entity, _events, _news_summary, _options
         unknown = set(args) - set(next(spec for spec in SPECS if spec['name'] == name)['parameters']['properties'])
         if unknown:
             raise ValueError(f'unexpected arguments: {", ".join(sorted(unknown))}')

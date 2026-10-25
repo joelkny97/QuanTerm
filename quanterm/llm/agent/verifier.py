@@ -37,3 +37,12 @@ def finalize(answer: str, facts: List[Fact], question: str = '') -> Dict[str, An
     used = sorted({fact_id for fact_id in re.findall(r'\bF\d+\b', ' '.join(CITATION.findall(final))) if fact_id in known}, key=lambda value: int(value[1:]))
     return {'answer': final, 'unsupported': checked['unsupported'], 'issues': checked['issues'], 'cited': used,
             'status': 'redacted' if checked['unsupported'] or checked['issues'] else 'clean'}
+
+
+def clean_note(text: str, facts: List[Fact]) -> str:
+    """A model-written step note before it reaches the writer: correct figures get their citation, wrong ones are removed."""
+    checked = verify(text, facts)
+    text = add_citations(text or '', checked['report']['citable'])
+    for figure in checked['unsupported']:
+        text = re.sub(r'(?<![\w.])' + re.escape(figure) + r'(?![\w])', '[unverified]', text)
+    return text.strip()

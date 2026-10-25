@@ -18,7 +18,7 @@ export interface LlmStatus {
 
 /** A saved item the analysis can refer to by id (services/api/llm.py → /v1/llm/references). */
 export interface SavedRef { ref: string; kind: 'run' | 'session' | 'result' | 'model' | 'forecast'; id: string; title: string; symbol: string | null; created_at: string; detail: string }
-export interface AnalysisStep { node: 'route' | 'gather' | 'plan' | 'consult' | 'tool' | 'calculate' | 'analyze' | 'synthesize' | 'verify' | 'revise' | 'rewrite' | 'finalize'; detail: string; ms: number }
+export interface AnalysisStep { node: 'route' | 'gather' | 'gap_fill' | 'plan' | 'merge' | 'note' | 'write' | 'consult' | 'tool' | 'calculate' | 'analyze' | 'synthesize' | 'verify' | 'revise' | 'rewrite' | 'finalize'; detail: string; ms: number; specialist?: string }
 export type Intent = 'lookup' | 'compare' | 'news' | 'calculate' | 'financials' | 'price_move' | 'research' | 'refuse' | 'clarify';
 export interface AnalysisTask {
   id: string; status: 'running' | 'succeeded' | 'failed'; question: string; intent: Intent | null; mode: string | null; symbol: string | null; symbols: string[];
@@ -41,5 +41,6 @@ export function parseRef(text: string): { kind: SavedRef['kind'] | null; id: str
 /** Which plan steps are done, running or waiting, from the trace so far. */
 export function stepStates(task: Pick<AnalysisTask, 'plan' | 'notes' | 'status'>): ('done' | 'running' | 'waiting')[] {
   const done = task.notes.length;
-  return task.plan.map((_, index) => index < done ? 'done' : index === done && task.status === 'running' ? 'running' : 'waiting');
+  // Small models write no per-step notes: the steps are covered by the answer, so they finish with it.
+  return task.plan.map((_, index) => index < done || task.status === 'succeeded' ? 'done' : index === done && task.status === 'running' ? 'running' : 'waiting');
 }

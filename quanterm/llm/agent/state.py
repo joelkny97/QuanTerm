@@ -50,8 +50,8 @@ class SpecialistState(TypedDict, total=False):
     findings: List[Dict[str, Any]]
     errors: Dict[str, str]
     sources: List[Dict[str, Any]]
-    tool_calls: List[Dict[str, Any]]
-    trace: List[Dict[str, Any]]
+    tool_calls: Annotated[List[Dict[str, Any]], operator.add]
+    trace: Annotated[List[Dict[str, Any]], operator.add]
 
 
 class OrchestratorState(TypedDict, total=False):
@@ -66,6 +66,9 @@ class OrchestratorState(TypedDict, total=False):
     refs: List[Dict[str, Any]]
     plan: List[Dict[str, Any]]      # [{specialist, checklist: [{title, ask}]}]
     direct: bool
+    steps: List[Dict[str, Any]]     # analysis checklist: [{title, ask, specialist}]
+    facts: List[Fact]               # the merged ledger with ids, what the writer cites and verify checks
+    cited: List[str]
     ledger: Annotated[List[Fact], merge_facts]
     data: Annotated[Dict[str, Any], merge_dict]    # raw gathered data by name (kept for the UI and templates)
     findings: Annotated[List[Dict[str, Any]], operator.add]

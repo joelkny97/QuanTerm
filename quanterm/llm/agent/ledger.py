@@ -17,7 +17,7 @@ from .state import Fact
 MAX_FACTS = 160
 MAX_LIST = 12
 PERIOD_KEYS = ('period', 'as_of', 'date', 'end', 'fiscal_period', 'last_date', 'quarter')
-SKIP_KEYS = {'id', 'url', 'link', 'note', 'cik', 'uid', 'run_id', 'book_id', 'kind', 'schema_version'}
+SKIP_KEYS = {'id', 'url', 'link', 'note', 'notes', 'cik', 'uid', 'run_id', 'book_id', 'kind', 'schema_version', 'periods', 'period_ends', 'filed', 'method'}
 ORDER = ('price', 'valuation', 'fundamentals', 'events', 'news', 'options', 'entity', 'research', 'tools', 'calculate')
 CITATION = re.compile(r'\[\s*F\d+(?:\s*[,;]\s*F?\d+)*\s*\]')
 _CITED_ID = re.compile(r'F?(\d+)')
@@ -51,20 +51,28 @@ def facts_from(name: str, data: Any, *, specialist: str, subject: str = '', sour
     """Flatten gathered data into facts. ``name`` prefixes every key; ``subject`` (a ticker or saved item) prefixes labels."""
     out: List[Fact] = []
 
-    def walk(value: Any, path: List[str], period: Optional[str]) -> None:
+    def walk(value: Any, path: List[str], period: Optional[str], aligned: List[str]) -> None:
         if len(out) >= MAX_FACTS:
             return
         if isinstance(value, dict):
             here = next((str(value[key])[:20] for key in PERIOD_KEYS if isinstance(value.get(key), (str, int)) and value.get(key) not in ('', None)), period)
+            labels = value.get('periods')
+            # Tables like {'periods': [...], 'revenue': [newest first]}: each list value belongs to the period at its position.
+            lined = [str(label) for label in labels] if isinstance(labels, list) and labels and all(isinstance(label, str) for label in labels) else aligned
             for key, item in value.items():
                 if key in SKIP_KEYS or key in PERIOD_KEYS:
                     continue
-                walk(item, path + [str(key)], here)
+                walk(item, path + [str(key)], here, lined)
             return
         if isinstance(value, (list, tuple)):
-            for index, item in enumerate(list(value)[:MAX_LIST]):
+            items = list(value)
+            by_period = bool(aligned) and len(items) == len(aligned) and not any(isinstance(item, (dict, list)) for item in items)
+            for index, item in enumerate(items[:MAX_LIST]):
+                if by_period:
+                    walk(item, path, aligned[index], [])
+                    continue
                 tag = next((str(item[key])[:20] for key in PERIOD_KEYS if isinstance(item, dict) and item.get(key)), None)
-                walk(item, path if tag else path + [str(index)], tag or period)
+                walk(item, path if tag else path + [str(index)], tag or period, aligned)
             return
         if isinstance(value, bool) or value is None:
             return
@@ -72,13 +80,35 @@ def facts_from(name: str, data: Any, *, specialist: str, subject: str = '', sour
             return
         if isinstance(value, str) and not _figure_like(value):
             return
-        key = '.'.join([name] + path)
+        key = '.'.join([name] + ([subject] if subject else []) + path)
         shown, number, unit = _display(value, path[-1] if path else name)
         label = ' '.join(part for part in (subject, _words(path) or name.replace('_', ' ')) if part)
         out.append({'key': key, 'label': label, 'value': shown, 'number': number, 'unit': unit, 'period': period,
                     'specialist': specialist, 'source': source or {'tool': name, 'args': {}}})
 
-    walk(data, [], None)
+    walk(data, [], None, [])
+    return out
+
+
+def text_facts(name: str, items: List[Dict[str, Any]], *, specialist: str, subject: str = '', fields: Tuple[str, ...] = ('title',),
+               period_key: str = 'date', source: Optional[Dict[str, Any]] = None, limit: int = MAX_LIST) -> List[Fact]:
+    """Text the writer may cite (headlines, events, related entities). Any numbers inside the text count as evidence."""
+    out: List[Fact] = []
+    for index, item in enumerate(items[:limit]):
+        text = ' · '.join(str(item[field]) for field in fields if item.get(field) not in (None, ''))
+        if not text:
+            continue
+        out.append({'key': '.'.join([name] + ([subject] if subject else []) + [str(index)]), 'label': ' '.join(part for part in (subject, name.replace('_', ' ')) if part),
+                    'value': text[:240], 'number': None, 'unit': '', 'period': str(item.get(period_key) or '')[:20] or None, 'specialist': specialist,
+                    'source': source or {'tool': name, 'args': {}}})
+    return out
+
+
+def numbers_of(fact: Fact) -> List[float]:
+    """Every comparable number a fact supports: its value, plus figures written inside text values."""
+    out = [fact['number']] if fact.get('number') is not None else []
+    if isinstance(fact.get('value'), str):
+        out += _known_numbers(fact['value'])
     return out
 
 
@@ -87,6 +117,22 @@ def number_facts(facts: Iterable[Fact]) -> List[Fact]:
     rank = {name: index for index, name in enumerate(ORDER)}
     ordered = sorted(enumerate(facts), key=lambda pair: (rank.get(pair[1].get('specialist', ''), len(ORDER)), pair[0]))
     return [{**fact, 'id': f'F{index + 1}'} for index, (_, fact) in enumerate(ordered[:MAX_FACTS])]
+
+
+def select(facts: List[Fact], limit: int) -> List[Fact]:
+    """At most ``limit`` facts for the writer, shared fairly between specialists so no domain crowds out the others."""
+    if len(facts) <= limit:
+        return list(facts)
+    groups: Dict[str, List[Fact]] = {}
+    for fact in facts:
+        groups.setdefault(fact.get('specialist', ''), []).append(fact)
+    chosen: List[Fact] = []
+    while len(chosen) < limit and any(groups.values()):
+        for name in list(groups):
+            if groups[name] and len(chosen) < limit:
+                chosen.append(groups[name].pop(0))
+    order = {fact['id']: index for index, fact in enumerate(facts)}
+    return sorted(chosen, key=lambda fact: order.get(fact.get('id'), 0))
 
 
 def ledger_text(facts: Iterable[Fact]) -> str:
@@ -151,7 +197,7 @@ def check_citations(answer: str, facts: List[Fact], question: str = '') -> Dict[
             report['unknown'] += unknown
             known = [cid for cid in ids if cid in by_id]
             report['cited'] += known
-            numbers = [by_id[cid]['number'] for cid in known if by_id[cid].get('number') is not None]
+            numbers = [number for cid in known for number in numbers_of(by_id[cid])]
             if known:
                 if not _matches(values, numbers, percent):
                     report['mismatched'].append({'figure': token, 'ids': known})
@@ -159,7 +205,7 @@ def check_citations(answer: str, facts: List[Fact], question: str = '') -> Dict[
             # Only unknown ids: checked as if it were uncited.
         if given and _matches(values, given, percent):
             continue
-        matching = [fact['id'] for fact in facts if fact.get('number') is not None and _matches(values, [fact['number']], percent)]
+        matching = [fact['id'] for fact in facts if _matches(values, numbers_of(fact), percent)]
         if len(matching) == 1:
             report['citable'][token] = matching[0]
         elif not matching:

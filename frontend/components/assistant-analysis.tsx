@@ -5,7 +5,7 @@ import { api } from '../lib/api';
 import { shortRef, stepStates, type AnalysisTask, type SavedRef } from '../lib/llm';
 
 const NODE_LABELS: Record<string, string> = {
-  route: 'Understand the question', gather: 'Gather data', plan: 'Plan', consult: 'Check for missing data', tool: 'Tool call', calculate: 'Calculate', synthesize: 'Write the answer',
+  route: 'Understand the question', gather: 'Gather data', gap_fill: 'Fill a gap', merge: 'Number the evidence', note: 'Step note', write: 'Write the answer', plan: 'Plan', consult: 'Check for missing data', tool: 'Tool call', calculate: 'Calculate', synthesize: 'Write the answer',
   verify: 'Check the figures', revise: 'Send back for a fix', rewrite: 'Rewrite the answer', finalize: 'Final checks',
 };
 const INTENT_LABELS: Record<string, string> = {
@@ -82,14 +82,14 @@ export function AnalysisTurn({ task }: { task: AnalysisTask }) {
     {task.trace.length > 0 && task.intent !== 'refuse' && <details className="analysis-how" open={running && task.plan.length > 0}>
       <summary>How this was answered{task.plan.length ? ` · ${task.plan.length} steps` : ''}{task.tool_calls?.length ? ` · ${task.tool_calls.length} tool call${task.tool_calls.length === 1 ? '' : 's'}` : ''}</summary>
       <ol className="analysis-steps" aria-label="Analysis steps">
-        {task.trace.filter(step => ['route', 'gather', 'calculate', 'consult', 'tool'].includes(step.node)).map((step, index) => <li key={`a${index}`} className="done"><span>{NODE_LABELS[step.node]}</span><small>{step.detail}</small></li>)}
+        {task.trace.filter(step => ['route', 'plan', 'gather', 'gap_fill', 'merge', 'calculate', 'consult', 'tool'].includes(step.node)).map((step, index) => <li key={`a${index}`} className="done"><span>{NODE_LABELS[step.node]}{step.specialist ? ` · ${step.specialist}` : ''}</span><small>{step.detail}</small></li>)}
         {task.plan.map((step, index) => <li key={step.title} className={states[index]}>
           <details open={states[index] === 'running'}>
-            <summary><span>{step.title}</span><small>{states[index] === 'running' ? 'thinking…' : states[index] === 'waiting' ? 'waiting' : `uses ${step.facts.filter(key => key in (task.facts || {})).join(', ')}`}</small></summary>
+            <summary><span>{step.title}</span><small>{states[index] === 'running' ? 'thinking…' : states[index] === 'waiting' ? 'waiting' : (step.facts.some(key => key in (task.facts || {})) ? `uses ${step.facts.filter(key => key in (task.facts || {})).join(', ')}` : `${step.facts.join(', ')} specialist`)}</small></summary>
             {task.notes[index] && <p className="assistant-text">{task.notes[index].text}</p>}
           </details>
         </li>)}
-        {task.trace.filter(step => ['synthesize', 'verify', 'revise', 'rewrite', 'finalize'].includes(step.node) || (step.node === 'plan' && !task.plan.length)).map((step, index) => <li key={`b${index}`} className="done"><span>{NODE_LABELS[step.node]}</span><small>{step.detail}</small></li>)}
+        {task.trace.filter(step => ['synthesize', 'write', 'verify', 'revise', 'rewrite', 'finalize'].includes(step.node)).map((step, index) => <li key={`b${index}`} className="done"><span>{NODE_LABELS[step.node]}</span><small>{step.detail}</small></li>)}
       </ol>
       {Object.keys(task.errors || {}).length > 0 && <p className="fineprint">Unavailable: {Object.entries(task.errors).map(([key, value]) => `${key} (${value})`).join('; ')}</p>}
       {Object.keys(task.facts || {}).length > 0 && <details className="analysis-facts"><summary>Data used ({Object.keys(task.facts).join(', ')})</summary><pre>{JSON.stringify(task.facts, null, 1)}</pre></details>}

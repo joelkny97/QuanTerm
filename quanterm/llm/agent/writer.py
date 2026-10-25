@@ -27,12 +27,15 @@ EXAMPLE = 'Example: "Apple\'s P/E was 34.2 [F3] on 2026-10-24, above Microsoft\'
 
 
 def write_prompt(question: str, facts: List[Fact], *, profile: str = 'small', findings: Optional[List[Dict[str, Any]]] = None,
-                 missing: Optional[Dict[str, str]] = None, retrieved: bool = False, issues: Optional[List[str]] = None) -> str:
+                 missing: Optional[Dict[str, str]] = None, retrieved: bool = False, issues: Optional[List[str]] = None,
+                 outline: Optional[List[str]] = None) -> str:
     parts = [f'Question: {question}', f'<data>\nFacts:\n{ledger_text(facts) or "(none)"}\n</data>']
     if findings:
         parts.append('Analyst notes (already checked):\n' + '\n\n'.join(f"## {note['title']}\n{note['text']}" for note in findings))
     if missing:
         parts.append('Not available:\n' + '\n'.join(f'- {key}: {value}' for key, value in missing.items()))
+    if outline:
+        parts.append('Cover these points, in order: ' + '; '.join(outline) + '.')
     if profile == 'small':
         shape = ('Answer in at most 5 short sentences. After every number, write the id of the fact it comes from in square brackets. '
                  f'Copy numbers exactly as written in the facts. {EXAMPLE}')

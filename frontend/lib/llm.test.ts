@@ -11,4 +11,5 @@ test('analysis helpers: references from links and text, chip labels and step pro
   const plan = [{ title: 'A', facts: [] }, { title: 'B', facts: [] }, { title: 'C', facts: [] }];
   assert.deepEqual(stepStates({ plan, notes: [{ step: 'A', text: '' }], status: 'running' }), ['done', 'running', 'waiting']);
   assert.deepEqual(stepStates({ plan, notes: [], status: 'failed' }), ['waiting', 'waiting', 'waiting']);
+  assert.deepEqual(stepStates({ plan, notes: [], status: 'succeeded' }), ['done', 'done', 'done'], 'steps without notes finish with the answer');
 });

@@ -18,15 +18,24 @@ def sample():
 def test_facts_are_flattened_with_periods_labels_and_percentages():
     facts = sample()
     by_key = {fact['key']: fact for fact in facts}
-    assert by_key['valuation.pe_ttm']['value'] == 34.2 and by_key['valuation.pe_ttm']['period'] == '2026-10-24'
-    assert by_key['valuation.net_margin']['value'] == '24.3%' and by_key['valuation.net_margin']['number'] == 24.3
-    assert by_key['prices.returns.1m']['value'] == '-5.2%'
-    assert {fact['period'] for fact in facts if fact['key'] == 'quarterly.rows.revenue'} == {'2026-Q3', '2026-Q2'}
+    assert by_key['valuation.AAPL.pe_ttm']['value'] == 34.2 and by_key['valuation.AAPL.pe_ttm']['period'] == '2026-10-24'
+    assert by_key['valuation.AAPL.net_margin']['value'] == '24.3%' and by_key['valuation.AAPL.net_margin']['number'] == 24.3
+    assert by_key['prices.AAPL.returns.1m']['value'] == '-5.2%'
+    assert {fact['period'] for fact in facts if fact['key'] == 'quarterly.AAPL.rows.revenue'} == {'2026-Q3', '2026-Q2'}
     assert not any('note' in fact['key'] for fact in facts)
     # ids follow the fixed specialist order: price first, then valuation, then fundamentals
     assert facts[0]['specialist'] == 'price' and [fact['id'] for fact in facts] == [f'F{n}' for n in range(1, len(facts) + 1)]
     text = ledger.ledger_text(facts)
     assert '[F' in text and 'AAPL pe ttm (2026-10-24): 34.2' in text
+
+
+def test_period_aligned_tables_tag_each_value_with_its_period():
+    table = {'periods': ['2026-Q3', '2026-Q2'], 'metrics': {'Revenue': ['94.9B', '85.8B']}, 'revenue_growth_yoy': [0.061, 0.052], 'period_ends': ['2026-09-27', '2026-06-28']}
+    facts = ledger.facts_from('quarterly', table, specialist='fundamentals', subject='AAPL')
+    assert [(fact['key'], fact['period'], fact['value']) for fact in facts] == [
+        ('quarterly.AAPL.metrics.Revenue', '2026-Q3', '94.9B'), ('quarterly.AAPL.metrics.Revenue', '2026-Q2', '85.8B'),
+        ('quarterly.AAPL.revenue_growth_yoy', '2026-Q3', '6.1%'), ('quarterly.AAPL.revenue_growth_yoy', '2026-Q2', '5.2%')]
+    assert facts[0]['number'] == 94.9e9
 
 
 def test_merging_keeps_one_fact_per_key_and_period():
@@ -40,7 +49,7 @@ def ids(facts):
 
 def test_cited_figures_must_match_their_fact():
     facts = sample()
-    pe, margin, month = ids(facts)['valuation.pe_ttm'], ids(facts)['valuation.net_margin'], ids(facts)['prices.returns.1m']
+    pe, margin, month = ids(facts)['valuation.AAPL.pe_ttm'], ids(facts)['valuation.AAPL.net_margin'], ids(facts)['prices.AAPL.returns.1m']
     good = f'Apple trades at 34.2 [{pe}] times earnings with a 24.3% [{margin}] net margin; it fell 5.2% [{month}] over the past month.'
     report = ledger.check_citations(good, facts)
     assert report['cited'] == [pe, margin, month] and not report['uncited'] and not report['mismatched'] and not report['unknown']
@@ -51,7 +60,7 @@ def test_cited_figures_must_match_their_fact():
 
 def test_correct_uncited_figures_get_their_citation_and_wrong_ones_are_removed():
     facts = sample()
-    pe = ids(facts)['valuation.pe_ttm']
+    pe = ids(facts)['valuation.AAPL.pe_ttm']
     checked = verifier.verify('The P/E is 34.2 and the margin is 31.5%.', facts)
     assert checked['report']['citable'] == {'34.2': pe} and checked['unsupported'] == ['31.5%']
     final = verifier.finalize('The P/E is 34.2 and the margin is 31.5% [F99]. You should buy it.', facts, 'what is the P/E of AAPL')

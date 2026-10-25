@@ -1,0 +1,246 @@
+"""The orchestrator: a deterministic LangGraph that fans out to specialist subgraphs (docs/assistant-architecture.md).
+
+    route ─┬─ refuse / clarify ───────────────────────────────────────────────────────────→ finalize
+           ├─ calculate ──────────────────────────────────────────────────────────────────→ finalize
+           └─ plan ─Send→ specialist × n (parallel subgraphs) → merge ─┬─ metric template → finalize
+                                                                      └─ [note × steps] → write → verify ⇄ revise → finalize
+
+Code routes, plans, gathers (in the specialists), numbers the evidence and checks the answer. The model only writes:
+the answer from the numbered facts (citing them as [F#]) and, on the capable profile, one short note per analysis step
+and at most one gap-filling tool call per specialist.
+"""
+from __future__ import annotations
+
+import re
+import time
+from datetime import date
+from typing import Any, Callable, Dict, List, Optional
+from uuid import uuid4
+
+from langchain_core.runnables import RunnableConfig
+
+from quanterm.core.instruments import validate_symbol
+
+from .. import guardrails, references
+from . import ledger, planner, verifier, writer
+from .router import LABELS, MOVE_WORDS, choose_intent, find_symbols, find_window
+from .specialists import NAMES, TITLES, Deps, _text, build, needed, resolve_refs
+from .state import OrchestratorState
+
+MAX_REFS = 3
+MAX_REVISIONS = 1
+WRITER_FACTS = {'small': 60, 'capable': 140}
+APPEND_KEYS = ('trace', 'tool_calls', 'findings', 'sources')
+
+
+def _ms(started: float) -> int:
+    return int((time.monotonic() - started) * 1000)
+
+
+class Orchestrator:
+    """Builds and runs the orchestrated graph. ``llm`` returns a LangChain chat model; ``retrieve(query, k)`` returns indexed documents."""
+
+    def __init__(self, store: Any, llm: Callable[[], Any], *, profile: str = 'small', retrieve: Optional[Callable[[str, int], List[Dict[str, Any]]]] = None,
+                 history: Any = None, fundamentals: Any = None, events: Any = None, news: Any = None, fetch: Any = None, today: Optional[date] = None,
+                 checkpointer: Any = None) -> None:
+        self.deps = Deps(store=store, llm=llm, profile=profile, retrieve=retrieve, history=history, fundamentals=fundamentals, events=events, news=news,
+                         fetch=fetch, today=today)
+        self.profile = profile
+        self.subgraphs = {name: build(name, self.deps) for name in NAMES}
+        self.graph = self._build(checkpointer)
+
+    def _ask(self, prompt: str) -> str:
+        return _text(self.deps.llm().invoke([('system', writer.SYSTEM), ('human', prompt)]))
+
+    # Nodes -----------------------------------------------------------------------------------------
+    def route(self, state: OrchestratorState) -> Dict[str, Any]:
+        started = time.monotonic()
+        question = state['question']
+        symbols = find_symbols(question) or ([state['symbol']] if state.get('symbol') else [])
+        wanted = (state.get('refs') or []) + references.find(question)
+        verdict = guardrails.check_input(question, has_context=bool(symbols or wanted))
+        if not verdict.allowed:
+            return {'intent': 'refuse', 'answer': verdict.message, 'guard': {'input': verdict.category}, 'symbols': [], 'refs': [], 'revisions': 0,
+                    'trace': [{'node': 'route', 'detail': f'refused by the input guard ({verdict.category}); no model call', 'ms': _ms(started)}]}
+        refs, errors = resolve_refs(self.deps.store, wanted, fetch=self.deps.fetch, limit=MAX_REFS)
+        if not symbols:
+            symbols = [ref.get('symbol') or ref.get('subject') for ref in refs if ref.get('symbol') or ref.get('subject')][:1]
+        intent = choose_intent(question, refs=refs, symbols=symbols, requested=state.get('mode'))
+        if intent == 'research' and not refs:
+            intent = 'price_move' if MOVE_WORDS.search(question) else 'financials'
+            errors['research'] = 'no saved run, session, model or result was referenced'
+        if intent == 'compare' and len(symbols) < 2:
+            intent = 'lookup'
+        window = find_window(question, self.deps.today)
+        update: Dict[str, Any] = {'intent': intent, 'symbols': symbols, 'symbol': symbols[0] if symbols else None, 'refs': refs, 'window': window,
+                                  'errors': errors, 'revisions': 0, 'guard': {'input': 'ok'}}
+        if intent not in ('calculate', 'research') and not symbols:
+            update.update(intent='clarify', answer='Which ticker do you mean? Name one, e.g. $AAPL, set a focus ticker, or attach a saved run, session or model.')
+        detail = LABELS[update['intent']] + (f" · {', '.join(symbols)}" if symbols else '') + (f" · {', '.join(ref['title'] for ref in refs)}" if refs else '') \
+            + (f" · {window['label']}" if update['intent'] == 'price_move' else '')
+        return {**update, 'trace': [{'node': 'route', 'detail': detail, 'ms': _ms(started)}]}
+
+    def calculate(self, state: OrchestratorState) -> Dict[str, Any]:
+        found = guardrails.parse_calculation(state['question'])
+        if not found:
+            return {'answer': 'I only calculate what I can read exactly. Write it as an expression, e.g. "calculate (210.96 - 347.73) / 347.73", '
+                              '"what is 15% of 230" or "CAGR from 100 to 250 over 5 years".', 'trace': [{'node': 'calculate', 'detail': 'could not read a calculation', 'ms': 0}]}
+        try:
+            value = guardrails.calculate(found['expression'])
+        except ValueError as exc:
+            return {'answer': f"I could not calculate {found['expression']}: {exc}.", 'trace': [{'node': 'calculate', 'detail': str(exc), 'ms': 0}]}
+        result = guardrails.format_result(value, found['format'])
+        return {'answer': f"{found['kind'].capitalize()}: {found['expression']} = {result}", 'data': {'calculation': {**found, 'result': value}},
+                'trace': [{'node': 'calculate', 'detail': f"{found['expression']} = {result} (computed, not generated)", 'ms': 0}]}
+
+    def plan(self, state: OrchestratorState) -> Dict[str, Any]:
+        intent, question, symbols = state['intent'], state['question'], state.get('symbols') or []
+        steps = planner.checklist(intent, state.get('refs') or [])
+        names = needed(intent, question, has_symbol=bool(symbols), retrieval=self.deps.retrieve is not None)
+        assignments = [{'specialist': name, 'question': question, 'symbols': symbols, 'window': state.get('window') or {}, 'refs': state.get('refs') or [],
+                        'intent': intent, 'checklist': [step for step in steps if step['specialist'] == name]} for name in names]
+        detail = ' ∥ '.join(TITLES[name] for name in names) + (f" · steps: {' → '.join(step['title'] for step in steps)}" if steps else '')
+        return {'plan': assignments, 'steps': steps, 'trace': [{'node': 'plan', 'detail': detail, 'ms': 0}]}
+
+    def specialist(self, payload: Dict[str, Any], config: Optional[RunnableConfig] = None) -> Dict[str, Any]:
+        assignment = payload['assignment']
+        out = self.subgraphs[assignment['specialist']].invoke({'assignment': assignment}, config)
+        return {'ledger': out.get('facts') or [], 'data': out.get('data') or {}, 'errors': out.get('errors') or {}, 'sources': out.get('sources') or [],
+                'tool_calls': out.get('tool_calls') or [], 'trace': out.get('trace') or []}
+
+    def merge(self, state: OrchestratorState) -> Dict[str, Any]:
+        facts = ledger.number_facts(state.get('ledger') or [])
+        update: Dict[str, Any] = {'facts': facts, 'findings': self._computed_notes(state, facts)}
+        detail = f'{len(facts)} facts numbered F1–F{len(facts)}' if facts else 'no facts gathered'
+        if state['intent'] == 'lookup':
+            direct = planner.direct_answer(state['question'], state.get('data') or {})
+            if direct:
+                return {**update, 'direct': True, 'answer': direct, 'trace': [{'node': 'merge', 'detail': detail + '; answered from the data by a template, no model call', 'ms': 0}]}
+        return {**update, 'direct': False, 'trace': [{'node': 'merge', 'detail': detail, 'ms': 0}]}
+
+    @staticmethod
+    def _computed_notes(state: OrchestratorState, facts: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        """Comparisons computed in code (highest and lowest per metric), written with citations so the writer can quote them."""
+        ranking = (state.get('data') or {}).get('ranking') or {}
+        if not ranking:
+            return []
+        by_key = {fact['key']: fact for fact in facts}
+        lines = []
+        for metric, found in list(ranking.items())[:10]:
+            high, low = by_key.get(f"comparison.{found['highest']}.{metric}"), by_key.get(f"comparison.{found['lowest']}.{metric}")
+            if high and low:
+                lines.append(f"- {metric.replace('_', ' ')}: highest {found['highest']} {high['value']} [{high['id']}], lowest {found['lowest']} {low['value']} [{low['id']}]")
+        return [{'title': 'Ranking (computed)', 'text': '\n'.join(lines), 'specialist': 'valuation', 'computed': True}] if lines else []
+
+    def note(self, payload: Dict[str, Any], config: Optional[RunnableConfig] = None) -> Dict[str, Any]:
+        started = time.monotonic()
+        step, facts = payload['step'], payload['facts']
+        mine = [fact for fact in facts if fact.get('specialist') in (step['specialist'], 'tools')]
+        text = verifier.clean_note(self._ask(writer.findings_prompt(payload['question'], step['title'], step['ask'], ledger.select(mine, 50))), facts)
+        return {'findings': [{'title': step['title'], 'text': text, 'specialist': step['specialist']}],
+                'trace': [{'node': 'note', 'specialist': step['specialist'], 'detail': step['title'], 'ms': _ms(started)}]}
+
+    def write(self, state: OrchestratorState) -> Dict[str, Any]:
+        started = time.monotonic()
+        order = {step['title']: index for index, step in enumerate(state.get('steps') or [])}
+        findings = sorted(state.get('findings') or [], key=lambda note: order.get(note['title'], -1))
+        facts = ledger.select(state.get('facts') or [], WRITER_FACTS.get(self.profile, 60))
+        revising = bool(state.get('issues') and state.get('revisions'))
+        prompt = writer.write_prompt(state['question'], facts, profile=self.profile, findings=findings, missing=state.get('errors') or None,
+                                     retrieved=bool(state.get('sources')), issues=state.get('issues') if revising else None,
+                                     outline=[step['title'] for step in state.get('steps') or []] if self.profile == 'small' else None)
+        answer = self._ask(prompt)
+        return {'answer': answer, 'trace': [{'node': 'rewrite' if revising else 'write', 'detail': f'{len(answer)} characters from {len(facts)} facts', 'ms': _ms(started)}]}
+
+    def verify(self, state: OrchestratorState) -> Dict[str, Any]:
+        checked = verifier.verify(state.get('answer') or '', state.get('facts') or [], state['question'])
+        report = checked['report']
+        detail = (f"{len(report['cited'])} cited figures match their facts; no guesses or advice" if not checked['issues'] else '; '.join(checked['issues']))
+        return {'unsupported': checked['unsupported'], 'issues': checked['issues'], 'trace': [{'node': 'verify', 'detail': detail, 'ms': 0}]}
+
+    def revise(self, state: OrchestratorState) -> Dict[str, Any]:
+        return {'revisions': state.get('revisions', 0) + 1, 'trace': [{'node': 'revise', 'detail': 'sent back to fix: ' + '; '.join(state.get('issues') or []), 'ms': 0}]}
+
+    def finalize(self, state: OrchestratorState) -> Dict[str, Any]:
+        guard = dict(state.get('guard') or {})
+        if state.get('intent') in ('refuse', 'clarify'):
+            return {'trace': [{'node': 'finalize', 'detail': 'fixed response, no model call', 'ms': 0}]}
+        if state.get('intent') == 'calculate':
+            return {'guard': {**guard, 'output': 'computed'}, 'trace': [{'node': 'finalize', 'detail': 'result computed in code', 'ms': 0}]}
+        if state.get('direct'):
+            return {'answer': guardrails.finalize(state.get('answer') or '', [], state['question']), 'guard': {**guard, 'output': 'from_data'},
+                    'trace': [{'node': 'finalize', 'detail': 'template answer from the data; disclaimer added', 'ms': 0}]}
+        done = verifier.finalize(state.get('answer') or '', state.get('facts') or [], state['question'])
+        detail = (f"replaced {len(done['unsupported'])} unverified figure(s); " if done['unsupported'] else '') + f"{len(done['cited'])} facts cited; disclaimer added"
+        return {'answer': done['answer'], 'cited': done['cited'], 'unsupported': done['unsupported'],
+                'guard': {**guard, 'output': done['status'], 'revisions': state.get('revisions', 0)}, 'trace': [{'node': 'finalize', 'detail': detail, 'ms': 0}]}
+
+    # Graph -----------------------------------------------------------------------------------------
+    def _after_merge(self, state: OrchestratorState) -> Any:
+        from langgraph.types import Send
+        if state.get('direct'):
+            return 'finalize'
+        if self.profile == 'capable' and state.get('steps'):
+            return [Send('note', {'step': step, 'facts': state.get('facts') or [], 'question': state['question']}) for step in state['steps']]
+        return 'write'
+
+    def _build(self, checkpointer: Any = None) -> Any:
+        from langgraph.graph import END, START, StateGraph
+        from langgraph.types import Send
+        graph = StateGraph(OrchestratorState)
+        for name in ('route', 'calculate', 'plan', 'specialist', 'merge', 'note', 'write', 'verify', 'revise', 'finalize'):
+            graph.add_node(name, getattr(self, name))
+        graph.add_edge(START, 'route')
+        graph.add_conditional_edges('route', lambda s: 'finalize' if s['intent'] in ('refuse', 'clarify') else 'calculate' if s['intent'] == 'calculate' else 'plan',
+                                    ['finalize', 'calculate', 'plan'])
+        graph.add_edge('calculate', 'finalize')
+        graph.add_conditional_edges('plan', lambda s: [Send('specialist', {'assignment': a}) for a in s['plan']] or 'merge', ['specialist', 'merge'])
+        graph.add_edge('specialist', 'merge')
+        graph.add_conditional_edges('merge', self._after_merge, ['finalize', 'note', 'write'])
+        graph.add_edge('note', 'write')
+        graph.add_edge('write', 'verify')
+        graph.add_conditional_edges('verify', lambda s: 'revise' if s.get('issues') and s.get('revisions', 0) < MAX_REVISIONS else 'finalize', ['revise', 'finalize'])
+        graph.add_edge('revise', 'write')
+        graph.add_edge('finalize', END)
+        return graph.compile(checkpointer=checkpointer)
+
+    # Running ---------------------------------------------------------------------------------------
+    def initial(self, question: str, *, symbol: Optional[str] = None, mode: Optional[str] = None, refs: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
+        return {'question': question, 'turn_id': uuid4().hex, 'symbol': validate_symbol(symbol) if symbol else None, 'mode': mode, 'refs': refs or [],
+                # Per-turn values reset explicitly: with a checkpointer, a thread's previous turn is still in the state.
+                'ledger': [], 'facts': [], 'findings': [], 'sources': [], 'tool_calls': [], 'trace': [], 'data': {}, 'errors': {}, 'issues': [], 'unsupported': [],
+                'answer': '', 'direct': False, 'steps': [], 'plan': [], 'cited': [], 'revisions': 0, 'guard': {}}
+
+    def run(self, question: str, *, symbol: Optional[str] = None, mode: Optional[str] = None, refs: Optional[List[Dict[str, Any]]] = None,
+            on_update: Callable[[Dict[str, Any]], None] = lambda _: None, config: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        state = self.initial(question, symbol=symbol, mode=mode, refs=refs)
+        final: Dict[str, Any] = dict(state)
+        for update in self.graph.stream(state, stream_mode='updates', config={'recursion_limit': 60, **(config or {})}):
+            for _, change in update.items():
+                apply(final, change or {})
+            on_update(view(final))
+        return view(final)
+
+
+def apply(final: Dict[str, Any], change: Dict[str, Any]) -> None:
+    """Fold one node's update into the running result the way the graph's reducers do."""
+    for key, value in change.items():
+        if key in APPEND_KEYS or key == 'ledger':
+            final[key] = (final.get(key) or []) + list(value or [])
+        elif key in ('data', 'errors'):
+            final[key] = {**(final.get(key) or {}), **(value or {})}
+        else:
+            final[key] = value
+
+
+def view(final: Dict[str, Any]) -> Dict[str, Any]:
+    """The result in the shape the API and the assistant page read (compatible with the single flow's output)."""
+    steps = final.get('steps') or []
+    order = {step['title']: index for index, step in enumerate(steps)}
+    notes = sorted((note for note in final.get('findings') or [] if not note.get('computed')), key=lambda note: order.get(note['title'], 99))
+    return {**{key: final.get(key) for key in ('question', 'turn_id', 'intent', 'symbol', 'symbols', 'window', 'refs', 'sources', 'errors', 'guard',
+                                               'tool_calls', 'trace', 'answer', 'issues', 'unsupported', 'cited')},
+            'plan': [{'title': step['title'], 'facts': [step['specialist']], 'ask': step['ask']} for step in steps],
+            'notes': [{'step': note['title'], 'text': note['text']} for note in notes],
+            'specialists': [assignment['specialist'] for assignment in final.get('plan') or []],
+            'facts': final.get('data') or {}, 'ledger': final.get('facts') or []}

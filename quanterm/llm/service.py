@@ -1,4 +1,4 @@
-"""The assistant service: one guarded LangGraph flow (``reasoning.py``) over QuanTerm's data, plus status, retrieval and ingest.
+"""The assistant service: the orchestrated LangGraph assistant (``agent/``) over QuanTerm's data, plus status, retrieval and ingest.
 
 The model only writes prose from facts the flow gathered in code; it never picks tools, never does arithmetic and is
 called at temperature 0 with a capped output length (see ``guardrails.py``).
@@ -42,10 +42,10 @@ class LlmService:
         return self.index.search(self.embedder().embed_query(query), k=k, kind=kind)
 
     def analyst(self) -> Any:
-        """The guarded flow, built once; retrieval is best-effort (an empty index or a down embedder just means no documents)."""
+        """The orchestrated assistant (agent/graph.py), built once; retrieval is best-effort (an empty index or a down embedder just means no documents)."""
         if self._analyst is None:
-            from .reasoning import Analyst
-            self._analyst = Analyst(self.store, self.llm, retrieve=lambda query, k: self.search(query, k=k))
+            from .agent.graph import Orchestrator
+            self._analyst = Orchestrator(self.store, self.llm, profile=self.config.profile, retrieve=lambda query, k: self.search(query, k=k))
         return self._analyst
 
     def chat(self, prompt: str, *, symbol: Optional[str] = None, mode: Optional[str] = None, refs: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
@@ -61,7 +61,7 @@ class LlmService:
     def status(self) -> Dict[str, Any]:
         info: Dict[str, Any] = {'provider': self.config.provider, 'embed_provider': self.config.embed_provider,
                                 'base_url': self.config.base_url, 'chat_model': self.config.chat_model,
-                                'embed_model': self.config.embed_model, 'embed_dim': self.config.embed_dim,
+                                'embed_model': self.config.embed_model, 'embed_dim': self.config.embed_dim, 'profile': self.config.profile,
                                 'authenticated': False, 'reachable': False, 'models': [], 'chat_ready': False, 'embed_ready': False}
         try:
             info['vectors'] = self.index.count()
