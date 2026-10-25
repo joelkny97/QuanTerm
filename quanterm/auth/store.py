@@ -8,8 +8,9 @@ Normalized tables:
     user_sessions(token_hash, user_id → users, created_at, expires_at, last_seen_at, user_agent)
     password_resets(token_hash, user_id → users, created_at, expires_at, used_at)   (single use, one hour)
 
-Passwords are stored as Argon2id hashes (``passwords.py``, argon2-cffi); older werkzeug scrypt/PBKDF2 hashes still
-verify and are rehashed to Argon2id at the next sign-in. Session tokens are random 256-bit values; only their SHA-256
+Passwords are stored as Argon2id hashes (argon2-cffi, RFC 9106 parameters — see ``hash_password``/``verify`` below);
+older werkzeug scrypt/PBKDF2 hashes still verify and are rehashed to Argon2id at the next sign-in. Session tokens are
+random 256-bit values; only their SHA-256
 is stored, so a copy of the database cannot be used to sign in. Roles and permissions are re-synced from ``roles.py``
 on every start.
 """
@@ -19,13 +20,16 @@ import hashlib
 import re
 import secrets
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 from uuid import uuid4
+
+from argon2 import PasswordHasher
+from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
+from werkzeug.security import check_password_hash
 
 from quanterm.storage.research import _now
 
 from . import ownership
-from .passwords import hash_password, verify
 from .roles import PERMISSIONS, ROLE_ORDER, ROLES
 
 SESSION_DAYS = 14
@@ -40,6 +44,28 @@ class AuthError(ValueError):
 
 def _hash_token(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
+
+
+# Password hashing: Argon2id (the OWASP-recommended algorithm). Nothing here invents cryptography — the library chooses
+# the salt, encodes the parameters in the hash and compares in constant time.
+_HASHER = PasswordHasher()  # Argon2id, 64 MiB memory, 3 passes, 4 lanes (argon2-cffi defaults = RFC 9106 low-memory profile)
+_LEGACY = ('scrypt:', 'pbkdf2:')
+
+
+def hash_password(password: str) -> str:
+    return _HASHER.hash(password)
+
+
+def verify(stored: str, password: str) -> Tuple[bool, bool]:
+    """(matches, needs_rehash). Legacy werkzeug hashes always need rehashing once they match."""
+    if stored.startswith(_LEGACY):
+        ok = check_password_hash(stored, password)
+        return ok, ok
+    try:
+        _HASHER.verify(stored, password)
+    except (VerifyMismatchError, VerificationError, InvalidHashError):
+        return False, False
+    return True, _HASHER.check_needs_rehash(stored)
 
 
 def check_password(password: Any) -> str:
