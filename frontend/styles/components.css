@@ -520,14 +520,10 @@ ul.chips { list-style: none; margin: 0; padding: 0; }
 .config-models ul { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px; }
 .config-models li code { display: inline-block; padding: 1px 6px; border: 1px solid var(--line); border-radius: 10px; font: 10.5px var(--font-mono); color: var(--ink-2); }
 .config-models li.active code { border-color: var(--up); color: var(--up); }
-.assistant-config .fineprint code, .assistant-guardrails code { font: 10.5px var(--font-mono); }
 .assistant-index { display: grid; gap: 8px; }
 .assistant-index > div { display: flex; flex-direction: column; gap: 1px; }
 .assistant-index strong { font: 600 14px var(--font-mono); color: var(--ink); }
 .assistant-index small { font-size: 11px; color: var(--muted); }
-.assistant-guardrails ul { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
-.assistant-guardrails li { position: relative; padding-left: 16px; font-size: 11.5px; color: var(--ink-2); line-height: 1.4; }
-.assistant-guardrails li::before { content: '✓'; position: absolute; left: 0; color: var(--up); font-weight: 700; }
 .fineprint.ok { color: var(--up); }
 .analysis-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; counter-reset: step; }
 .analysis-steps > li { position: relative; padding: 5px 0 5px 22px; font-size: 12px; }
@@ -563,3 +559,33 @@ ul.chips { list-style: none; margin: 0; padding: 0; }
 .roles-table td:not(.text) { text-align: center; color: var(--up); }
 .permission-list { list-style: none; margin: 0; padding: 12px 14px; }
 .permission-list li code { font: 11px var(--font-mono); padding: 2px 8px; border: 1px solid var(--line); border-radius: 12px; }
+
+.assistant-config .fineprint code { font: 10.5px var(--font-mono); }
+.assistant-guardrails { margin: 0; font-size: 10.5px; line-height: 1.45; color: var(--muted); opacity: .75; }
+
+/* Assistant page: full-width chat, settings behind the gear */
+.assistant-page { display: flex; flex-direction: column; gap: 12px; max-width: 980px; margin: 0 auto; width: 100%; }
+.assistant-bar { position: relative; display: flex; align-items: center; gap: 14px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.assistant-title { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.assistant-title h1 { margin: 0; font-size: 16px; }
+.assistant-title span { font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.workspace .assistant-focus { display: flex; flex-direction: row; align-items: center; gap: 6px; margin: 0; font-size: 11px; color: var(--muted); }
+.workspace .assistant-focus input { width: 96px; margin: 0; height: 28px; font-family: var(--font-mono); }
+.assistant-settings { position: relative; display: flex; align-items: center; gap: 10px; margin-left: auto; }
+.assistant-state { display: inline-flex; align-items: center; gap: 6px; max-width: 220px; font: 11px var(--font-mono); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.assistant-state i { width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--muted); }
+.assistant-state.ok i { background: var(--up); }
+.assistant-state.bad i { background: var(--down); }
+.assistant-state.bad { color: var(--down); }
+.assistant-settings .icon-button[aria-expanded="true"] { color: var(--ink); border-color: var(--line-strong); background: var(--surface-2); }
+.assistant-settings-panel { position: absolute; top: calc(100% + 8px); right: 0; z-index: 40; width: min(360px, calc(100vw - 32px)); max-height: min(70vh, 640px); overflow-y: auto;
+  display: flex; flex-direction: column; gap: 12px; padding: 12px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface); box-shadow: 0 12px 32px rgb(0 0 0 / .35); }
+.assistant-settings-panel .assistant-config { border: 0; padding: 0; background: none; }
+.assistant-page .results-column { min-width: 0; }
+@media (max-width: 640px) {
+  .assistant-bar { flex-wrap: wrap; }
+  .assistant-title { flex-basis: 100%; }
+  .assistant-state { max-width: 160px; }
+  .assistant-settings { position: static; }
+  .assistant-settings-panel { left: 0; right: 0; width: auto; }
+}

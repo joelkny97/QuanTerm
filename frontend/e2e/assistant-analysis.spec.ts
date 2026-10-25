@@ -76,3 +76,15 @@ test('assistant routes pass through the proxy and refuse out-of-scope questions 
   expect(found.intent).toBe('refuse');
   expect(found.answer).toContain("QuanTerm's financial research");
 });
+
+test('assistant configuration and guardrails sit behind the settings gear', async ({ page }) => {
+  await page.goto('/assistant');
+  const gear = page.getByRole('button', { name: 'Assistant settings' });
+  await expect(page.getByRole('dialog', { name: 'Assistant settings' })).toHaveCount(0);
+  await gear.click();
+  const panel = page.getByRole('dialog', { name: 'Assistant settings' });
+  await expect(panel.getByRole('region', { name: 'Assistant configuration' })).toContainText('Chat model');
+  await expect(panel.getByLabel('Guardrails')).toContainText('never from the model');
+  await page.keyboard.press('Escape');
+  await expect(panel).toHaveCount(0);
+});

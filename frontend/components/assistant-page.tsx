@@ -1,13 +1,13 @@
 "use client";
 
-import { FormEvent, useEffect, useRef, useState } from 'react';
+import { FormEvent, useEffect, useRef, useState, type ReactNode } from 'react';
 import { api, pause } from '../lib/api';
 import { errorMessage } from '../lib/format';
 import { SYMBOL_PATTERN } from '../lib/nav';
 import { parseRef, type AnalysisTask, type LlmStatus } from '../lib/llm';
 import { AnalysisTurn, RefPicker, type AttachedRef } from './assistant-analysis';
 import { EmptyState, ErrorBanner } from './ui/feedback';
-import { Panel } from './ui/panel';
+import { Icon } from './shell/icons';
 
 type Turn = { role: 'user'; content: string; refs: AttachedRef[] } | { role: 'assistant'; task: AnalysisTask };
 
@@ -86,12 +86,12 @@ export function AssistantPage() {
 
   const ready = status?.reachable && status?.chat_ready;
   const doneIngesting = ingesting.includes('Embedded') || ingesting.includes('check');
-  return <div className="data-layout">
-    <Panel className="data-config" title="Assistant" subtitle="Financial research over QuanTerm's data, with every figure checked">
-      <div className="form-body">
-        <label>Focus ticker (optional)<input value={symbol} pattern={SYMBOL_PATTERN} maxLength={22} placeholder="e.g. AAPL"
-          onChange={event => setSymbol(event.target.value.toUpperCase())} /></label>
-        <AssistantConfig status={status} checking={checking} onRecheck={loadStatus} />
+  return <div className="assistant-page">
+    <div className="assistant-bar">
+      <div className="assistant-title"><h1>Assistant</h1><span>Financial research over QuanTerm&apos;s data, with every figure checked</span></div>
+      <label className="assistant-focus">Focus<input aria-label="Focus ticker (optional)" value={symbol} pattern={SYMBOL_PATTERN} maxLength={22} placeholder="Ticker"
+        onChange={event => setSymbol(event.target.value.toUpperCase())} /></label>
+      <AssistantSettings status={status} checking={checking} onRecheck={loadStatus}>
         <div className="assistant-index">
           <div><span className="section-label">Search index</span>
             <strong>{status ? `${status.vectors.toLocaleString()} document${status.vectors === 1 ? '' : 's'}` : '—'}</strong>
@@ -101,17 +101,10 @@ export function AssistantPage() {
           </button>
           {ingesting && doneIngesting && <p className="fineprint">{ingesting}</p>}
         </div>
-        <section className="assistant-guardrails" aria-label="Guardrails">
-          <span className="section-label">Guardrails</span>
-          <ul>
-            <li>Financial research only; anything else is declined.</li>
-            <li>Numbers come from QuanTerm&apos;s data and calculator, never from the model.</li>
-            <li>Every figure in an answer is checked; unverified ones are removed.</li>
-            <li>Not investment advice.</li>
-          </ul>
-        </section>
-      </div>
-    </Panel>
+        <p className="assistant-guardrails" aria-label="Guardrails">Guardrails: financial research only, anything else is declined. Numbers come from QuanTerm&apos;s data and
+          calculator, never from the model; every figure in an answer is checked and unverified ones are removed. Not investment advice.</p>
+      </AssistantSettings>
+    </div>
     <div className="results-column">
       {error && <ErrorBanner title="Assistant" onDismiss={() => setError('')}>{error}</ErrorBanner>}
       {status && !ready && <ErrorBanner title="Assistant not ready">{status.error ? status.error : status.provider === 'anthropic' ? 'Set ANTHROPIC_API_KEY in the API environment (or run `ant auth login`) and restart the API.' : !status.reachable ? `Cannot reach ${status.base_url}. Set OLLAMA_BASE_URL (and OLLAMA_API_KEY) and restart the API.` : `Pull the chat model on the endpoint: ollama pull ${status.chat_model}.`}</ErrorBanner>}
@@ -140,6 +133,30 @@ export function AssistantPage() {
 type Health = 'ok' | 'bad' | 'idle';
 
 /** The LLM configuration as a list: provider, endpoint and models in full (they wrap instead of truncating), each with its state. */
+/** Gear button at the right of the bar; the configuration, index and guardrails live in its popover. */
+function AssistantSettings({ status, checking, onRecheck, children }: { status: LlmStatus | null; checking: boolean; onRecheck: () => void; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (event: MouseEvent | KeyboardEvent) => {
+      if (event instanceof KeyboardEvent ? event.key === 'Escape' : !box.current?.contains(event.target as Node)) setOpen(false);
+    };
+    document.addEventListener('mousedown', close); document.addEventListener('keydown', close);
+    return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', close); };
+  }, [open]);
+  const ready = !!(status?.reachable && status?.chat_ready);
+  const state = !status ? (checking ? 'Checking…' : 'Unknown') : ready ? `Ready · ${status.chat_model}` : status.reachable ? 'Setup needed' : 'Offline';
+  return <div className="assistant-settings" ref={box}>
+    <span className={`assistant-state ${status ? (ready ? 'ok' : 'bad') : ''}`} title={state}><i aria-hidden="true" />{state}</span>
+    <button type="button" className="icon-button" aria-label="Assistant settings" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)}><Icon name="settings" /></button>
+    {open && <div className="assistant-settings-panel" role="dialog" aria-label="Assistant settings">
+      <AssistantConfig status={status} checking={checking} onRecheck={onRecheck} />
+      {children}
+    </div>}
+  </div>;
+}
+
 function AssistantConfig({ status, checking, onRecheck }: { status: LlmStatus | null; checking: boolean; onRecheck: () => void }) {
   const claude = status?.provider === 'anthropic';
   const ready = !!(status?.reachable && status?.chat_ready);
