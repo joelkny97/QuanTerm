@@ -8,37 +8,68 @@ from __future__ import annotations
 
 import json
 from datetime import date, timedelta
-from typing import Any, List
+from typing import Any, List, Optional
 
 from langchain_core.tools import tool
 
 from quanterm.core.instruments import validate_symbol
 
-MAX_CHARS = 4000
+from . import market
+
+MAX_CHARS = 6000
 
 
 def _dump(value: Any) -> str:
-    return json.dumps(value, default=str)[:MAX_CHARS]
+    text = json.dumps(value, default=str)
+    return text if len(text) <= MAX_CHARS else text[:MAX_CHARS] + ' …[truncated: ask for fewer periods or metrics]'
 
 
 def build_tools(store: Any) -> List[Any]:
     @tool
-    def get_fundamentals(symbol: str) -> str:
-        """Latest reported financials (revenue, net income, EPS, margins, balance sheet) for a stock ticker, from SEC filings."""
-        from quanterm.fundamentals import FundamentalsService
+    def get_fundamentals(symbol: str, period: str = 'Q', periods: int = 4, metrics: Optional[List[str]] = None) -> str:
+        """Reported financial statement line items (revenue, gross profit, operating and net income, EPS, cash flow, capex, cash, debt,
+        equity, shares) for a stock ticker from SEC filings, newest period first. period: 'Q' quarterly or 'FY' annual; periods: 1-12;
+        metrics: optional list of keys such as ['revenue', 'net_income', 'eps_diluted'] (omit for all)."""
         try:
-            symbol = validate_symbol(symbol)
-            data = FundamentalsService().statements(symbol, period='Q', limit=4)
+            return _dump(market.fundamentals_table(symbol, period=period, periods=periods, metrics=metrics))
         except Exception as exc:
             return f'fundamentals unavailable for {symbol}: {exc}'
-        ends = data.get('ends') or []
-        latest = {}
-        for metric in data.get('catalog', []):
-            series = data.get(metric['key'])
-            if series and series[0] is not None:
-                latest[metric['label']] = series[0]
-        return _dump({'symbol': data.get('symbol'), 'name': data.get('name'), 'source': data.get('source'),
-                      'currency': data.get('currency'), 'period_end': ends[0] if ends else None, 'metrics': latest})
+
+    @tool
+    def get_valuation(symbol: str) -> str:
+        """Current valuation and quality ratios for a stock ticker at the latest close: market cap, P/E, P/S, P/B, earnings and free-cash-flow
+        yield, gross/operating/net margin, ROE, debt to equity, revenue and EPS growth year over year, trailing-twelve-month revenue and income."""
+        try:
+            return _dump(market.valuation(symbol))
+        except Exception as exc:
+            return f'valuation unavailable for {symbol}: {exc}'
+
+    @tool
+    def get_price_history(symbol: str, period: str = '1y', start: Optional[str] = None, end: Optional[str] = None) -> str:
+        """Daily price history summary for a ticker (stocks, ETFs, indices like ^GSPC, FX like EURUSD=X, crypto like BTC-USD): last close,
+        1-day/1-week/1-month/3-month/6-month/YTD/1-year returns, 52-week high and low, volatility, average volume, max drawdown and a
+        downsampled series of adjusted closes. period: 1m, 3m, 6m, 1y, 2y, 5y or 10y; or give start/end as YYYY-MM-DD."""
+        try:
+            return _dump(market.price_summary(symbol, period=period, start=start, end=end))
+        except Exception as exc:
+            return f'price history unavailable for {symbol}: {exc}'
+
+    @tool
+    def get_quote(symbol: str) -> str:
+        """Latest quote for a ticker (may be delayed ~15 minutes): price, change and session. Use get_price_history for trends."""
+        try:
+            return _dump(market.quote(symbol))
+        except Exception as exc:
+            return f'quote unavailable for {symbol}: {exc}'
+
+    @tool
+    def compare_stocks(symbols: List[str]) -> str:
+        """Compare 2-6 tickers side by side: last close, 1-month/3-month/YTD/1-year returns, 1-year volatility and drawdown, market cap, P/E,
+        P/S, net margin, revenue growth and debt to equity."""
+        try:
+            return _dump(market.compare(symbols))
+        except Exception as exc:
+            return f'comparison unavailable: {exc}'
 
     @tool
     def get_events(symbol: str) -> str:
@@ -109,4 +140,4 @@ def build_tools(store: Any) -> List[Any]:
         finally:
             graph.close()
 
-    return [get_fundamentals, get_events, get_options_metrics, get_news_summary, lookup_entity]
+    return [get_quote, get_price_history, get_fundamentals, get_valuation, compare_stocks, get_events, get_options_metrics, get_news_summary, lookup_entity]

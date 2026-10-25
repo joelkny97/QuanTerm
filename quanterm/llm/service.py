@@ -8,17 +8,18 @@ from .prompts import SYSTEM, format_context
 from .tools import build_tools
 from .vectors import VectorIndex
 
-MAX_ITERATIONS = 4
+MAX_ITERATIONS = 6
 
 
 class LlmService:
     def __init__(self, store: Any, *, config: Optional[LlmConfig] = None, llm: Any = None, embedder: Any = None,
-                 tools: Optional[List[Any]] = None, index: Optional[VectorIndex] = None) -> None:
+                 tools: Optional[List[Any]] = None, index: Optional[VectorIndex] = None, snapshot: Any = None) -> None:
         self.store = store
         self.config = config or LlmConfig.from_env()
         self._llm = llm
         self._embedder = embedder
         self._tools = tools
+        self._snapshot = snapshot
         self.index = index if index is not None else VectorIndex(store, model=self.config.embed_model, dim=self.config.embed_dim)
 
     # Lazily built so constructing the service never reaches the endpoint.
@@ -43,6 +44,15 @@ class LlmService:
             raise ValueError('query must not be empty')
         return self.index.search(self.embedder().embed_query(query), k=k, kind=kind)
 
+    def snapshot(self, symbol: Optional[str]) -> str:
+        """Price and valuation lines for the focus ticker, so small local models see the numbers even when they skip tool calls."""
+        if not symbol:
+            return '(no focus ticker)'
+        if self._snapshot is not None:
+            return self._snapshot(symbol)
+        from .market import snapshot
+        return snapshot(symbol) or f'(no price or fundamentals data could be loaded for {symbol})'
+
     def chat(self, prompt: str, *, symbol: Optional[str] = None, k: int = 6) -> Dict[str, Any]:
         prompt = (prompt or '').strip()
         if not prompt:
@@ -61,7 +71,7 @@ class LlmService:
         executor = AgentExecutor(agent=agent, tools=self.tools(), max_iterations=MAX_ITERATIONS,
                                  handle_parsing_errors=True, return_intermediate_steps=True)
         user_input = f'[focus ticker: {symbol}] {prompt}' if symbol else prompt
-        result = executor.invoke({'input': user_input, 'context': format_context(sources)})
+        result = executor.invoke({'input': user_input, 'context': format_context(sources), 'snapshot': self.snapshot(symbol)})
         calls = [{'tool': action.tool, 'input': action.tool_input} for action, _ in result.get('intermediate_steps', [])]
         return {'answer': result.get('output', ''), 'sources': _cite(sources), 'tool_calls': calls, 'model': self.config.chat_model}
 
