@@ -564,7 +564,7 @@ ul.chips { list-style: none; margin: 0; padding: 0; }
 .assistant-guardrails { margin: 0; font-size: 10.5px; line-height: 1.45; color: var(--muted); opacity: .75; }
 
 /* Assistant page: full-width chat, settings behind the gear */
-.assistant-page { display: flex; flex-direction: column; gap: 12px; max-width: 980px; margin: 0 auto; width: 100%; }
+.assistant-page { display: flex; flex-direction: column; gap: 12px; max-width: 1200px; margin: 0 auto; width: 100%; }
 .assistant-bar { position: relative; display: flex; align-items: center; gap: 14px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
 .assistant-title { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .assistant-title h1 { margin: 0; font-size: 16px; }
@@ -587,4 +587,40 @@ ul.chips { list-style: none; margin: 0; padding: 0; }
   .assistant-state { max-width: 160px; }
   .assistant-settings { position: static; }
   .assistant-settings-panel { left: 0; right: 0; width: auto; }
+}
+
+/* Conversations */
+.assistant-layout { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 16px; align-items: start; }
+.conversation-list { position: sticky; top: 8px; display: flex; flex-direction: column; gap: 8px; max-height: calc(100vh - 140px); overflow-y: auto; }
+.conversation-list ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.conversation-list li { border-radius: var(--radius-sm); }
+.conversation-list li.active { background: var(--surface-2); box-shadow: inset 2px 0 0 var(--accent); }
+.conversation-open { width: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 6px 8px 2px; border: 0; background: none; color: var(--ink); text-align: left; }
+.conversation-open strong { font-size: 12px; font-weight: 600; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.conversation-open small { font-size: 10.5px; color: var(--muted); }
+.conversation-actions { display: flex; gap: 10px; padding: 0 8px 6px; opacity: 0; }
+.conversation-list li:hover .conversation-actions, .conversation-list li:focus-within .conversation-actions, .conversation-list li.active .conversation-actions { opacity: 1; }
+.assistant-list-toggle { display: none; }
+.ask-card { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; padding: 10px 12px; border: 1px solid var(--accent); border-radius: var(--radius-sm); background: var(--surface); }
+.ask-card p { margin: 0; font-size: 13px; color: var(--ink); }
+.workspace .ask-card .inline-form input { max-width: 160px; font-family: var(--font-mono); }
+.turn-actions { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
+.turn-actions .text-button { font-size: 14px; opacity: .55; }
+.turn-actions .text-button.chosen, .turn-actions .text-button:hover { opacity: 1; }
+.cites { white-space: nowrap; }
+.cite { position: relative; display: inline-block; margin-left: 2px; }
+.cite > button, .cite.unknown { padding: 0 4px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--link); font: 600 9.5px var(--font-mono); vertical-align: 1px; cursor: help; }
+.cite.unknown { color: var(--muted); }
+.cite-pop { position: absolute; bottom: calc(100% + 6px); left: 50%; transform: translateX(-50%); z-index: 30; display: none; flex-direction: column; gap: 2px; width: max-content; max-width: 280px;
+  padding: 6px 8px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--surface); box-shadow: 0 8px 24px rgb(0 0 0 / .3); white-space: normal; }
+.cite:hover .cite-pop, .cite:focus-within .cite-pop { display: flex; }
+.cite-pop strong { font-size: 11px; color: var(--ink); }
+.cite-pop span { font: 600 12px var(--font-mono); color: var(--ink); }
+.cite-pop small { font-size: 10px; color: var(--muted); }
+@media (max-width: 760px) {
+  .assistant-layout { grid-template-columns: minmax(0, 1fr); }
+  .assistant-list-toggle { display: inline-flex; }
+  .conversation-list { display: none; position: static; max-height: none; }
+  .assistant-layout.list-open .conversation-list { display: flex; }
+  .conversation-actions { opacity: 1; }
 }

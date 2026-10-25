@@ -116,7 +116,7 @@ class Orchestrator:
         names = needed(intent, question, has_symbol=bool(symbols), retrieval=self.deps.retrieve is not None)
         assignments = [{'specialist': name, 'question': question, 'symbols': symbols, 'window': state.get('window') or {}, 'refs': state.get('refs') or [],
                         'intent': intent, 'team': names, 'checklist': [step for step in steps if step['specialist'] == name]} for name in names]
-        detail = ' ∥ '.join(TITLES[name] for name in names) + (f" · steps: {' → '.join(step['title'] for step in steps)}" if steps else '')
+        detail = ' + '.join(TITLES[name] for name in names) + (f" · steps: {' → '.join(step['title'] for step in steps)}" if steps else '')
         return {'plan': assignments, 'steps': steps, 'trace': [{'node': 'plan', 'detail': detail, 'ms': 0}]}
 
     def specialist(self, payload: Dict[str, Any], config: Optional[RunnableConfig] = None) -> Dict[str, Any]:
