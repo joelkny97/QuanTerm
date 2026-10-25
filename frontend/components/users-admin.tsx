@@ -41,7 +41,9 @@ export function UsersAdmin() {
   }
 
   return <div className="page">
-    <PageHeading eyebrow="Settings" title="Users & roles" description="Everyone's research, backtests, models, forecasts, portfolios, balance sheets and notebooks are private to them. Market data is shared." />
+    <PageHeading eyebrow="Settings" title="Users & roles" description="Everyone's research, backtests, models, forecasts, portfolios, balance sheets and notebooks are private to them. Market data is shared.">
+      <a className="text-link" href="/admin/" target="_blank" rel="noreferrer">Open admin console ↗</a>
+    </PageHeading>
     {error && <ErrorBanner onDismiss={() => setError('')}>{error}</ErrorBanner>}
     {notice && <p className="fineprint ok" role="status">{notice}</p>}
     <Panel title="Users" subtitle={`${users.length} account${users.length === 1 ? '' : 's'}`}>

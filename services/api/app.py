@@ -35,6 +35,7 @@ from .notebooks import notebook_routes
 from .universe import universe_routes
 from .news import news_routes
 from .llm import llm_routes
+from .admin import install_console
 from .auth import auth_enabled, auth_routes, install as install_auth
 from quanterm.auth.store import AuthStore
 from quanterm.storage import ResearchStore
@@ -78,6 +79,7 @@ def create_app(job_service: Optional[JobQueue] = None, market_data: Optional[Yah
     signed_in = auth_enabled(auth)
     install_auth(app, users, enabled=signed_in)
     app.register_blueprint(auth_routes(users, enabled=signed_in))
+    install_console(app, users)  # Flask-Admin at /admin, same sign-in, admins only
     app.extensions['users'] = users
     definitions = StrategyStore(database)
     data_hub = hub if hub is not None else ResearchDataHub()

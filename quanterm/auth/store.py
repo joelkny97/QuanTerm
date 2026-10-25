@@ -8,8 +8,8 @@ Normalized tables:
     user_sessions(token_hash, user_id → users, created_at, expires_at, last_seen_at, user_agent)
     password_resets(token_hash, user_id → users, created_at, expires_at, used_at)   (single use, one hour)
 
-Passwords are stored as salted scrypt hashes (werkzeug), or PBKDF2-SHA256 with 600,000 iterations where the
-Python build lacks scrypt (macOS system Python with LibreSSL); verification reads the method from each stored hash. Session tokens are random 256-bit values; only their SHA-256
+Passwords are stored as Argon2id hashes (``passwords.py``, argon2-cffi); older werkzeug scrypt/PBKDF2 hashes still
+verify and are rehashed to Argon2id at the next sign-in. Session tokens are random 256-bit values; only their SHA-256
 is stored, so a copy of the database cannot be used to sign in. Roles and permissions are re-synced from ``roles.py``
 on every start.
 """
@@ -22,11 +22,10 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 from uuid import uuid4
 
-from werkzeug.security import check_password_hash, generate_password_hash
-
 from quanterm.storage.research import _now
 
 from . import ownership
+from .passwords import hash_password, verify
 from .roles import PERMISSIONS, ROLE_ORDER, ROLES
 
 SESSION_DAYS = 14
@@ -37,10 +36,6 @@ DEFAULT_WATCHLIST = ('AMZN', 'AAPL', 'MSFT', 'SPY')
 
 class AuthError(ValueError):
     """Bad credentials or an inactive account (never says which)."""
-
-
-def _hash_password(password: str) -> str:
-    return generate_password_hash(password, method='scrypt' if hasattr(hashlib, 'scrypt') else 'pbkdf2:sha256:600000')
 
 
 def _hash_token(token: str) -> str:
@@ -148,7 +143,7 @@ class AuthStore:
             if db.execute('SELECT 1 FROM users WHERE username=?', (username,)).fetchone():
                 raise ValueError('that username is taken')
             db.execute('INSERT INTO users (id, username, display_name, email, password_hash, role_id, is_active, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)',
-                       (key, username, display, email, _hash_password(password), f'role:{role}', 1 if active else 0, now, now))
+                       (key, username, display, email, hash_password(password), f'role:{role}', 1 if active else 0, now, now))
         if claim:
             ownership.claim_unowned(self.store, key)
         self._seed_watchlist(key)
@@ -186,7 +181,7 @@ class AuthStore:
                 raise ValueError('keep at least one active admin')
             changes['is_active'] = 1 if active else 0
         if 'password' in payload:
-            changes['password_hash'] = _hash_password(check_password(payload['password']))
+            changes['password_hash'] = hash_password(check_password(payload['password']))
         if not changes:
             return current
         changes['updated_at'] = _now()
@@ -219,11 +214,13 @@ class AuthStore:
         with self.store.connect() as db:
             row = db.execute('SELECT id, password_hash, is_active FROM users WHERE username=?', (name,)).fetchone()
         # Hash even for unknown users so response time does not reveal which usernames exist.
-        valid = check_password_hash(row['password_hash'] if row else _DUMMY_HASH, str(password or ''))
+        valid, stale = verify(row['password_hash'] if row else _DUMMY_HASH, str(password or ''))
         if not row or not valid or not row['is_active']:
             raise AuthError('wrong username or password')
         with self.store.connect() as db:
             db.execute('UPDATE users SET last_login_at=? WHERE id=?', (_now(), row['id']))
+            if stale:  # upgrade older hashes (or weaker parameters) to the current Argon2id settings
+                db.execute('UPDATE users SET password_hash=? WHERE id=?', (hash_password(str(password)), row['id']))
         return self.get(row['id'])
 
     def start_session(self, user_id: str, user_agent: str = '') -> Dict[str, Any]:
@@ -253,6 +250,22 @@ class AuthStore:
         if token:
             with self.store.connect() as db:
                 db.execute('DELETE FROM user_sessions WHERE token_hash=?', (_hash_token(token),))
+
+    def sessions(self) -> List[Dict[str, Any]]:
+        """Unexpired sessions, newest activity first. ``key`` is the stored token hash, never the token."""
+        now = datetime.now(timezone.utc).isoformat()
+        with self.store.connect() as db:
+            rows = db.execute('SELECT s.token_hash, u.username, s.created_at, s.last_seen_at, s.expires_at, s.user_agent FROM user_sessions s '
+                              'JOIN users u ON u.id=s.user_id WHERE s.expires_at > ? ORDER BY s.last_seen_at DESC', (now,)).fetchall()
+        return [{'key': row['token_hash'], **{k: row[k] for k in ('username', 'created_at', 'last_seen_at', 'expires_at', 'user_agent')}} for row in rows]
+
+    def revoke(self, key: str) -> None:
+        with self.store.connect() as db:
+            db.execute('DELETE FROM user_sessions WHERE token_hash=?', (key,))
+
+    def sign_out_everywhere(self, user_id: str) -> None:
+        with self.store.connect() as db:
+            db.execute('DELETE FROM user_sessions WHERE user_id=?', (user_id,))
 
     # Password resets -------------------------------------------------------------------------------
     def find(self, identifier: Any) -> Optional[Dict[str, Any]]:
@@ -293,4 +306,4 @@ class AuthStore:
         return {row['user_id']: row['created_at'] for row in rows}
 
 
-_DUMMY_HASH = _hash_password('quanterm-dummy-password-1')
+_DUMMY_HASH = hash_password('quanterm-dummy-password-1')

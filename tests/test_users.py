@@ -65,7 +65,20 @@ def test_tokens_are_stored_hashed(app, tmp_path):
         stored = [row[0] for row in db.execute('SELECT token_hash FROM user_sessions')]
         hashes = [row[0] for row in db.execute('SELECT password_hash FROM users')]
     assert stored and token not in stored and all(len(value) == 64 for value in stored)
-    assert hashes[0].startswith(('scrypt:', 'pbkdf2:sha256:')) and ADMIN['password'] not in hashes[0]
+    assert hashes[0].startswith('$argon2id$') and ADMIN['password'] not in hashes[0]
+
+
+def test_legacy_werkzeug_hashes_still_sign_in_and_are_upgraded_to_argon2id(app, tmp_path):
+    from werkzeug.security import generate_password_hash
+    setup_admin(app)
+    with sqlite3.connect(tmp_path / 'auth.sqlite3') as db:
+        db.execute('UPDATE users SET password_hash=?', (generate_password_hash(ADMIN['password'], method='pbkdf2:sha256:600000'),))
+    client = app.test_client()
+    assert client.post('/v1/auth/login', json={'username': ADMIN['username'], 'password': 'wrong-password-9'}).status_code == 401
+    assert client.post('/v1/auth/login', json={'username': ADMIN['username'], 'password': ADMIN['password']}).status_code == 200
+    with sqlite3.connect(tmp_path / 'auth.sqlite3') as db:
+        assert db.execute('SELECT password_hash FROM users').fetchone()[0].startswith('$argon2id$')
+    assert client.post('/v1/auth/login', json={'username': ADMIN['username'], 'password': ADMIN['password']}).status_code == 200
 
 
 def test_roles_gate_routes(app):

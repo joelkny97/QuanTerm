@@ -44,7 +44,26 @@ The public pages follow the usual pattern: **Sign in**, **Create account** and *
 
   Two safeguards apply: you cannot delete or deactivate yourself, and at least one active admin must remain. Deactivating or resetting someone's password signs them out everywhere.
 
-The admin console also works without the web app, using the same `.env` settings as the API:
+### Flask-Admin console
+
+Administrators also have a server-rendered console at **`/admin/`**: open it with **Open admin console ↗** on the Users & roles
+page, or browse to it directly. Next.js serves it on the app's own address (`proxy.ts` forwards `/admin/*` to the API), so
+the same sign-in applies. Signed-out visitors are sent to the sign-in page, and anyone without `users.manage` gets a 403.
+
+| View | What admins can do |
+|---|---|
+| Overview | accounts per role, active sessions, open password resets |
+| Users | search, sort, create, edit (role, active, display name, email, new password), delete with their data; bulk activate, deactivate, sign out everywhere |
+| Roles | read-only list of roles and permissions (defined in `quanterm/auth/roles.py`) |
+| Sessions | every active sign-in (browser, last seen); deleting one signs that browser out |
+
+Every change goes through the same `AuthStore` as the app, so the same rules and safeguards apply. Forms carry a CSRF token
+(Flask-Admin `SecureForm`, signed with a key derived from the server secret). The first administrator still comes from
+the command line.
+
+### Command line
+
+The command-line admin tool works without the web app, using the same `.env` settings as the API:
 
 ```bash
 python -m quanterm.auth status | list-users
@@ -84,7 +103,9 @@ The matrix lives in `quanterm/auth/roles.py` and is re-seeded into the database 
   - `users` (foreign key to `roles`);
   - `user_sessions` and `password_resets` (foreign keys to `users`).
 - **Secrets.**
-  - Passwords are salted scrypt hashes, or PBKDF2-SHA256 with 600,000 iterations where scrypt is unavailable.
+  - Passwords are **Argon2id** hashes (`argon2-cffi`, RFC 9106 parameters: 64 MiB, 3 passes, 4 lanes), OWASP's first
+    recommendation. Older werkzeug scrypt or PBKDF2 hashes still verify and are rehashed to Argon2id at the user's next sign-in.
+  - **Flask-Login** resolves the signed-in user on every request (`current_user`), from the session token.
   - Session tokens (14 days) and reset tokens (one hour, single use) are random. Only their SHA-256 is stored.
 - **Ownership.** Every table of saved work has an `owner_id` column holding the owner's `users.id`.
   - Stores read the signed-in user from the request (`quanterm/auth/context.py`): reads return only your rows, and writes stamp you as the owner.

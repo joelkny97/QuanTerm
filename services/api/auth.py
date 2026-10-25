@@ -1,8 +1,9 @@
 """Sign-in, users and per-route permissions for the API.
 
-Every request is resolved to a user before it runs: a session token (``Authorization: Bearer <token>``, which the
-Next.js proxy fills from its HttpOnly cookie) becomes ``g.user`` and the per-request owner that stores scope saved
-work by. Public routes (health, sign-in, the market home page's data) need no session; everything else needs one, and
+Every request is resolved to a user before it runs. Flask-Login's request loader turns the session token
+(``Authorization: Bearer <token>``, which the Next.js proxy fills from its HttpOnly cookie, or the ``qt_session`` cookie
+itself) into ``current_user``; its public record becomes ``g.user`` and the per-request owner that stores scope saved
+work by. The Flask-Admin console at ``/admin`` uses the same sign-in and needs ``users.manage``. Public routes (health, sign-in, the market home page's data) need no session; everything else needs one, and
 routes that change things need the permission listed in ``RULES``. Public sign-in, sign-up and password reset never
 mention administrators; the first administrator is created with the admin console (``python -m quanterm.auth``) and
 administrators manage every account from the Users page.
@@ -17,7 +18,10 @@ import threading
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
-from flask import Blueprint, Flask, Response, g, jsonify, request
+from urllib.parse import quote
+
+from flask import Blueprint, Flask, Response, g, jsonify, redirect, request
+from flask_login import LoginManager, UserMixin, current_user
 
 from quanterm.auth.context import LOCAL_USER, reset_user, set_user
 from quanterm.auth.roles import PERMISSIONS, ROLE_ORDER, ROLES, SELF_SERVICE_ROLES
@@ -31,6 +35,7 @@ PUBLIC = [
     (('GET',), r'/health'),
     (('GET',), r'/'),
     (('GET',), r'/static/.*'),
+    (('GET',), r'/admin/static/.*'),
     (('GET',), r'/v1/auth/status'),
     (('POST',), r'/v1/auth/(login|register|password/forgot|password/reset)'),
     (('GET',), r'/v1/markets/(overview|universe|sessions)'),
@@ -41,6 +46,7 @@ PUBLIC = [
 RULES: List[Tuple[Tuple[str, ...], str, str]] = [
     (('GET', 'POST', 'PATCH', 'PUT', 'DELETE'), r'/v1/auth/users(/.*)?', 'users.manage'),
     (('GET',), r'/v1/auth/roles', 'users.manage'),
+    (('GET', 'POST'), r'/admin(/.*)?', 'users.manage'),
     (('DELETE',), r'/v1/data/cache', 'shared.delete'),
     (('POST', 'PATCH', 'PUT', 'DELETE'), r'/v1/data-sources(/.*)?', 'sources.manage'),
     (('POST',), r'/v1/(universe/build|llm/ingest)', 'universe.build'),
@@ -106,25 +112,56 @@ def token_from(req: Any) -> Optional[str]:
     return req.cookies.get('qt_session')
 
 
+class SessionUser(UserMixin):
+    """A signed-in account for Flask-Login. ``data`` is the public user record routes read as ``g.user``."""
+
+    def __init__(self, data: Dict[str, Any]) -> None:
+        self.data, self.id = data, data['id']
+
+    @property
+    def is_active(self) -> bool:
+        return bool(self.data.get('is_active', True))
+
+    def can(self, permission: str) -> bool:
+        return permission in self.data['permissions']
+
+
+def _console(path: str) -> bool:
+    return path == '/admin' or path.startswith('/admin/')
+
+
 def install(app: Flask, users: AuthStore, *, enabled: bool) -> None:
-    """Resolves the user before every request and checks the route's permission."""
+    """Resolves the user (Flask-Login) before every request and checks the route's permission."""
+    manager = LoginManager(app)
+    manager.session_protection = None  # sessions are server-side tokens, not Flask's signed cookie
+
+    @manager.user_loader
+    def from_cookie_session(_user_id: str) -> None:
+        return None  # nobody signs in through Flask's cookie session; tokens only
+
+    @manager.request_loader
+    def from_token(req: Any) -> Optional[SessionUser]:
+        if not enabled:
+            return SessionUser(LOCAL_ADMIN)
+        found = users.user_for_token(token_from(req))
+        return SessionUser(found) if found else None
 
     @app.before_request
-    def authenticate() -> Optional[Tuple[Response, int]]:
+    def authenticate() -> Optional[Any]:
         if request.method == 'OPTIONS':
             return None
-        g.user = None
-        if not enabled:
-            g.user = LOCAL_ADMIN
-        else:
-            g.user = users.user_for_token(token_from(request))
+        g.user = current_user.data if current_user.is_authenticated else None
         g.user_token = set_user(g.user if g.user is not LOCAL_ADMIN else None)
         if is_public(request.method, request.path):
             return None
         if g.user is None:
+            if _console(request.path):  # a browser page: send it to the app's sign-in and back
+                return redirect(f"{os.environ.get('QUANTERM_APP_URL', '').rstrip('/')}/login?next={quote(request.full_path.rstrip('?'))}")
             return jsonify(error='sign in to continue', code='unauthenticated'), 401
         permission = required_permission(request.method, request.path)
         if permission not in g.user['permissions']:
+            if _console(request.path):
+                return Response('Only administrators can open the admin console.', 403, mimetype='text/plain')
             return jsonify(error=f"your role ({g.user['role']}) does not allow this ({permission}: {PERMISSIONS[permission]})", code='forbidden',
                            permission=permission), 403
         return None
