@@ -3,10 +3,11 @@ import { useEffect, useRef, useState } from 'react';
 import { api } from '../lib/api';
 import { errorMessage } from '../lib/format';
 import { isSymbol } from '../lib/nav';
-import type { DataSource, MarketRow } from '../lib/types';
+import type { MarketRow } from '../lib/types';
 import { StockChart } from './stock-chart';
 import { ErrorBanner } from './ui/feedback';
 import { Panel } from './ui/panel';
+import { SourceSelect } from './source-select';
 
 type Subscription = {symbol: string; source: string};
 type Quote = {price?: number; timestamp?: string; currency?: string};
@@ -16,9 +17,8 @@ const defaults = ['AMZN', 'AAPL', 'MSFT'].map(symbol => ({symbol, source: 'yahoo
 
 export function LiveTicksPage() {
   const [subscriptions, setSubscriptions] = useState<Subscription[]>(defaults);
-  const [sources, setSources] = useState<DataSource[]>([]);
   const [symbol, setSymbol] = useState('SPY');
-  const [source, setSource] = useState('yahoo_stream');
+  const [source, setSource] = useState('');  // the default stream source from Settings → Data sources
   const [interval, setInterval] = useState(60);
   const [lookback, setLookback] = useState(86400);
   const [live, setLive] = useState(true);
@@ -26,7 +26,6 @@ export function LiveTicksPage() {
   const [error, setError] = useState('');
   const lastRows = useRef(new Map<string, {encoded: string; rows: MarketRow[]}>());
   const selection = JSON.stringify(subscriptions);
-  useEffect(() => { void api<{sources: DataSource[]}>('v1/sources').then(data => setSources(data.sources.filter(s => ['stream','quotes'].includes(s.kind)))).catch(e => setError(errorMessage(e))); }, []);
 
   useEffect(() => {
     if (!live || !subscriptions.length) return;
@@ -80,7 +79,7 @@ export function LiveTicksPage() {
   const streams = subscriptions.map(item => session?.streams.find(s => s.symbol === item.symbol && s.source === item.source));
   return <>
     <Panel title="Live subscriptions" subtitle="Persistent subscriptions with observed-price candles for each selected feed" actions={<label className="live-switch"><input type="checkbox" role="switch" aria-label="Live ticks" checked={live} disabled={!subscriptions.length} onChange={e => setLive(e.target.checked)} />Live ticks {live ? 'on' : 'off'}</label>}>
-      <div className="live-controls"><label>Symbol<input value={symbol} onChange={e => setSymbol(e.target.value)} /></label><label>Stream / quote source<select value={source} onChange={e => setSource(e.target.value)}>{sources.map(s => <option key={s.id} value={s.id} disabled={!s.configured}>{s.label}{s.configured ? '' : ' · not configured'}</option>)}</select></label><button className="primary" onClick={add}>Add stream</button><label>Candle interval<select value={interval} onChange={e => setInterval(Number(e.target.value))}><option value={15}>15 seconds</option><option value={60}>1 minute</option><option value={300}>5 minutes</option></select></label><label>History window<select value={lookback} onChange={e => setLookback(Number(e.target.value))}><option value={3600}>Past hour</option><option value={86400}>Past 24 hours</option><option value={432000}>Past 5 days</option></select></label></div>
+      <div className="live-controls"><label>Symbol<input value={symbol} onChange={e => setSymbol(e.target.value)} /></label><SourceSelect kinds={['stream', 'quotes']} label="Stream / quote source" value={source} onChange={setSource} /><button className="primary" onClick={add} disabled={!source}>Add stream</button><label>Candle interval<select value={interval} onChange={e => setInterval(Number(e.target.value))}><option value={15}>15 seconds</option><option value={60}>1 minute</option><option value={300}>5 minutes</option></select></label><label>History window<select value={lookback} onChange={e => setLookback(Number(e.target.value))}><option value={3600}>Past hour</option><option value={86400}>Past 24 hours</option><option value={432000}>Past 5 days</option></select></label></div>
       <p className="retention" role="status">{live ? 'Live session active · display refreshes every 2 seconds' : 'Live ticks paused · last received data retained'}</p>
     </Panel>
     {error && <ErrorBanner>{error}</ErrorBanner>}

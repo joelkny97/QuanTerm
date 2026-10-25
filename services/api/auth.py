@@ -42,6 +42,7 @@ RULES: List[Tuple[Tuple[str, ...], str, str]] = [
     (('GET', 'POST', 'PATCH', 'PUT', 'DELETE'), r'/v1/auth/users(/.*)?', 'users.manage'),
     (('GET',), r'/v1/auth/roles', 'users.manage'),
     (('DELETE',), r'/v1/data/cache', 'shared.delete'),
+    (('POST', 'PATCH', 'PUT', 'DELETE'), r'/v1/data-sources(/.*)?', 'sources.manage'),
     (('POST',), r'/v1/(universe/build|llm/ingest)', 'universe.build'),
     (('POST',), r'/v1/(sdk/.*|research/custom.*)', 'code.run'),
     (('GET', 'POST', 'PUT', 'PATCH', 'DELETE'), r'/v1/notebooks(/.*)?', 'code.run'),

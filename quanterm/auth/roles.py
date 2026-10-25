@@ -14,6 +14,7 @@
 | code.run          |   ✓   |     ✓     |            |         |
 | universe.build    |   ✓   |     ✓     |            |         |
 | shared.delete     |   ✓   |           |            |         |
+| sources.manage    |   ✓   |           |            |         |
 | users.manage      |   ✓   |           |            |         |
 """
 from __future__ import annotations
@@ -33,6 +34,7 @@ PERMISSIONS: Dict[str, str] = {
     'code.run': 'Run custom SDK code and notebooks, and connect notebook runtimes',
     'universe.build': 'Build the shared universe graph and embed shared news',
     'shared.delete': 'Clear shared caches and market data',
+    'sources.manage': 'Configure data sources: provider keys, which providers are on and the default sources',
     'users.manage': "Create, edit and delete users and delete any user's data",
 }
 

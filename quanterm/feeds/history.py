@@ -110,8 +110,11 @@ class HistoryService:
         self.clock = clock or (lambda: datetime.now(timezone.utc))
         self.refresh_days = refresh_days
 
-    def fetch(self, symbol: str, start: str, end: str, *, source: str = 'yahoo_daily', refresh: bool = False,
+    def fetch(self, symbol: str, start: str, end: str, *, source: Optional[str] = None, refresh: bool = False,
               progress: Progress = lambda *_: None) -> Dict[str, Any]:
+        if not source:
+            from quanterm.datasources.settings import default_source
+            source = default_source('history')  # the default chosen in Settings → Data sources (Yahoo until changed)
         instrument = lookup(symbol)
         symbol = instrument.symbol
         today = self.clock().astimezone(ZoneInfo(instrument.timezone)).date()

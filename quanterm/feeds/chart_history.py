@@ -56,8 +56,10 @@ class ChartHistory:
             db.execute('CREATE TABLE IF NOT EXISTS live_chart_history (symbol TEXT, source TEXT, seconds INTEGER, body BLOB NOT NULL, PRIMARY KEY(symbol,source,seconds))')
 
     def history_source(self, source):
-        config = self.sources.config['sources'][source]
-        return config.get('history_source') or {'yahoo_finance':'yahoo_daily','alpha_vantage':'alpha_history'}.get(config['provider'])
+        """The same provider's history source for warming up a live chart (None when the provider has none)."""
+        from quanterm.datasources import catalog
+        provider = catalog.SOURCES[source].provider
+        return next((item.id for item in catalog.sources_for('history') if item.provider == provider), None)
 
     def normalize(self, rows, seconds, *, historical):
         now = self.clock().timestamp()

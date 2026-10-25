@@ -199,11 +199,12 @@ class EventsService:
                                  surprise=_float(best.get('surprise')), surprise_pct=_float(best.get('surprisePercentage')))
             notes.append('EPS estimates and surprises from Alpha Vantage (consensus as published by the provider)')
         elif self.alpha:
-            notes.append('set ALPHAVANTAGE_API_KEY to add EPS estimates and surprises')
+            notes.append('add an Alpha Vantage key in Settings → Data sources for EPS estimates and surprises')
         return notes
 
     def _upcoming(self, symbol: str) -> Optional[Dict[str, Any]]:
-        if not self.alpha or not os.environ.get('ALPHAVANTAGE_API_KEY'):
+        from quanterm.datasources.settings import credential
+        if not self.alpha or not credential('ALPHAVANTAGE_API_KEY'):
             return None
         try:
             return _alpha_calendar(symbol)
@@ -218,9 +219,15 @@ def _float(value: Any) -> Optional[float]:
         return None
 
 
+def _alpha_key() -> str:
+    from quanterm.datasources.settings import credential
+    return credential('ALPHAVANTAGE_API_KEY') or ''
+
+
 def _alpha_earnings(symbol: str) -> Optional[List[Dict[str, Any]]]:
     """Alpha Vantage EARNINGS (quarterly reported vs estimated EPS), cached for a day; None without a key."""
-    key = os.environ.get('ALPHAVANTAGE_API_KEY')
+    from quanterm.datasources.settings import credential
+    key = credential('ALPHAVANTAGE_API_KEY')
     if not key:
         return None
     from quanterm.feeds.doccache import document_cache_from_env
@@ -250,7 +257,7 @@ def _alpha_calendar(symbol: str) -> Optional[Dict[str, Any]]:
     import io
     import urllib.parse
     import urllib.request
-    url = 'https://www.alphavantage.co/query?' + urllib.parse.urlencode({'function': 'EARNINGS_CALENDAR', 'symbol': symbol, 'horizon': '3month', 'apikey': os.environ['ALPHAVANTAGE_API_KEY']})
+    url = 'https://www.alphavantage.co/query?' + urllib.parse.urlencode({'function': 'EARNINGS_CALENDAR', 'symbol': symbol, 'horizon': '3month', 'apikey': _alpha_key()})
     with urllib.request.urlopen(url, timeout=15) as response:
         rows = list(csv.DictReader(io.StringIO(response.read().decode())))
     if not rows or 'reportDate' not in rows[0]:

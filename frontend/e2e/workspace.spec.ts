@@ -36,8 +36,8 @@ test('home watchlist is saved and reports create portfolio and execution books',
 test('sources and option capture have dedicated screens', async ({ page }) => {
   await page.goto('/sources');
   await expect(page).toHaveURL('/settings');
-  await expect(page.getByRole('heading', { name: 'Yahoo historical prices' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Alpha Vantage historical prices' })).toBeVisible();
+  await expect(page.locator('#data-sources').getByRole('heading', { name: 'Yahoo Finance', exact: true })).toBeVisible();
+  await expect(page.locator('#data-sources').getByRole('heading', { name: 'Alpha Vantage', exact: true })).toBeVisible();
   await page.route('**/api/v1/data/options', route => route.fulfill({ json: {
     id: 'a'.repeat(32), symbol: 'AMZN', rows: [{symbol: 'AMZN', option_type: 'call', strike: 100, bid: 1, ask: 2}], fetched_at: '2026-01-05T21:00:00Z',
   } }));

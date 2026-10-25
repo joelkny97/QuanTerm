@@ -68,6 +68,19 @@
 .source-card { padding: 14px; display: flex; flex-direction: column; gap: 8px; }
 .source-card > div { display: flex; justify-content: space-between; gap: 10px; }
 .source-card p { font-size: 12px; line-height: 1.6; color: var(--muted); }
+.data-sources { display: flex; flex-direction: column; gap: 12px; scroll-margin-top: 60px; }
+.source-defaults { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.provider-card.off { opacity: .6; }
+.provider-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.provider-head h2 { margin: 0; font-size: 14px; }
+.provider-card p { margin: 0; }
+ul.capability-chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px; }
+.capability-chips li { font: 10px var(--font-mono); padding: 1px 7px; border: 1px solid var(--line); border-radius: 10px; color: var(--ink-2); }
+.provider-actions { display: flex; flex-direction: column; gap: 6px; margin-top: auto; }
+.provider-actions .inline-form input { flex: 1; min-width: 0; }
+.source-select-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.source-select-head .text-link { font-weight: 400; }
+.source-select small { display: block; margin-top: 3px; font-size: 11px; }
 .source-instructions { padding: 14px; display: flex; flex-direction: column; gap: 10px; }
 .source-instructions p { font-size: 12px; line-height: 1.7; color: var(--muted); }
 .source-instructions code { overflow-wrap: anywhere; }
@@ -88,6 +101,7 @@
 @media (max-width: 1180px) {
   .home-grid > .span-8, .home-grid > .span-4, .home-grid > .span-6 { grid-column: span 12; }
   .source-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .source-defaults { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .strategies-layout { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 900px) {
@@ -95,7 +109,7 @@
   .book-form { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 }
 @media (max-width: 600px) {
-  .book-form, .source-grid { grid-template-columns: minmax(0, 1fr); }
+  .book-form, .source-grid, .source-defaults { grid-template-columns: minmax(0, 1fr); }
   .live-grid .stock-chart-container { height: 380px; }
 }
 .strategy-doc .form-body { padding: 12px 0; }

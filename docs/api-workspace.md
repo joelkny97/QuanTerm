@@ -17,24 +17,19 @@ python -m pip install -e '.[dev,web,data]'
 Use an existing virtual environment if one is already present. Python 3.9+ and
 Node.js 22.6+ are required. SQLite ships with Python; no separate DB server is needed.
 
-The API reads `configs/api_sources.yaml`. It includes Yahoo history, chart quotes,
-options and websocket sources, plus Alpha Vantage history and quotes. No provider
-key is checked into this config. To enable Alpha Vantage, export your own key in
-the Flask terminal:
-
-```sh
-export ALPHAVANTAGE_API_KEY='your-key'
-```
+Data sources are defined in `quanterm/datasources/catalog.py` and configured in the app under
+**Settings → Data sources** (provider keys, enabled providers, default sources); see
+[data-sources.md](data-sources.md). Environment variables such as `ALPHAVANTAGE_API_KEY` still work
+when no key is saved in the app.
 
 A configured key does not guarantee access to full/adjusted history or real-time
 quotes; provider entitlements and limits still apply. Yahoo options use the
 configured session adapter and can be unavailable if Yahoo rejects the session.
-The Sources page shows credential readiness without exposing keys.
+Settings → Data sources shows credential readiness without exposing keys.
 
 Optional API settings:
 
 ```sh
-export QUANTERM_SOURCES_CONFIG=configs/api_sources.yaml
 export QUANTERM_DB_PATH=artifacts/quanterm.sqlite3
 ```
 

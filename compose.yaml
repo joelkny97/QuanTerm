@@ -48,7 +48,6 @@ services:
       DATABASE_URL: postgresql://quanterm:${POSTGRES_PASSWORD}@db:5432/quanterm
       ALPHAVANTAGE_API_KEY: ${ALPHAVANTAGE_API_KEY:-}
       UW_API_TOKEN: ${UW_API_TOKEN:-}
-      QUANTERM_SOURCES_CONFIG: /app/configs/api_sources.yaml
       QUANTERM_BROKER_URL: redis://redis:6379/0
       QUANTERM_GRAPH_URL: bolt://neo4j:7687
       QUANTERM_GRAPH_USER: neo4j

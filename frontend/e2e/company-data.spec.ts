@@ -98,5 +98,5 @@ test('company data routes pass through the API proxy to the Python service', asy
   await page.goto('/data/fundamentals?symbol=AAPL');
   await page.getByLabel('Source').selectOption('sec');
   await page.getByRole('button', { name: 'Load fundamentals' }).click();
-  await expect(page.getByText(/QUANTERM_SEC_USER_AGENT/)).toBeVisible();
+  await expect(page.getByText(/SEC EDGAR requires a contact.*Settings → Data sources/)).toBeVisible();
 });

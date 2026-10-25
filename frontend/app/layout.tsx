@@ -36,7 +36,6 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
           <ApiStatus />
           <StreamStatus />
           <JobsTray />
-          <span className="hide-mobile">Yahoo Finance · Alpha Vantage · quotes may be delayed</span>
           <span className="spacer hide-mobile">Paper trading only · no live orders</span>
         </footer>
       </div>

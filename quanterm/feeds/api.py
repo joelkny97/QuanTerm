@@ -1078,11 +1078,12 @@ def _api_key_from_config(config: Mapping[str, Any]) -> str:
         return str(value)
     env_name = config.get("api_key_env")
     if env_name:
-        env_value = os.environ.get(str(env_name))
+        from quanterm.datasources.settings import credential
+        env_value = credential(str(env_name))  # Settings → Data sources first, then the environment
         if env_value:
             return env_value
-        raise ValueError(f"Missing API key environment variable: {env_name}")
-    raise ValueError("Provider config requires api_key or api_key_env")
+        raise ValueError(f"Missing API key: add it in Settings → Data sources or set {env_name}")
+    raise ValueError("add the provider's API key in Settings → Data sources")
 
 
 def _config_value_or_env(config: Mapping[str, Any], value_key: str, env_key: str) -> Optional[str]:
