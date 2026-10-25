@@ -447,7 +447,8 @@ class Analyses:
 
     def _run(self, task: Dict[str, Any], question: str, symbol: Optional[str], mode: Optional[str], refs: List[Dict[str, Any]]) -> None:
         def update(state: Dict[str, Any]) -> None:
-            for key in ('intent', 'symbol', 'symbols', 'window', 'trace', 'plan', 'notes', 'issues', 'facts', 'sources', 'errors', 'guard', 'tool_calls'):
+            for key in ('intent', 'symbol', 'symbols', 'window', 'trace', 'plan', 'notes', 'issues', 'facts', 'sources', 'errors', 'guard', 'tool_calls',
+                        'trace_id', 'turn_id', 'cited', 'ledger', 'specialists'):
                 if key in state:
                     task[key] = state[key]
             if state.get('trace') and state['trace'][-1]['node'] == 'finalize':

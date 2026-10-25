@@ -13,8 +13,10 @@ import hmac
 from types import SimpleNamespace
 from typing import Any, Dict, List, Optional, Tuple
 
-from flask import Flask, abort, flash, g
-from flask_admin import Admin, AdminIndexView, expose
+from urllib.parse import quote
+
+from flask import Flask, abort, flash, g, redirect, request
+from flask_admin import Admin, AdminIndexView, BaseView, expose
 from flask_admin.actions import action
 from flask_admin.form import SecureForm
 from flask_admin.menu import MenuLink
@@ -215,6 +217,61 @@ class ConsoleHome(_AdminsOnly, AdminIndexView):
                            sessions=len(self.users.sessions()), resets=len(self.users.reset_requested()))
 
 
+class TracingForm(SecureForm):
+    enabled = BooleanField('Trace assistant runs', description='Off by default. Questions, gathered data and answers are sent to your Langfuse, with emails and keys masked.')
+    host = StringField('Langfuse host (internal)', validators=[Blank(), Length(max=500)], description='Where the API sends traces, e.g. http://langfuse-web:3000 in Docker')
+    public_key = StringField('Public key', validators=[Blank(), Length(max=500)])
+    secret_key = PasswordField('Secret key', validators=[Blank(), Length(max=500)], description='Stored encrypted and never shown again; leave blank to keep the saved one')
+    gate_url = StringField('Gate URL (browser)', validators=[Blank(), Length(max=500)], description='The tracing gate admins open, e.g. http://127.0.0.1:3100')
+
+
+class TracingView(_AdminsOnly, BaseView):
+    """Tracing settings and the only way to open Langfuse: a single-use ticket for the admin-gated proxy."""
+
+    def __init__(self, users: AuthStore) -> None:
+        from quanterm.tracing.gate import TracingGate
+        from quanterm.tracing.langfuse import Tracer
+        from quanterm.tracing.settings import TracingSettings
+        self.settings = TracingSettings(users.store)
+        self.gate = TracingGate(users.store, users)
+        self.tracer = Tracer(self.settings)
+        super().__init__(name='Settings', category='Tracing', endpoint='tracing', url='tracing')
+
+    @expose('/', methods=['GET', 'POST'])
+    def index(self) -> Any:
+        current = self.settings.public()
+        form = TracingForm(request.form if request.method == 'POST' else None, data={key: current.get(key) for key in ('enabled', 'host', 'public_key', 'gate_url')})
+        result = None
+        if request.method == 'POST' and form.validate():
+            action = request.form.get('action', 'save')
+            try:
+                if action == 'clear':
+                    current = self.settings.clear_secret()
+                    flash('Removed the saved secret key.', 'success')
+                else:
+                    current = self.settings.update({key: getattr(form, key).data for key in ('enabled', 'host', 'public_key', 'secret_key', 'gate_url')},
+                                                   by=(g.get('user') or {}).get('username'))
+                    flash('Tracing settings saved.', 'success')
+                if action == 'test':
+                    result = self.tracer.test()
+            except ValueError as exc:
+                flash(str(exc), 'error')
+        elif request.method == 'POST':
+            flash('The form expired; try again.', 'error')
+        return self.render('admin/quanterm_tracing.html', form=form, current=current, result=result)
+
+    @expose('/open')
+    def open(self) -> Any:
+        """Issue a ticket tied to this admin's current app session and send the browser through the gate."""
+        from .auth import token_from
+        current = self.settings.current()
+        user = g.get('user') or {}
+        next_path = request.args.get('next') or '/'
+        ticket = self.gate.issue_ticket(user.get('id', 'local'), token_from(request) if user.get('id') != 'local' else None, next_path)
+        from quanterm.tracing.gate import safe_next
+        return redirect(f"{current['gate_url'].rstrip('/')}/_qt/enter?ticket={quote(ticket)}&next={quote(safe_next(next_path), safe='')}")
+
+
 def install_console(app: Flask, users: AuthStore) -> Admin:
     if not app.secret_key:  # signs the console's CSRF cookie; derived from the server secret so it survives restarts
         from quanterm.core.secrets import _key
@@ -224,6 +281,8 @@ def install_console(app: Flask, users: AuthStore) -> Admin:
     console.add_view(UsersView(users, 'Users', 'admin_users'))
     console.add_view(RolesView(users, 'Roles', 'admin_roles'))
     console.add_view(SessionsView(users, 'Sessions', 'admin_sessions'))
+    console.add_view(TracingView(users))
+    console.add_link(MenuLink('Open Langfuse ↗', url='/admin/tracing/open', category='Tracing'))
     console.add_link(MenuLink('Users & roles in QuanTerm', url='/settings/users'))
     console.add_link(MenuLink('Back to QuanTerm', url='/'))
     return console

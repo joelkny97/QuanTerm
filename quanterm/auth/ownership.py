@@ -14,7 +14,7 @@ from typing import Any, Dict, List
 OWNED_TABLES: List[str] = [
     'runs', 'portfolio_books', 'order_books', 'datasets', 'tickers', 'multi_books', 'paper_backtests', 'research_sessions',
     'research_results', 'strategy_definitions', 'models', 'forecast_runs', 'armed_strategies', 'live_signals', 'balance_sheets',
-    'balance_snapshots', 'notebooks', 'notebook_runtimes', 'jobs',
+    'balance_snapshots', 'notebooks', 'notebook_runtimes', 'jobs', 'llm_feedback',
 ]
 SHARED_TABLES: List[str] = ['quotes', 'bars', 'coverage', 'documents', 'news_items', 'news_mentions', 'news_fetches', 'options_metrics',
                             'llm_embeddings', 'live_chart_history', 'settings']
@@ -98,7 +98,7 @@ def delete_owned(store: Any, user_id: str) -> Dict[str, int]:
     deleted: Dict[str, int] = {}
     order = ['live_signals', 'armed_strategies', 'balance_snapshots', 'balance_sheets', 'portfolio_books', 'order_books', 'runs', 'multi_books',
              'paper_backtests', 'research_results', 'research_sessions', 'strategy_definitions', 'forecast_runs', 'datasets', 'tickers',
-             'notebooks', 'notebook_runtimes', 'jobs', 'models']
+             'notebooks', 'notebook_runtimes', 'jobs', 'llm_feedback', 'models']
     with store.connect() as db:
         if _exists(db, store, 'models') and 'owner_id' in _columns(db, store, 'models'):
             for (key,) in db.execute('SELECT id FROM models WHERE owner_id=?', (user_id,)).fetchall():

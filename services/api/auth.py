@@ -36,6 +36,7 @@ PUBLIC = [
     (('GET',), r'/'),
     (('GET',), r'/static/.*'),
     (('GET',), r'/admin/static/.*'),
+    (('GET',), r'/v1/tracing/(auth|enter)'),   # the tracing gate's checks; the gate cookie or ticket is the credential
     (('GET',), r'/v1/auth/status'),
     (('POST',), r'/v1/auth/(login|register|password/forgot|password/reset)'),
     (('GET',), r'/v1/markets/(overview|universe|sessions)'),

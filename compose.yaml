@@ -73,7 +73,13 @@ services:
       QUANTERM_SMTP_USER: ${QUANTERM_SMTP_USER:-}
       QUANTERM_SMTP_PASSWORD: ${QUANTERM_SMTP_PASSWORD:-}
       QUANTERM_SMTP_FROM: ${QUANTERM_SMTP_FROM:-}
+      # Assistant tracing (self-hosted Langfuse, `--profile tracing`). Off until an admin turns it on in the admin console.
+      LANGFUSE_HOST: http://langfuse-web:3000
+      LANGFUSE_PUBLIC_KEY: ${LANGFUSE_INIT_PROJECT_PUBLIC_KEY:-}
+      LANGFUSE_SECRET_KEY: ${LANGFUSE_INIT_PROJECT_SECRET_KEY:-}
+      QUANTERM_TRACING_GATE_URL: http://127.0.0.1:${LANGFUSE_PORT:-3100}
     volumes: [model-artifacts:/app/artifacts/models, notebook-secrets:/app/secrets]
+    networks: [default, tracing]
     depends_on: &api-deps
       db:
         condition: service_healthy
@@ -171,6 +177,139 @@ services:
       timeout: 5s
       retries: 6
     restart: unless-stopped
+  # Tracing (opt-in): docker compose --profile tracing up -d. Langfuse and its stores live only on the internal
+  # `tracing` network; the nginx gate is the one published port and lets in only admins coming from the admin console.
+  tracing-gate:
+    profiles: [tracing]
+    image: nginx:1.27-alpine
+    environment:
+      QUANTERM_GATE_API: http://api:5001
+      QUANTERM_APP_URL: ${QUANTERM_APP_URL:-http://localhost:3000}
+      LANGFUSE_UPSTREAM: http://langfuse-web:3000
+    volumes: [./docker/tracing-gate.conf.template:/etc/nginx/templates/default.conf.template:ro]
+    ports:
+      - "127.0.0.1:${LANGFUSE_PORT:-3100}:3100"
+    networks: [default, tracing]
+    depends_on:
+      langfuse-web:
+        condition: service_started
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+  langfuse-web:
+    profiles: [tracing]
+    image: langfuse/langfuse:3
+    environment: &langfuse-env
+      DATABASE_URL: postgresql://langfuse:${LANGFUSE_DB_PASSWORD:-}@langfuse-postgres:5432/langfuse
+      SALT: ${LANGFUSE_SALT:-}
+      ENCRYPTION_KEY: ${LANGFUSE_ENCRYPTION_KEY:-}
+      TELEMETRY_ENABLED: "false"
+      CLICKHOUSE_MIGRATION_URL: clickhouse://langfuse-clickhouse:9000
+      CLICKHOUSE_URL: http://langfuse-clickhouse:8123
+      CLICKHOUSE_USER: langfuse
+      CLICKHOUSE_PASSWORD: ${LANGFUSE_CLICKHOUSE_PASSWORD:-}
+      CLICKHOUSE_CLUSTER_ENABLED: "false"
+      LANGFUSE_S3_EVENT_UPLOAD_BUCKET: langfuse
+      LANGFUSE_S3_EVENT_UPLOAD_REGION: auto
+      LANGFUSE_S3_EVENT_UPLOAD_ACCESS_KEY_ID: langfuse
+      LANGFUSE_S3_EVENT_UPLOAD_SECRET_ACCESS_KEY: ${LANGFUSE_MINIO_PASSWORD:-}
+      LANGFUSE_S3_EVENT_UPLOAD_ENDPOINT: http://langfuse-minio:9000
+      LANGFUSE_S3_EVENT_UPLOAD_FORCE_PATH_STYLE: "true"
+      LANGFUSE_S3_EVENT_UPLOAD_PREFIX: events/
+      REDIS_HOST: langfuse-redis
+      REDIS_PORT: "6379"
+      REDIS_AUTH: ${LANGFUSE_REDIS_PASSWORD:-}
+      NEXTAUTH_URL: http://127.0.0.1:${LANGFUSE_PORT:-3100}
+      NEXTAUTH_SECRET: ${LANGFUSE_NEXTAUTH_SECRET:-}
+      AUTH_DISABLE_SIGNUP: "true"
+      # First run: create the org, project, API keys and the Langfuse admin login without any clicking.
+      LANGFUSE_INIT_ORG_ID: quanterm
+      LANGFUSE_INIT_ORG_NAME: QuanTerm
+      LANGFUSE_INIT_PROJECT_ID: quanterm-assistant
+      LANGFUSE_INIT_PROJECT_NAME: Assistant
+      LANGFUSE_INIT_PROJECT_PUBLIC_KEY: ${LANGFUSE_INIT_PROJECT_PUBLIC_KEY:-}
+      LANGFUSE_INIT_PROJECT_SECRET_KEY: ${LANGFUSE_INIT_PROJECT_SECRET_KEY:-}
+      LANGFUSE_INIT_USER_EMAIL: ${LANGFUSE_INIT_USER_EMAIL:-}
+      LANGFUSE_INIT_USER_NAME: QuanTerm admin
+      LANGFUSE_INIT_USER_PASSWORD: ${LANGFUSE_INIT_USER_PASSWORD:-}
+    networks: [tracing]
+    depends_on: &langfuse-deps
+      langfuse-postgres:
+        condition: service_healthy
+      langfuse-clickhouse:
+        condition: service_healthy
+      langfuse-redis:
+        condition: service_healthy
+      langfuse-minio:
+        condition: service_healthy
+    restart: unless-stopped
+  langfuse-worker:
+    profiles: [tracing]
+    image: langfuse/langfuse-worker:3
+    environment: *langfuse-env
+    networks: [tracing]
+    depends_on: *langfuse-deps
+    restart: unless-stopped
+  langfuse-postgres:
+    profiles: [tracing]
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: langfuse
+      POSTGRES_PASSWORD: ${LANGFUSE_DB_PASSWORD:-}
+      POSTGRES_DB: langfuse
+    volumes: [langfuse-postgres:/var/lib/postgresql/data]
+    networks: [tracing]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U langfuse -d langfuse"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+  langfuse-clickhouse:
+    profiles: [tracing]
+    image: clickhouse/clickhouse-server:24.12
+    user: "101:101"
+    environment:
+      CLICKHOUSE_DB: default
+      CLICKHOUSE_USER: langfuse
+      CLICKHOUSE_PASSWORD: ${LANGFUSE_CLICKHOUSE_PASSWORD:-}
+    volumes: [langfuse-clickhouse:/var/lib/clickhouse, langfuse-clickhouse-logs:/var/log/clickhouse-server]
+    networks: [tracing]
+    healthcheck:
+      test: wget --no-verbose --tries=1 --spider http://localhost:8123/ping || exit 1
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+  langfuse-redis:
+    profiles: [tracing]
+    image: redis:7-alpine
+    command: ["redis-server", "--requirepass", "${LANGFUSE_REDIS_PASSWORD:-}", "--maxmemory-policy", "noeviction"]
+    networks: [tracing]
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" ping | grep PONG"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    environment:
+      REDIS_PASSWORD: ${LANGFUSE_REDIS_PASSWORD:-}
+    restart: unless-stopped
+  langfuse-minio:
+    profiles: [tracing]
+    image: cgr.dev/chainguard/minio
+    entrypoint: sh
+    command: -c 'mkdir -p /data/langfuse && minio server --address ":9000" --console-address ":9001" /data'
+    environment:
+      MINIO_ROOT_USER: langfuse
+      MINIO_ROOT_PASSWORD: ${LANGFUSE_MINIO_PASSWORD:-}
+    volumes: [langfuse-minio:/data]
+    networks: [tracing]
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
   tests:
     profiles: [test]
     build:
@@ -189,3 +328,11 @@ volumes:
   postgres-data:
   neo4j-data:
   model-artifacts:
+  langfuse-postgres:
+  langfuse-clickhouse:
+  langfuse-clickhouse-logs:
+  langfuse-minio:
+networks:
+  default:
+  tracing:
+    internal: true  # Langfuse and its stores are never reachable from the host; only the gate and the API join it

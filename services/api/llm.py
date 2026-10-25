@@ -1,9 +1,10 @@
 """Assistant routes: status, the guarded chat flow (synchronous /chat, or /analyze with live steps), retrieval, ingest and saved-work references."""
 from __future__ import annotations
 
-from typing import Any, Optional
+from typing import Any, Dict, Optional
+from urllib.parse import quote
 
-from flask import Blueprint, Response, jsonify, request
+from flask import Blueprint, Response, g, jsonify, request
 
 from quanterm.core.instruments import validate_symbol
 from quanterm.llm.service import LlmService
@@ -101,12 +102,45 @@ def llm_routes(store: Any, service: Optional[LlmService] = None, jobs: Any = Non
         return jsonify(analysis_runner().submit(str(body.get('question') or ''), symbol=body.get('symbol') or None,
                                                 mode=body.get('mode') or None, refs=refs)), 202
 
+    trace_paths: Dict[str, Optional[str]] = {}
+
+    def present(task: Dict[str, Any]) -> Dict[str, Any]:
+        """Trace ids never reach the browser; administrators get a link that opens the trace through the admin console."""
+        out = dict(task)
+        trace_id = out.pop('trace_id', None)
+        if trace_id and out.get('status') != 'running' and 'users.manage' in ((g.get('user') or {}).get('permissions') or []):
+            if trace_id not in trace_paths:
+                trace_paths[trace_id] = assistant().tracer().trace_path(trace_id)
+            if trace_paths[trace_id]:
+                out['trace_url'] = '/admin/tracing/open?next=' + quote(trace_paths[trace_id], safe='')
+        return out
+
     @api.get('/v1/llm/analyses/<key>')
     def analysis(key: str) -> Response:
         try:
-            return jsonify(analysis_runner().get(key))
+            return jsonify(present(analysis_runner().get(key)))
         except KeyError:
             return jsonify(error='analysis not found'), 404
+
+    @api.post('/v1/llm/analyses/<key>/feedback')
+    def feedback(key: str) -> Response:
+        """👍 (1) or 👎 (0) on an answer: stored for the user, and sent to Langfuse as a score when tracing is on."""
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict):
+            raise ValueError('send a JSON object')
+        runner = analysis_runner()
+        try:
+            runner.get(key)
+        except KeyError:
+            return jsonify(error='analysis not found'), 404
+        task = runner.tasks[key]
+        from quanterm.llm.feedback import Feedback
+        saved = Feedback(store).record(task.get('turn_id') or key, body.get('value'), trace_id=task.get('trace_id'), comment=body.get('comment'))
+        try:
+            scored = assistant().tracer().score(task.get('trace_id'), saved['value'], body.get('comment'))
+        except Exception:
+            scored = False  # feedback is kept locally even when Langfuse is down
+        return jsonify(saved={k: v for k, v in saved.items() if k != 'trace_id'}, traced=scored)
 
     @api.get('/v1/llm/references')
     def saved_references() -> Response:

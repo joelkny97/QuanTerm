@@ -227,6 +227,39 @@ Set these in the repo-root `.env` (local development) or `.env.docker.local` (Do
 
 Tests run offline with scripted models and fake services: `tests/test_llm*.py`, `frontend/lib/llm.test.ts` and `frontend/e2e/assistant-analysis.spec.ts`.
 
+## Tracing with Langfuse
+
+Assistant runs can be traced to a **self-hosted Langfuse**. Trace data never leaves your machine, and only administrators
+can see it. The design is in [assistant-architecture.md](assistant-architecture.md#tracing-with-langfuse).
+
+1. **Start the stack.** Fill the `LANGFUSE_*` values in `.env.docker.local` (see `docker/env.example`), then run
+   `docker compose --profile tracing up -d`. Langfuse and its databases join only an internal network. The one published
+   port is the tracing gate, `127.0.0.1:3100`.
+2. **Turn tracing on.** As an administrator, open the admin console (`/admin`) → **Tracing → Settings**. Turn on
+   "Trace assistant runs" and check the keys (Docker fills them from the first-run project keys). Use **Save and test
+   connection**.
+3. **Open Langfuse.** Use **Tracing → Open Langfuse** in the console. This gives the browser a single-use ticket for the
+   gate, then Langfuse's own login appears. Opening `http://127.0.0.1:3100` directly sends you back to the console, which
+   refuses anyone who is not an administrator.
+
+**What a trace holds.**
+
+- **Mapping.** One trace per answer, grouped into a session per conversation. The user is QuanTerm's opaque user id,
+  never a name or email.
+- **Tags:** `intent:<x>` and `profile:<small|capable>`.
+- **Contents.** Every specialist, model call and tool call, the numbered facts and the verifier's findings.
+- **Redaction.** Emails, API keys, bearer tokens, JWTs and `password=`/`secret=` values are masked before anything is sent.
+
+**Links and feedback.**
+
+- **Admins only.** In "How this was answered", administrators get an **Open trace ↗** link; it goes through the console
+  too. Other roles never receive trace ids.
+- **Everyone.** 👍/👎 on an answer is saved for the user. When tracing is on it is also sent to Langfuse as a
+  `user_rating` score.
+
+**Running the API outside Docker.** Point the console's host at the gate (`http://127.0.0.1:3100`). The gate passes
+Langfuse's ingestion endpoints without an admin session; they still require the project's secret key.
+
 ## Limits
 
 - **Analysis quality follows the model.** A 3B local model gives correct but thin analyses, and the guardrails catch its mistakes instead of preventing them. A 7B+ local model or Claude writes better ones.

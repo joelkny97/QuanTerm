@@ -80,6 +80,9 @@ def create_app(job_service: Optional[JobQueue] = None, market_data: Optional[Yah
     install_auth(app, users, enabled=signed_in)
     app.register_blueprint(auth_routes(users, enabled=signed_in))
     install_console(app, users)  # Flask-Admin at /admin, same sign-in, admins only
+    from quanterm.tracing.gate import TracingGate
+    from .tracing import tracing_routes
+    app.register_blueprint(tracing_routes(TracingGate(database, users)))
     app.extensions['users'] = users
     definitions = StrategyStore(database)
     data_hub = hub if hub is not None else ResearchDataHub()

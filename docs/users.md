@@ -61,6 +61,12 @@ Every change goes through the same `AuthStore` as the app, so the same rules and
 (Flask-Admin `SecureForm`, signed with a key derived from the server secret). The first administrator still comes from
 the command line.
 
+The console also has **Tracing**:
+
+- **Settings:** turn assistant tracing on or off, and set the Langfuse host, keys and gate URL. The secret key is encrypted
+  and never shown back.
+- **Open Langfuse:** the only way into the self-hosted Langfuse UI. See [assistant.md](assistant.md#tracing-with-langfuse).
+
 ### Command line
 
 The command-line admin tool works without the web app, using the same `.env` settings as the API:

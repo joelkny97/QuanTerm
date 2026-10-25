@@ -42,10 +42,11 @@ class Orchestrator:
 
     def __init__(self, store: Any, llm: Callable[[], Any], *, profile: str = 'small', retrieve: Optional[Callable[[str, int], List[Dict[str, Any]]]] = None,
                  history: Any = None, fundamentals: Any = None, events: Any = None, news: Any = None, fetch: Any = None, today: Optional[date] = None,
-                 checkpointer: Any = None) -> None:
+                 checkpointer: Any = None, tracer: Any = None, trace_meta: Optional[Dict[str, Any]] = None) -> None:
         self.deps = Deps(store=store, llm=llm, profile=profile, retrieve=retrieve, history=history, fundamentals=fundamentals, events=events, news=news,
                          fetch=fetch, today=today)
         self.profile = profile
+        self.tracer, self.trace_meta = tracer, dict(trace_meta or {})
         self.subgraphs = {name: build(name, self.deps) for name in NAMES}
         self.graph = self._build(checkpointer)
 
@@ -215,11 +216,32 @@ class Orchestrator:
             on_update: Callable[[Dict[str, Any]], None] = lambda _: None, config: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         state = self.initial(question, symbol=symbol, mode=mode, refs=refs)
         final: Dict[str, Any] = dict(state)
-        for update in self.graph.stream(state, stream_mode='updates', config={'recursion_limit': 60, **(config or {})}):
+        traced = self._traced(state, session_id=(config or {}).get('configurable', {}).get('thread_id'))
+        run_config = {'recursion_limit': 60, **(config or {})}
+        if traced:
+            run_config = {**run_config, 'callbacks': traced.config['callbacks'], 'run_name': traced.config['run_name'],
+                          'metadata': {**run_config.get('metadata', {}), **traced.config['metadata']}}
+        for update in self.graph.stream(state, stream_mode='updates', config=run_config):
             for _, change in update.items():
                 apply(final, change or {})
             on_update(view(final))
+        if traced:
+            final['trace_id'] = traced.trace_id
         return view(final)
+
+    def _traced(self, state: Dict[str, Any], *, session_id: Optional[str] = None) -> Any:
+        """A Langfuse callback for this turn when tracing is on (quanterm/tracing): session = thread, user = opaque owner id."""
+        if self.tracer is None:
+            return None
+        from quanterm.auth.context import owner
+        question = state['question']
+        guess = choose_intent(question, refs=references.find(question), symbols=find_symbols(question) or ([state['symbol']] if state.get('symbol') else []),
+                              requested=state.get('mode'))
+        try:
+            return self.tracer.start(session_id=session_id or state['turn_id'], user_id=owner(), tags=['assistant', f'intent:{guess}', f'profile:{self.profile}'],
+                                     metadata={'turn_id': state['turn_id'], 'profile': self.profile, **self.trace_meta})
+        except Exception:
+            return None  # tracing never stops an answer
 
 
 def apply(final: Dict[str, Any], change: Dict[str, Any]) -> None:
@@ -243,4 +265,4 @@ def view(final: Dict[str, Any]) -> Dict[str, Any]:
             'plan': [{'title': step['title'], 'facts': [step['specialist']], 'ask': step['ask']} for step in steps],
             'notes': [{'step': note['title'], 'text': note['text']} for note in notes],
             'specialists': [assignment['specialist'] for assignment in final.get('plan') or []],
-            'facts': final.get('data') or {}, 'ledger': final.get('facts') or []}
+            'facts': final.get('data') or {}, 'ledger': final.get('facts') or [], 'trace_id': final.get('trace_id')}
