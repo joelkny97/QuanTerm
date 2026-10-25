@@ -14,7 +14,7 @@ from __future__ import annotations
 import re
 import time
 from datetime import date
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 from uuid import uuid4
 
 from langchain_core.runnables import RunnableConfig
@@ -84,6 +84,18 @@ class Orchestrator:
         detail = LABELS[update['intent']] + (f" · {', '.join(symbols)}" if symbols else '') + (f" · {', '.join(ref['title'] for ref in refs)}" if refs else '') \
             + (f" · {window['label']}" if update['intent'] == 'price_move' else '') + (f" · {follow['note']}" if follow['note'] else '')
         return {**update, 'trace': [{'node': 'route', 'detail': detail, 'ms': _ms(started)}]}
+
+    def clarify(self, state: OrchestratorState) -> Dict[str, Any]:
+        """Conversations ask instead of guessing: pause for a ticker, then route the same question again with it."""
+        from langgraph.types import interrupt
+        answer = interrupt({'kind': 'ticker', 'message': state.get('answer') or 'Which ticker do you mean?', 'question': state['question'],
+                            'suggestions': ((state.get('context') or {}).get('symbols') or [])[:3]})
+        raw = answer.get('symbol') if isinstance(answer, dict) else answer
+        try:
+            symbol = validate_symbol(str(raw or '').strip().lstrip('$'))
+        except ValueError:
+            return {'symbol': None, 'trace': [{'node': 'clarify', 'detail': f'not a ticker: {str(raw)[:20]}; asking again', 'ms': 0}]}
+        return {'symbol': symbol, 'trace': [{'node': 'clarify', 'detail': f'you chose {symbol}', 'ms': 0}]}
 
     def calculate(self, state: OrchestratorState) -> Dict[str, Any]:
         found = guardrails.parse_calculation(state['question'])
@@ -202,14 +214,20 @@ class Orchestrator:
         return 'write'
 
     def _build(self, checkpointer: Any = None) -> Any:
+        """With a checkpointer the graph is a conversation: a missing ticker pauses it (``clarify``) instead of ending the turn."""
         from langgraph.graph import END, START, StateGraph
         from langgraph.types import Send
         graph = StateGraph(OrchestratorState)
         for name in ('route', 'calculate', 'plan', 'specialist', 'merge', 'note', 'write', 'verify', 'revise', 'finalize'):
             graph.add_node(name, getattr(self, name))
+        ask = checkpointer is not None
+        if ask:
+            graph.add_node('clarify', self.clarify)
+            graph.add_edge('clarify', 'route')
         graph.add_edge(START, 'route')
-        graph.add_conditional_edges('route', lambda s: 'finalize' if s['intent'] in ('refuse', 'clarify') else 'calculate' if s['intent'] == 'calculate' else 'plan',
-                                    ['finalize', 'calculate', 'plan'])
+        graph.add_conditional_edges('route', lambda s: 'finalize' if s['intent'] == 'refuse' or (s['intent'] == 'clarify' and not ask)
+                                    else 'clarify' if s['intent'] == 'clarify' else 'calculate' if s['intent'] == 'calculate' else 'plan',
+                                    ['finalize', 'calculate', 'plan'] + (['clarify'] if ask else []))
         graph.add_edge('calculate', 'finalize')
         graph.add_conditional_edges('plan', lambda s: [Send('specialist', {'assignment': a}) for a in s['plan']] or 'merge', ['specialist', 'merge'])
         graph.add_edge('specialist', 'merge')
@@ -232,25 +250,64 @@ class Orchestrator:
             on_update: Callable[[Dict[str, Any]], None] = lambda _: None, config: Optional[Dict[str, Any]] = None,
             thread_id: Optional[str] = None) -> Dict[str, Any]:
         """One turn. With ``thread_id`` (and a checkpointer) the thread's earlier turns are the context for follow-ups."""
+        result: Dict[str, Any] = {}
+        for kind, payload in self.turn(question, symbol=symbol, mode=mode, refs=refs, config=config, thread_id=thread_id):
+            if kind in ('update', 'interrupt', 'done'):
+                result = payload if kind != 'interrupt' else {**result, 'interrupt': payload}
+                if kind == 'update':
+                    on_update(payload)
+        return result
+
+    def turn(self, question: str, *, symbol: Optional[str] = None, mode: Optional[str] = None, refs: Optional[List[Dict[str, Any]]] = None,
+             config: Optional[Dict[str, Any]] = None, thread_id: Optional[str] = None) -> Iterator[Tuple[str, Any]]:
+        """Run a turn, yielding ('update', view) after every step, ('interrupt', {...}) if it pauses to ask, ('done', view)."""
         state = self.initial(question, symbol=symbol, mode=mode, refs=refs)
-        final: Dict[str, Any] = dict(state)
+        yield from self._drive(state, dict(state), config=config, thread_id=thread_id)
+
+    def resume(self, thread_id: str, value: Any, *, config: Optional[Dict[str, Any]] = None) -> Iterator[Tuple[str, Any]]:
+        """Continue a thread paused by an interrupt (e.g. the ticker it asked for)."""
+        from langgraph.types import Command
+        if self.threaded is None:
+            raise ValueError('conversations need a checkpointer')
+        snapshot = self.threaded.get_state({'configurable': {'thread_id': thread_id}})
+        if not snapshot.next:
+            raise ValueError('this conversation is not waiting for an answer')
+        yield from self._drive(Command(resume=value), dict(snapshot.values), config=config, thread_id=thread_id)
+
+    def pending(self, thread_id: str) -> Optional[Dict[str, Any]]:
+        """The question a paused thread is waiting on, if any."""
+        if self.threaded is None:
+            return None
+        snapshot = self.threaded.get_state({'configurable': {'thread_id': thread_id}})
+        for task in snapshot.tasks or ():
+            for item in getattr(task, 'interrupts', ()) or ():
+                return {'id': getattr(item, 'id', None), **(item.value if isinstance(item.value, dict) else {'message': str(item.value)})}
+        return None
+
+    def _drive(self, payload: Any, final: Dict[str, Any], *, config: Optional[Dict[str, Any]], thread_id: Optional[str]) -> Iterator[Tuple[str, Any]]:
         graph = self.graph
         if thread_id:
             if self.threaded is None:
                 raise ValueError('conversations need a checkpointer')
             graph, config = self.threaded, {**(config or {}), 'configurable': {**(config or {}).get('configurable', {}), 'thread_id': thread_id}}
-        traced = self._traced(state, session_id=thread_id or (config or {}).get('configurable', {}).get('thread_id'))
+        traced = self._traced(final, session_id=thread_id or (config or {}).get('configurable', {}).get('thread_id'))
         run_config = {'recursion_limit': 60, **(config or {})}
         if traced:
             run_config = {**run_config, 'callbacks': traced.config['callbacks'], 'run_name': traced.config['run_name'],
                           'metadata': {**run_config.get('metadata', {}), **traced.config['metadata']}}
-        for update in graph.stream(state, stream_mode='updates', config=run_config):
-            for _, change in update.items():
+        for update in graph.stream(payload, stream_mode='updates', config=run_config):
+            for node, change in update.items():
+                if node == '__interrupt__':
+                    for item in change or ():
+                        if traced:
+                            final['trace_id'] = traced.trace_id
+                        yield 'interrupt', {'id': getattr(item, 'id', None), **(item.value if isinstance(item.value, dict) else {'message': str(item.value)})}
+                    continue
                 apply(final, change or {})
-            on_update(view(final))
+                yield 'update', view(final)
         if traced:
             final['trace_id'] = traced.trace_id
-        return view(final)
+        yield 'done', view(final)
 
     def _traced(self, state: Dict[str, Any], *, session_id: Optional[str] = None) -> Any:
         """A Langfuse callback for this turn when tracing is on (quanterm/tracing): session = thread, user = opaque owner id."""

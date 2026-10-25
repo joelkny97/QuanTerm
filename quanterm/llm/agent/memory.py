@@ -81,6 +81,9 @@ class Threads:
             db.execute('CREATE TABLE IF NOT EXISTS llm_turns (id TEXT PRIMARY KEY, thread_id TEXT NOT NULL REFERENCES llm_threads(id) ON DELETE CASCADE, owner_id TEXT, '
                        'question TEXT NOT NULL, status TEXT NOT NULL, body TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)')
             db.execute('CREATE INDEX IF NOT EXISTS llm_turns_thread ON llm_turns (thread_id, created_at)')
+            from quanterm.auth.ownership import _columns
+            if 'trace_id' not in _columns(db, store, 'llm_turns'):
+                db.execute('ALTER TABLE llm_turns ADD COLUMN trace_id TEXT')
 
     def create(self, title: Optional[str] = None) -> Dict[str, Any]:
         key, now = uuid4().hex, _now()
@@ -100,8 +103,8 @@ class Threads:
             row = db.execute('SELECT id, title, created_at, updated_at FROM llm_threads WHERE id=? AND owner_id=?', (thread_id, owner())).fetchone()
             if row is None:
                 raise KeyError(thread_id)
-            turns = [{**json.loads(turn['body']), 'id': turn['id'], 'status': turn['status'], 'created_at': turn['created_at']}
-                     for turn in db.execute('SELECT id, status, body, created_at FROM llm_turns WHERE thread_id=? ORDER BY created_at', (thread_id,)).fetchall()]
+            turns = [{**json.loads(turn['body']), 'id': turn['id'], 'status': turn['status'], 'created_at': turn['created_at'], 'trace_id': turn['trace_id']}
+                     for turn in db.execute('SELECT id, status, body, created_at, trace_id FROM llm_turns WHERE thread_id=? ORDER BY created_at', (thread_id,)).fetchall()]
         return {**dict(row), 'turns': turns}
 
     def rename(self, thread_id: str, title: Any) -> Dict[str, Any]:
@@ -122,14 +125,20 @@ class Threads:
             delete_checkpoints(db, self.store, [thread_id])
         return {'deleted': thread_id}
 
+    def trace_id(self, turn_id: str) -> Optional[str]:
+        with self.store.connect() as db:
+            row = db.execute('SELECT trace_id FROM llm_turns WHERE id=? AND owner_id=?', (turn_id, owner())).fetchone()
+        return row[0] if row else None
+
     def save_turn(self, thread_id: str, turn: Dict[str, Any], status: str) -> None:
         """Insert or update a turn; the thread takes its first question as the title."""
         body = json.dumps({key: value for key, value in turn.items() if key not in ('facts', 'trace_id')}, default=str)
         now = _now()
         with self.store.connect() as db:
-            db.execute('INSERT INTO llm_turns (id, thread_id, owner_id, question, status, body, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?) '
-                       'ON CONFLICT(id) DO UPDATE SET status=excluded.status, body=excluded.body, updated_at=excluded.updated_at',
-                       (turn['turn_id'], thread_id, owner(), turn.get('question') or '', status, body, now, now))
+            db.execute('INSERT INTO llm_turns (id, thread_id, owner_id, question, status, body, created_at, updated_at, trace_id) VALUES (?,?,?,?,?,?,?,?,?) '
+                       'ON CONFLICT(id) DO UPDATE SET status=excluded.status, body=excluded.body, updated_at=excluded.updated_at, '
+                       'trace_id=COALESCE(excluded.trace_id, llm_turns.trace_id)',
+                       (turn['turn_id'], thread_id, owner(), turn.get('question') or '', status, body, now, now, turn.get('trace_id')))
             db.execute("UPDATE llm_threads SET updated_at=?, title=CASE WHEN title='New conversation' THEN ? ELSE title END WHERE id=? AND owner_id=?",
                        (now, _title(turn.get('question')) or 'New conversation', thread_id, owner()))
 

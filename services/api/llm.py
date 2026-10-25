@@ -4,7 +4,7 @@ from __future__ import annotations
 from typing import Any, Dict, Optional
 from urllib.parse import quote
 
-from flask import Blueprint, Response, g, jsonify, request
+from flask import Blueprint, Response, g, jsonify, request, stream_with_context
 
 from quanterm.core.instruments import validate_symbol
 from quanterm.llm.service import LlmService
@@ -12,9 +12,9 @@ from quanterm.llm.service import LlmService
 from .jobs import JobCapacityError, make_jobs
 
 
-def llm_routes(store: Any, service: Optional[LlmService] = None, jobs: Any = None, analyses: Any = None) -> Blueprint:
+def llm_routes(store: Any, service: Optional[LlmService] = None, jobs: Any = None, analyses: Any = None, threads: Any = None) -> Blueprint:
     api = Blueprint('llm', __name__)
-    state = {'service': service, 'analyses': analyses}
+    state = {'service': service, 'analyses': analyses, 'threads': threads}
     queue = jobs if jobs is not None else make_jobs(store, 'llm_ingest')
 
     def assistant() -> LlmService:
@@ -27,6 +27,12 @@ def llm_routes(store: Any, service: Optional[LlmService] = None, jobs: Any = Non
             from quanterm.llm.reasoning import Analyses
             state['analyses'] = Analyses(lambda: assistant().analyst())  # the service's guarded flow, built on first use
         return state['analyses']
+
+    def conversations() -> Any:
+        if state['threads'] is None:
+            from quanterm.llm.agent.runner import ThreadRunner
+            state['threads'] = ThreadRunner(lambda: assistant().analyst(), store)
+        return state['threads']
 
     @api.record_once
     def register(setup):
@@ -140,6 +146,88 @@ def llm_routes(store: Any, service: Optional[LlmService] = None, jobs: Any = Non
             scored = assistant().tracer().score(task.get('trace_id'), saved['value'], body.get('comment'))
         except Exception:
             scored = False  # feedback is kept locally even when Langfuse is down
+        return jsonify(saved={k: v for k, v in saved.items() if k != 'trace_id'}, traced=scored)
+
+    # Conversations (threads) -------------------------------------------------------------------------
+    def body() -> Dict[str, Any]:
+        found = request.get_json(silent=True)
+        if not isinstance(found, dict):
+            raise ValueError('send a JSON object')
+        return found
+
+    def stream(events: Any) -> Response:
+        from quanterm.llm.agent.runner import sse
+
+        def generate() -> Any:
+            for kind, payload in events:
+                yield ': keep-alive\n\n' if kind == 'heartbeat' else sse(kind, present(payload) if kind == 'final' else payload)
+        return Response(stream_with_context(generate()), mimetype='text/event-stream', headers={'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no'})
+
+    @api.route('/v1/llm/threads', methods=['GET', 'POST'])
+    def thread_collection() -> Any:
+        runner = conversations()
+        if request.method == 'POST':
+            return jsonify(runner.threads.create((request.get_json(silent=True) or {}).get('title'))), 201
+        return jsonify(threads=runner.threads.list())
+
+    @api.route('/v1/llm/threads/<key>', methods=['GET', 'PATCH', 'DELETE'])
+    def thread(key: str) -> Any:
+        runner = conversations()
+        try:
+            if request.method == 'DELETE':
+                if runner.busy(key):
+                    return jsonify(error='this conversation is still answering; wait for it to finish'), 409
+                return jsonify(runner.threads.delete(key))
+            if request.method == 'PATCH':
+                return jsonify(runner.threads.rename(key, body().get('title')))
+            found = runner.threads.get(key)
+            found['turns'] = [present(turn) for turn in found['turns']]
+            found['busy'] = runner.busy(key)
+            found['pending'] = assistant().analyst().pending(key) if not found['busy'] else None
+            return jsonify(found)
+        except KeyError:
+            return jsonify(error='conversation not found'), 404
+
+    @api.post('/v1/llm/threads/<key>/messages')
+    def thread_message(key: str) -> Any:
+        """Ask in a conversation; the reply is a stream of events (text/event-stream) ending in the verified answer."""
+        from quanterm.llm.agent.runner import validate
+        data = body()
+        question, symbol, mode, refs = validate(data.get('question'), symbol=data.get('symbol'), mode=data.get('mode'), refs=data.get('refs'))
+        try:
+            return stream(conversations().message(key, question, symbol=symbol, mode=mode, refs=refs))
+        except KeyError:
+            return jsonify(error='conversation not found'), 404
+        except RuntimeError as exc:
+            return jsonify(error=str(exc)), 409
+
+    @api.post('/v1/llm/threads/<key>/resume')
+    def thread_resume(key: str) -> Any:
+        """Answer the question a paused turn asked (e.g. {"value": {"symbol": "AAPL"}}) and stream the rest of the turn."""
+        try:
+            return stream(conversations().resume(key, body().get('value')))
+        except KeyError:
+            return jsonify(error='conversation not found'), 404
+        except RuntimeError as exc:
+            return jsonify(error=str(exc)), 409
+
+    @api.post('/v1/llm/threads/<key>/turns/<turn>/feedback')
+    def turn_feedback(key: str, turn: str) -> Any:
+        runner = conversations()
+        try:
+            found = next((item for item in runner.threads.get(key)['turns'] if item['id'] == turn), None)
+        except KeyError:
+            found = None
+        if found is None:
+            return jsonify(error='answer not found'), 404
+        data = body()
+        from quanterm.llm.feedback import Feedback
+        trace_id = runner.threads.trace_id(turn)
+        saved = Feedback(store).record(turn, data.get('value'), trace_id=trace_id, comment=data.get('comment'))
+        try:
+            scored = assistant().tracer().score(trace_id, saved['value'], data.get('comment'))
+        except Exception:
+            scored = False
         return jsonify(saved={k: v for k, v in saved.items() if k != 'trace_id'}, traced=scored)
 
     @api.get('/v1/llm/references')
