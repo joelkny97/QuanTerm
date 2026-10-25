@@ -10,6 +10,8 @@ from pathlib import Path
 from typing import Any, Dict, Iterator, Optional
 from uuid import uuid4
 
+from quanterm.auth.context import owner
+
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
@@ -41,6 +43,10 @@ class ResearchStore:
                 CREATE TABLE IF NOT EXISTS portfolio_books (id TEXT PRIMARY KEY, run_id TEXT NOT NULL REFERENCES runs(id), name TEXT NOT NULL, symbol TEXT NOT NULL, created_at TEXT NOT NULL, body BLOB NOT NULL);
                 CREATE TABLE IF NOT EXISTS order_books (id TEXT PRIMARY KEY, run_id TEXT NOT NULL REFERENCES runs(id), symbol TEXT NOT NULL, created_at TEXT NOT NULL, body BLOB NOT NULL);
             ''')
+            from quanterm.auth import ownership
+            for table in ('runs', 'portfolio_books', 'order_books', 'datasets'):
+                ownership.ensure(self, db, table)
+            ownership.ensure_watchlist(self, db)
 
     @contextmanager
     def connect(self) -> Iterator[sqlite3.Connection]:
@@ -70,10 +76,11 @@ class ResearchStore:
             db.execute('BEGIN IMMEDIATE')
 
     def seed_watchlist(self) -> None:
+        """Starter watchlist for the built-in local user (single-user mode); signed-in users get theirs when created."""
         with self.connect() as db:
             if db.execute("SELECT 1 FROM settings WHERE key='watchlist_initialized'").fetchone() is None:
                 for symbol in ('AMZN', 'AAPL', 'MSFT', 'SPY'):
-                    db.execute('INSERT INTO tickers VALUES (?, ?, ?) ON CONFLICT(symbol,source) DO NOTHING', (symbol, 'yahoo_quotes', _now()))
+                    db.execute("INSERT INTO tickers (owner_id, symbol, source, created_at) VALUES ('local', ?, ?, ?) ON CONFLICT DO NOTHING", (symbol, 'yahoo_quotes', _now()))
                 db.execute("INSERT INTO settings VALUES ('watchlist_initialized', '1') ON CONFLICT(key) DO NOTHING")
 
     def save_quotes(self, quotes: list[Dict[str, Any]]) -> None:
@@ -96,34 +103,35 @@ class ResearchStore:
 
     def tickers(self) -> list[Dict[str, Any]]:
         with self.connect() as db:
-            return [dict(row) for row in db.execute('SELECT * FROM tickers ORDER BY created_at, symbol')]
+            return [dict(row) for row in db.execute('SELECT symbol, source, created_at FROM tickers WHERE owner_id=? ORDER BY created_at, symbol', (owner(),))]
 
     def save_ticker(self, symbol: str, source: str) -> None:
         with self.connect() as db:
             self.begin_write(db, 'tickers')
-            exists = db.execute('SELECT 1 FROM tickers WHERE symbol=? AND source=?', (symbol, source)).fetchone()
-            if not exists and db.execute('SELECT COUNT(*) FROM tickers').fetchone()[0] >= 12:
+            exists = db.execute('SELECT 1 FROM tickers WHERE owner_id=? AND symbol=? AND source=?', (owner(), symbol, source)).fetchone()
+            if not exists and db.execute('SELECT COUNT(*) FROM tickers WHERE owner_id=?', (owner(),)).fetchone()[0] >= 12:
                 raise ValueError('watchlist supports up to 12 saved ticker/source pairs')
-            db.execute('INSERT INTO tickers VALUES (?, ?, ?) ON CONFLICT(symbol,source) DO NOTHING', (symbol, source, _now()))
+            db.execute('INSERT INTO tickers (owner_id, symbol, source, created_at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING', (owner(), symbol, source, _now()))
 
     def remove_ticker(self, symbol: str, source: str) -> None:
         with self.connect() as db:
-            db.execute('DELETE FROM tickers WHERE symbol=? AND source=?', (symbol, source))
+            db.execute('DELETE FROM tickers WHERE owner_id=? AND symbol=? AND source=?', (owner(), symbol, source))
 
     def save_dataset(self, dataset: Dict[str, Any], *, source: str, kind: str) -> str:
         key = uuid4().hex
         document = {**dataset, 'id': key, 'source': source, 'kind': kind}
         with self.connect() as db:
-            db.execute('INSERT INTO datasets VALUES (?, ?, ?, ?, ?, ?, ?)', (key, str(dataset.get('symbol', 'MULTI')), source, kind, _now(), len(dataset['rows']), _pack(document)))
+            db.execute('INSERT INTO datasets (id, symbol, source, kind, created_at, row_count, body, owner_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+                       (key, str(dataset.get('symbol', 'MULTI')), source, kind, _now(), len(dataset['rows']), _pack(document), owner()))
         return key
 
     def datasets(self) -> list[Dict[str, Any]]:
         with self.connect() as db:
-            return [dict(row) for row in db.execute('SELECT id,symbol,source,kind,created_at,row_count FROM datasets ORDER BY created_at DESC LIMIT 200')]
+            return [dict(row) for row in db.execute('SELECT id,symbol,source,kind,created_at,row_count FROM datasets WHERE owner_id=? ORDER BY created_at DESC LIMIT 200', (owner(),))]
 
     def dataset(self, key: str) -> Optional[Dict[str, Any]]:
         with self.connect() as db:
-            row = db.execute('SELECT body FROM datasets WHERE id=?', (key,)).fetchone()
+            row = db.execute('SELECT body FROM datasets WHERE id=? AND owner_id=?', (key, owner())).fetchone()
         return _unpack(row[0]) if row else None
 
     def save_run(self, key: str, report: Dict[str, Any]) -> None:
@@ -132,13 +140,17 @@ class ResearchStore:
         portfolio = {'run_id': key, 'symbol': symbol, 'kind': 'simulated_portfolio', 'snapshots': report['snapshots'], 'final': report['snapshots'][-1]}
         orders = {'run_id': key, 'symbol': symbol, 'kind': 'simulated_executions', 'fills': report['fills'], 'signals': report['signals'], 'pending_signal': report['pending_signal'], 'note': 'Executed rebalance requests, not exchange depth or persistent resting orders.'}
         with self.connect() as db:
-            db.execute('INSERT INTO runs VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET metrics=excluded.metrics,body=excluded.body', (key, symbol, config['strategy'], created, json.dumps(report['metrics']), _pack(report)))
-            db.execute('INSERT INTO portfolio_books VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET body=excluded.body', (key, key, f"{symbol} · {config['strategy']}", symbol, created, _pack(portfolio)))
-            db.execute('INSERT INTO order_books VALUES (?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET body=excluded.body', (key, key, symbol, created, _pack(orders)))
+            mine = owner()
+            db.execute('INSERT INTO runs (id, symbol, strategy, created_at, metrics, body, owner_id) VALUES (?, ?, ?, ?, ?, ?, ?) '
+                       'ON CONFLICT(id) DO UPDATE SET metrics=excluded.metrics,body=excluded.body', (key, symbol, config['strategy'], created, json.dumps(report['metrics']), _pack(report), mine))
+            db.execute('INSERT INTO portfolio_books (id, run_id, name, symbol, created_at, body, owner_id) VALUES (?, ?, ?, ?, ?, ?, ?) '
+                       'ON CONFLICT(id) DO UPDATE SET body=excluded.body', (key, key, f"{symbol} · {config['strategy']}", symbol, created, _pack(portfolio), mine))
+            db.execute('INSERT INTO order_books (id, run_id, symbol, created_at, body, owner_id) VALUES (?, ?, ?, ?, ?, ?) '
+                       'ON CONFLICT(id) DO UPDATE SET body=excluded.body', (key, key, symbol, created, _pack(orders), mine))
 
     def runs(self) -> list[Dict[str, Any]]:
         with self.connect() as db:
-            rows = [dict(row) for row in db.execute('SELECT id,symbol,strategy,created_at,metrics FROM runs ORDER BY created_at DESC LIMIT 200')]
+            rows = [dict(row) for row in db.execute('SELECT id,symbol,strategy,created_at,metrics FROM runs WHERE owner_id=? ORDER BY created_at DESC LIMIT 200', (owner(),))]
         for row in rows:
             row['metrics'] = json.loads(row['metrics'])
             row.update(status='succeeded', error=None, started_at=row['created_at'], completed_at=row['created_at'], persisted=True)
@@ -146,19 +158,19 @@ class ResearchStore:
 
     def run(self, key: str) -> Optional[Dict[str, Any]]:
         with self.connect() as db:
-            row = db.execute('SELECT body FROM runs WHERE id=?', (key,)).fetchone()
+            row = db.execute('SELECT body FROM runs WHERE id=? AND owner_id=?', (key, owner())).fetchone()
         return _unpack(row[0]) if row else None
 
     def books(self) -> Dict[str, Any]:
         with self.connect() as db:
-            portfolios = [dict(row) for row in db.execute('SELECT id,run_id,name,symbol,created_at FROM portfolio_books ORDER BY created_at DESC LIMIT 200')]
-            orders = [dict(row) for row in db.execute('SELECT id,run_id,symbol,created_at FROM order_books ORDER BY created_at DESC LIMIT 200')]
+            portfolios = [dict(row) for row in db.execute('SELECT id,run_id,name,symbol,created_at FROM portfolio_books WHERE owner_id=? ORDER BY created_at DESC LIMIT 200', (owner(),))]
+            orders = [dict(row) for row in db.execute('SELECT id,run_id,symbol,created_at FROM order_books WHERE owner_id=? ORDER BY created_at DESC LIMIT 200', (owner(),))]
         return {'portfolios': portfolios, 'orderbooks': orders}
 
     def book(self, key: str, kind: str) -> Optional[Dict[str, Any]]:
         table = {'portfolios': 'portfolio_books', 'orderbooks': 'order_books'}[kind]
         with self.connect() as db:
-            row = db.execute(f'SELECT body FROM {table} WHERE id=?', (key,)).fetchone()
+            row = db.execute(f'SELECT body FROM {table} WHERE id=? AND owner_id=?', (key, owner())).fetchone()
         return _unpack(row[0]) if row else None
 
     def name_portfolio(self, run_id: str, name: str) -> str:
@@ -169,5 +181,6 @@ class ResearchStore:
             raise ValueError('portfolio name must contain 1–80 characters')
         key = uuid4().hex
         with self.connect() as db:
-            db.execute('INSERT INTO portfolio_books VALUES (?, ?, ?, ?, ?, ?)', (key, run_id, name.strip(), source['symbol'], _now(), _pack(source)))
+            db.execute('INSERT INTO portfolio_books (id, run_id, name, symbol, created_at, body, owner_id) VALUES (?, ?, ?, ?, ?, ?, ?)',
+                       (key, run_id, name.strip(), source['symbol'], _now(), _pack(source), owner()))
         return key

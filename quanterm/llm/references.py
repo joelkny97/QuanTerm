@@ -13,6 +13,7 @@ from typing import Any, Dict, List, Optional, Sequence
 
 import numpy as np
 import pandas as pd
+from quanterm.auth.context import owner
 
 KINDS = ('run', 'session', 'result', 'model', 'forecast')
 PATTERN = re.compile(r'(?<![A-Za-z0-9])(?:(run|session|result|model|forecast)[:#])?([a-f0-9]{32})(?![A-Za-z0-9])')
@@ -211,8 +212,8 @@ def catalog(store: Any, query: str = '', limit: int = 40) -> List[Dict[str, Any]
     for model in ModelStore(store).list():
         items.append({'kind': 'model', 'id': model['id'], 'title': f"Model {model['name']}", 'symbol': model['symbol'], 'created_at': model['created_at'], 'detail': model['task']})
     with store.connect() as db:
-        rows = db.execute("SELECT id, kind, created_at, body FROM research_results WHERE kind IN ('research_stats','research_eval','research_custom','portfolio','forecast') "
-                          'ORDER BY created_at DESC LIMIT 100').fetchall()
+        rows = db.execute("SELECT id, kind, created_at, body FROM research_results WHERE owner_id=? AND kind IN ('research_stats','research_eval','research_custom','portfolio','forecast') "
+                          'ORDER BY created_at DESC LIMIT 100', (owner(),)).fetchall()
     labels = {'research_stats': 'Statistics result', 'research_eval': 'Signal evaluation', 'research_custom': 'Custom strategy evaluation', 'portfolio': 'Portfolio backtest', 'forecast': 'Forecast'}
     from quanterm.storage.research import _unpack
     for row in rows:

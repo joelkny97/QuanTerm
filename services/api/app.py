@@ -34,6 +34,8 @@ from .notebooks import notebook_routes
 from .universe import universe_routes
 from .news import news_routes
 from .llm import llm_routes
+from .auth import auth_enabled, auth_routes, install as install_auth
+from quanterm.auth.store import AuthStore
 from quanterm.storage import ResearchStore
 from quanterm.storage.strategies import StrategyStore
 from quanterm.strategies.builder import strategy_catalog
@@ -64,12 +66,18 @@ def _backtest_input(payload: Any, store: Any = None) -> Tuple[list[Dict[str, Any
 
 def create_app(job_service: Optional[JobQueue] = None, market_data: Optional[YahooResearchData] = None, store: Optional[ResearchStore] = None, hub: Optional[ResearchDataHub] = None, board: Optional[Any] = None,
                fundamentals: Optional[Any] = None, events: Optional[Any] = None, live: Optional[Any] = None, news: Optional[Any] = None,
-               graph: Optional[Any] = None, llm: Optional[Any] = None) -> Flask:
+               graph: Optional[Any] = None, llm: Optional[Any] = None, auth: Optional[bool] = None) -> Flask:
     app = Flask(__name__)
     app.config["MAX_CONTENT_LENGTH"] = 1_000_000
     # Keep insertion order: ranked mappings (trending tickers, co-mentions, contributions) are ordered by count.
     app.json.sort_keys = False
     database = store if store is not None else ResearchStore(os.environ.get("DATABASE_URL") or os.environ.get("QUANTERM_DB_PATH", str(Path(__file__).resolve().parents[2] / "artifacts/quanterm.sqlite3")))
+    # Users first: every request is resolved to its user (or rejected) before any other route runs.
+    users = AuthStore(database)
+    signed_in = auth_enabled(auth)
+    install_auth(app, users, enabled=signed_in)
+    app.register_blueprint(auth_routes(users, enabled=signed_in))
+    app.extensions['users'] = users
     definitions = StrategyStore(database)
     data_hub = hub if hub is not None else ResearchDataHub()
     history = HistoryService(data_hub)

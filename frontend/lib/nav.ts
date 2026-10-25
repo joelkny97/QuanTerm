@@ -53,6 +53,8 @@ const PAGES: readonly Command[] = [
   { code: 'STRAT', label: 'Strategy library', href: '/strategies' },
   { code: 'LIB', label: 'Books & reports', href: '/library' },
   { code: 'SET', label: 'Settings & sources', href: '/settings' },
+  { code: 'USERS', label: 'Users & roles (admin)', href: '/settings/users' },
+  { code: 'ME', label: 'Your account', href: '/account' },
 ];
 
 const WITH_SYMBOL: Record<string, (symbol: string) => Command> = {

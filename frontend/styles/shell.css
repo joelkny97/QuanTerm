@@ -134,3 +134,18 @@
 .jobs-panel li div { min-width: 0; }
 .jobs-panel li strong { display: block; font: 600 12px var(--font-mono); }
 .jobs-panel li span, .jobs-panel li small { display: block; font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Signed-in user */
+.user-menu { position: relative; display: flex; align-items: center; }
+.user-menu.placeholder { width: 28px; height: 28px; }
+.user-button { display: flex; align-items: center; gap: 8px; border: 0; background: none; color: var(--ink); padding: 2px 4px; border-radius: 16px; font-size: 12px; }
+.user-button:hover, .user-button[aria-expanded="true"] { background: var(--surface-2); }
+.avatar { display: inline-flex; align-items: center; justify-content: center; flex: none; border-radius: 50%; color: #fff; font-weight: 700; letter-spacing: .02em; }
+.user-name { max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.user-signin { height: 28px; }
+.user-dropdown { position: absolute; top: calc(100% + 6px); right: 0; z-index: 60; min-width: 220px; display: flex; flex-direction: column; padding: 6px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--surface); box-shadow: 0 10px 30px rgb(0 0 0 / .35); }
+.user-dropdown a, .user-dropdown button { display: block; width: 100%; padding: 7px 10px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--ink); text-align: left; font-size: 12px; text-decoration: none; }
+.user-dropdown a:hover, .user-dropdown button:hover { background: var(--surface-2); }
+.user-card { display: flex; align-items: center; gap: 10px; padding: 6px 8px 10px; margin-bottom: 4px; border-bottom: 1px solid var(--line); }
+.user-card strong { display: block; font-size: 13px; }
+.user-card span { font-size: 11px; color: var(--muted); }

@@ -21,6 +21,8 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 from uuid import uuid4
 
+from quanterm.auth.context import LOCAL_USER, carry, owner
+
 DEFAULT_DIR = Path(__file__).resolve().parents[2] / 'artifacts/bulk'
 MAX_SYMBOLS = 600
 KEEP_JOBS = 25
@@ -163,11 +165,11 @@ class BulkJobs:
         clean = validate(feed, symbols, params or {})
         job = {'id': uuid4().hex, 'feed': feed, 'label': FEEDS[feed]['label'], 'symbols': clean['symbols'], 'params': clean['params'], 'basket': basket,
                'status': 'queued', 'created_at': _now(), 'finished_at': None, 'done': 0, 'total': len(clean['symbols']), 'rows': 0,
-               'results': {}, 'cancel': False}
+               'results': {}, 'cancel': False, 'owner_id': owner()}
         with self._lock:
             self.jobs[job['id']] = job
         (self.root / job['id']).mkdir()
-        self._pool.submit(self._run, job['id'])
+        self._pool.submit(carry(self._run), job['id'])
         self._prune()
         return self.view(job)
 
@@ -218,26 +220,33 @@ class BulkJobs:
         (self.root / job_id / 'manifest.json').write_text(json.dumps(self.view(job), default=str))
 
     def view(self, job: Dict[str, Any], *, detail: bool = True) -> Dict[str, Any]:
-        out = {key: value for key, value in job.items() if key != 'cancel' and (detail or key not in ('results', 'symbols'))}
+        out = {key: value for key, value in job.items() if key not in ('cancel', 'owner_id') and (detail or key not in ('results', 'symbols'))}
         if not detail:
             out['failed'] = sum(1 for result in job['results'].values() if not result['ok'])
         return out
 
+    def _mine(self, job_id: str) -> Dict[str, Any]:
+        job = self.jobs[job_id]
+        if job.get('owner_id', LOCAL_USER) != owner():
+            raise KeyError(job_id)
+        return job
+
     def get(self, job_id: str) -> Dict[str, Any]:
-        return self.view(self.jobs[job_id])
+        return self.view(self._mine(job_id))
 
     def list(self) -> List[Dict[str, Any]]:
-        return [self.view(job, detail=False) for job in sorted(self.jobs.values(), key=lambda job: job['created_at'], reverse=True)]
+        mine = [job for job in self.jobs.values() if job.get('owner_id', LOCAL_USER) == owner()]
+        return [self.view(job, detail=False) for job in sorted(mine, key=lambda job: job['created_at'], reverse=True)]
 
     def cancel(self, job_id: str) -> Dict[str, Any]:
-        job = self.jobs[job_id]
+        job = self._mine(job_id)
         if job['status'] in ('queued', 'running'):
             job['cancel'] = True
         return self.view(job)
 
     def download(self, job_id: str, fmt: str = 'csv') -> tuple:
         """(bytes, filename, mimetype) for the combined CSV, or a ZIP of one CSV per symbol plus the manifest."""
-        job = self.jobs[job_id]
+        job = self._mine(job_id)
         if job['status'] in ('queued', 'running'):
             raise ValueError('the job is still running')
         folder = self.root / job_id

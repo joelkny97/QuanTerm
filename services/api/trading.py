@@ -5,6 +5,7 @@ from quanterm.research.paper import PaperConfig, paper_backtest, aligned_data
 from services.api.jobs import JobCapacityError, make_jobs
 from quanterm.feeds.live import LiveSessions
 from quanterm.feeds.chart_history import ChartHistory
+from quanterm.auth.context import owner
 from decimal import Decimal
 from quanterm.portfolio.summary import mark_book, summarize
 from quanterm.storage.multi import MultiBookStore
@@ -129,7 +130,7 @@ def trading_routes(store, hub):
     @api.get('/v1/paper-runs')
     def all_reports():
         with store.connect() as db:
-            rows=[dict(row) for row in db.execute('SELECT id,book_id,strategy,created_at FROM paper_backtests ORDER BY created_at DESC LIMIT 200')]
+            rows=[dict(row) for row in db.execute('SELECT id,book_id,strategy,created_at FROM paper_backtests WHERE owner_id=? ORDER BY created_at DESC LIMIT 200', (owner(),))]
         return jsonify(reports=rows)
 
     @api.route('/v1/portfolio-books/<key>/<component>/<item_id>', methods=['PATCH','DELETE'])

@@ -28,3 +28,9 @@ def isolated_research_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Non
     monkeypatch.setenv('QUANTERM_HISTORY_CACHE', 'off')
     monkeypatch.setenv('QUANTERM_GRAPH_PATH', str(tmp_path / 'graph.kuzu'))
     monkeypatch.delenv('QUANTERM_GRAPH_URL', raising=False)
+
+
+@pytest.fixture(autouse=True)
+def single_user_mode(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Most tests exercise features, not sign-in: they run as the built-in local user. tests/test_users.py turns auth on."""
+    monkeypatch.setenv('QUANTERM_AUTH', 'off')

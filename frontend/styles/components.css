@@ -504,3 +504,27 @@ ul.chips { list-style: none; margin: 0; padding: 0; }
 .analysis-steps summary { cursor: pointer; }
 .analysis-steps details p { margin: 6px 0 4px; font-size: 12px; }
 .analysis-facts pre { max-height: 320px; overflow: auto; margin: 6px 0 0; padding: 8px; background: var(--surface-2); border-radius: var(--radius-sm); font: 10.5px/1.45 var(--font-mono); }
+
+/* Sign-in, account and users */
+.login-page { min-height: calc(100vh - 140px); display: flex; align-items: center; justify-content: center; padding: 24px 16px; }
+.login-card { width: min(420px, 100%); }
+.login-head { display: flex; gap: 12px; align-items: flex-start; padding: 18px 16px 4px; }
+.login-head h1 { margin: 0; font-size: 18px; }
+.login-head p { margin: 4px 0 0; font-size: 12px; color: var(--muted); line-height: 1.5; }
+.login-tabs { margin: 8px 16px 0; }
+.role-picker { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.role-picker legend { font-size: 11px; font-weight: 600; color: var(--ink-2); margin-bottom: 6px; }
+.workspace .role-option { display: grid; grid-template-columns: 16px minmax(0, 1fr); align-items: start; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius-sm); cursor: pointer; font-weight: 400; }
+.workspace .role-option input { width: 14px; height: 14px; margin: 2px 0 0; }
+.workspace .role-option.selected { border-color: var(--accent); background: var(--accent-soft); }
+.role-option strong { display: block; font-size: 12px; }
+.role-option small { display: block; font-size: 11px; color: var(--muted); line-height: 1.45; }
+.login-command { margin: 0; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--surface-2); font: 12px var(--font-mono); white-space: pre-wrap; user-select: all; }
+.user-cell { display: inline-flex; align-items: center; gap: 10px; }
+.user-cell small, .roles-table small { display: block; color: var(--muted); font-size: 11px; }
+.users-table tr.inactive td { opacity: .55; }
+.reset-badge { margin-left: 6px; color: var(--warn, var(--accent-text)); }
+.workspace .users-table select { margin: 0; height: 26px; width: auto; }
+.roles-table td:not(.text) { text-align: center; color: var(--up); }
+.permission-list { list-style: none; margin: 0; padding: 12px 14px; }
+.permission-list li code { font: 11px var(--font-mono); padding: 2px 8px; border: 1px solid var(--line); border-radius: 12px; }

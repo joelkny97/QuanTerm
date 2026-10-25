@@ -104,7 +104,7 @@ class OptionsMetricsService:
             pass
         try:
             from quanterm.live.signals import SignalStore
-            for record in SignalStore(self.store).list('active'):
+            for record in SignalStore(self.store).list('active', all_owners=True):
                 symbols += record.get('portfolio', {}).get('universe', []) if record.get('kind') == 'portfolio' else [record['symbol']]
         except Exception:
             pass

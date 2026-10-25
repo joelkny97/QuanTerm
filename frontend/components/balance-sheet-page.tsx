@@ -138,7 +138,7 @@ export function BalanceSheetPage() {
           <button type="button" className="text-button" disabled={busy} onClick={() => void run(() => api<BalanceSheet>(`v1/balance-sheets/${sheet.id}/snapshots`, json('POST')))}>Record today’s snapshot</button>
           <button type="button" className="text-button danger" disabled={busy} onClick={() => {
             if (!window.confirm(`Delete “${sheet.name}” and its history? This cannot be undone.`)) return;
-            void run(async () => { await api(`v1/balance-sheets/${sheet.id}`, json('DELETE')); await fetch(`/api/ledger/v1/ledger/sheets/${sheet.id}`, { method: 'DELETE' }).catch(() => undefined); setSheet(null); setHistory([]); const list = (await api<{ sheets: SheetSummary[] }>('v1/balance-sheets')).sheets; if (list[0]) await show(list[0].id); });
+            void run(async () => { await api(`v1/balance-sheets/${sheet.id}`, json('DELETE')); await fetch(`/api/ledger/v1/ledger/sheets/${sheet.id}`, { method: 'DELETE' }).catch(() => undefined); setSheet(null); setHistory([]); const list = (await api<{ sheets: SheetSummary[] }>('v1/balance-sheets')).sheets; setSheets(list); if (list[0]) await show(list[0].id); });
           }}>Delete sheet</button>
         </div>}
       </div>

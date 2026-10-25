@@ -39,6 +39,7 @@ from uuid import uuid4
 import numpy as np
 import pandas as pd
 
+from quanterm.auth.context import carry, owner
 from quanterm.core.instruments import validate_symbol
 
 from . import guardrails, market, references, toolbox
@@ -783,12 +784,12 @@ class Analyses:
             symbol = validate_symbol(symbol)
         task = {'id': uuid4().hex, 'status': 'running', 'question': question, 'created_at': datetime.now(timezone.utc).isoformat(), 'finished_at': None,
                 'intent': None, 'mode': mode, 'symbol': symbol, 'symbols': [], 'trace': [], 'plan': [], 'notes': [], 'answer': None, 'issues': [], 'facts': {},
-                'sources': [], 'refs': [], 'errors': {}, 'guard': {}, 'tool_calls': [], 'error': None}
+                'sources': [], 'refs': [], 'errors': {}, 'guard': {}, 'tool_calls': [], 'error': None, 'owner_id': owner()}
         with self._lock:
             self.tasks[task['id']] = task
             for old in sorted(self.tasks.values(), key=lambda item: item['created_at'])[:-100]:
                 self.tasks.pop(old['id'], None)
-        self._pool.submit(self._run, task, question, symbol, mode, clean_refs)
+        self._pool.submit(carry(self._run), task, question, symbol, mode, clean_refs)  # runs as the asking user
         return self.view(task)
 
     def _run(self, task: Dict[str, Any], question: str, symbol: Optional[str], mode: Optional[str], refs: List[Dict[str, Any]]) -> None:
@@ -807,7 +808,10 @@ class Analyses:
         task['finished_at'] = datetime.now(timezone.utc).isoformat()
 
     def view(self, task: Dict[str, Any]) -> Dict[str, Any]:
-        return {**task, 'plan': [{'title': step['title'], 'facts': step['facts']} for step in task.get('plan') or []]}
+        return {**{k: v for k, v in task.items() if k != 'owner_id'}, 'plan': [{'title': step['title'], 'facts': step['facts']} for step in task.get('plan') or []]}
 
     def get(self, key: str) -> Dict[str, Any]:
-        return self.view(self.tasks[key])
+        task = self.tasks[key]
+        if task.get('owner_id') != owner():
+            raise KeyError(key)
+        return self.view(task)

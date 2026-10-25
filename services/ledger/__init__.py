@@ -4,11 +4,16 @@ Runs as its own process (``python -m services.ledger``, port 5004 by default, bo
 its own database (``QUANTERM_LEDGER_DB_PATH``). It parses files with deterministic rules only: no
 language model or outside service sees them, and uploaded files are discarded after parsing. Accepted
 proposals are written through the Balance Sheet API (``QUANTERM_API_URL``).
+
+Every request about a sheet is authorized by the Balance Sheet API with the caller's own token: only the sheet's
+owner (with the portfolio.manage permission) gets past ``authorize``; results are cached for a minute.
 """
 from __future__ import annotations
 
+import hashlib
 import re
-from typing import Any, Optional
+import time
+from typing import Any, Dict, Optional, Tuple
 
 from flask import Flask, Response, jsonify, request
 
@@ -35,6 +40,28 @@ def create_ledger_app(service: Optional[LedgerService] = None, balance: Any = No
             from .balance_client import HttpBalanceClient
             state['balance'] = HttpBalanceClient()
         return state['balance']
+
+    allowed: Dict[Tuple[str, str], float] = {}  # (token digest, sheet id) → when the API last confirmed ownership
+
+    @app.before_request
+    def authorize():
+        """Requests about a sheet need the caller to own it, as the Balance Sheet API sees them."""
+        found = re.match(r'^/v1/ledger/sheets/([^/]+)', request.path)
+        if not found:
+            return None
+        from .balance_client import Denied
+        caller = hashlib.sha256(request.headers.get('Authorization', '').encode()).hexdigest()
+        cache_key = (caller, found.group(1))
+        if cache_key in allowed and time.monotonic() - allowed[cache_key] < 60:
+            return None
+        try:
+            sheet(found.group(1))
+        except Denied as exc:
+            return jsonify(error=str(exc)), exc.status
+        allowed[cache_key] = time.monotonic()
+        if len(allowed) > 5000:
+            allowed.clear()
+        return None
 
     @app.errorhandler(ValueError)
     def invalid(exc):

@@ -8,11 +8,13 @@ from __future__ import annotations
 
 from typing import Any, Dict, Optional
 
+from quanterm.auth.context import owner
+
 from .research import _now, _pack, _unpack
 
 ACTIVE = ('queued', 'running')
 TERMINAL = ('succeeded', 'failed', 'cancelled')
-_SUMMARY = 'id,kind,status,symbol,strategy,created_at,started_at,completed_at,progress,stage,error'
+_SUMMARY = 'id,kind,status,symbol,strategy,created_at,started_at,completed_at,progress,stage,error,owner_id'
 
 
 class JobStore:
@@ -21,6 +23,8 @@ class JobStore:
         with store.connect() as db:
             db.execute('CREATE TABLE IF NOT EXISTS jobs (id TEXT PRIMARY KEY, kind TEXT NOT NULL, status TEXT NOT NULL, symbol TEXT NOT NULL, strategy TEXT NOT NULL, '
                        'created_at TEXT NOT NULL, started_at TEXT, completed_at TEXT, progress REAL NOT NULL, stage TEXT, error TEXT, params BLOB)')
+            from quanterm.auth import ownership
+            ownership.ensure(store, db, 'jobs')
 
     @staticmethod
     def _summary(row) -> Dict[str, Any]:
@@ -28,8 +32,9 @@ class JobStore:
 
     def create(self, key: str, kind: str, symbol: str, strategy: str, params: Dict[str, Any]) -> Dict[str, Any]:
         with self.store.connect() as db:
-            db.execute('INSERT INTO jobs VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
-                       (key, kind, 'queued', symbol, strategy, _now(), None, None, 0.0, 'queued', None, _pack(params)))
+            db.execute('INSERT INTO jobs (id, kind, status, symbol, strategy, created_at, started_at, completed_at, progress, stage, error, params, owner_id) '
+                       'VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
+                       (key, kind, 'queued', symbol, strategy, _now(), None, None, 0.0, 'queued', None, _pack(params), owner()))
         return self.get(key)
 
     def get(self, key: str) -> Optional[Dict[str, Any]]:
@@ -43,7 +48,8 @@ class JobStore:
         return _unpack(row[0]) if row and row[0] is not None else None
 
     def list(self, kind: Optional[str] = None, limit: int = 20) -> list[Dict[str, Any]]:
-        where, args = ('WHERE kind=?', (kind,)) if kind else ('', ())
+        """The current user's jobs. (``get``, ``claim``, ``progress`` and ``finish`` work by id for the workers.)"""
+        where, args = ('WHERE owner_id=? AND kind=?', (owner(), kind)) if kind else ('WHERE owner_id=?', (owner(),))
         with self.store.connect() as db:
             rows = db.execute(f'SELECT {_SUMMARY} FROM jobs {where} ORDER BY created_at DESC LIMIT ?', (*args, limit)).fetchall()
         return [self._summary(row) for row in rows]

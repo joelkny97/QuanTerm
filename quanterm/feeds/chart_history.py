@@ -5,6 +5,7 @@ from math import isfinite
 
 from .api import DEFAULT_PROVIDER_REGISTRY
 from quanterm.storage.research import _pack, _unpack
+from quanterm.auth.context import owner
 
 WINDOWS = (3600, 86400, 432000)
 MAX_ROWS = 3000
@@ -85,7 +86,7 @@ class ChartHistory:
         with self.store.connect() as db:
             cached = db.execute('SELECT body FROM live_chart_history WHERE symbol=? AND source=? AND seconds=?', (symbol,source,seconds)).fetchone()
             # Saved downloads use their explicit interval; daily bars never seed intraday charts.
-            documents = db.execute("SELECT body FROM datasets WHERE symbol=? AND source=? AND kind='ohlcv' ORDER BY created_at DESC LIMIT 20", (symbol,history_source)).fetchall()
+            documents = db.execute("SELECT body FROM datasets WHERE symbol=? AND source=? AND kind='ohlcv' AND owner_id=? ORDER BY created_at DESC LIMIT 20", (symbol,history_source,owner())).fetchall()
         data = _unpack(cached[0]) if cached else {'rows':[]}
         saved = []
         expected = {15:'15s',60:'1m',300:'5m'}[seconds]

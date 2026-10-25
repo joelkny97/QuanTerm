@@ -62,7 +62,7 @@ test('balance sheet: create a sheet, add assets and liabilities, see net worth, 
   expect((await request.get(`/api/v1/balance-sheets/${created.id}/snapshots`)).ok()).toBeTruthy();
   page.once('dialog', dialog => void dialog.accept());
   await page.getByRole('button', { name: 'Delete sheet' }).click();
-  await expect(page.getByLabel('Balance sheet', { exact: true })).not.toContainText(name);
+  await expect(page.getByRole('option', { name: new RegExp(name) })).toHaveCount(0);  // gone (the picker hides when no sheets remain)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 

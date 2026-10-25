@@ -65,6 +65,15 @@ services:
       QUANTERM_JUPYTER_URL: http://notebook:8888/
       QUANTERM_JUPYTER_TOKEN: ${NOTEBOOK_TOKEN:?Set NOTEBOOK_TOKEN in .env.docker.local}
       QUANTERM_SECRET_KEY_FILE: /app/secrets/notebook-key
+      # Sign-in: on unless QUANTERM_AUTH=off (single-user). Create the first admin with: docker compose exec api python -m quanterm.auth create-user <name> --role admin
+      QUANTERM_AUTH: ${QUANTERM_AUTH:-on}
+      QUANTERM_SIGNUP: ${QUANTERM_SIGNUP:-open}
+      QUANTERM_APP_URL: ${QUANTERM_APP_URL:-http://localhost:3000}
+      QUANTERM_SMTP_HOST: ${QUANTERM_SMTP_HOST:-}
+      QUANTERM_SMTP_PORT: ${QUANTERM_SMTP_PORT:-587}
+      QUANTERM_SMTP_USER: ${QUANTERM_SMTP_USER:-}
+      QUANTERM_SMTP_PASSWORD: ${QUANTERM_SMTP_PASSWORD:-}
+      QUANTERM_SMTP_FROM: ${QUANTERM_SMTP_FROM:-}
     volumes: [model-artifacts:/app/artifacts/models, notebook-secrets:/app/secrets]
     depends_on: &api-deps
       db:
@@ -151,6 +160,7 @@ services:
     environment:
       QUANTERM_API_URL: http://api:5001
       QUANTERM_LEDGER_URL: http://ledger:5004
+      QUANTERM_SECURE_COOKIES: ${QUANTERM_SECURE_COOKIES:-0}
     ports:
       - "127.0.0.1:${WEB_PORT:-3000}:3000"
     depends_on:
