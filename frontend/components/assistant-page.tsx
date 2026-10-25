@@ -89,8 +89,6 @@ export function AssistantPage() {
   return <div className="assistant-page">
     <div className="assistant-bar">
       <div className="assistant-title"><h1>Assistant</h1><span>Financial research over QuanTerm&apos;s data, with every figure checked</span></div>
-      <label className="assistant-focus">Focus<input aria-label="Focus ticker (optional)" value={symbol} pattern={SYMBOL_PATTERN} maxLength={22} placeholder="Ticker"
-        onChange={event => setSymbol(event.target.value.toUpperCase())} /></label>
       <AssistantSettings status={status} checking={checking} onRecheck={loadStatus}>
         <div className="assistant-index">
           <div><span className="section-label">Search index</span>
@@ -122,6 +120,8 @@ export function AssistantPage() {
       <form className="assistant-composer" onSubmit={(event: FormEvent) => { event.preventDefault(); void ask(input); }}>
         <RefPicker refs={refs} onChange={setRefs} disabled={busy} />
         <div className="assistant-input">
+          <input className="assistant-focus" aria-label="Focus ticker (optional)" title="Focus ticker (optional)" value={symbol} pattern={SYMBOL_PATTERN} maxLength={22} placeholder="Ticker"
+            disabled={busy} onChange={event => setSymbol(event.target.value.toUpperCase())} />
           <input aria-label="Message" value={input} maxLength={2000} disabled={busy} placeholder={ready ? (refs.length ? 'Ask about the attached work…' : 'Ask a question…') : 'Configure the LLM endpoint to start'} onChange={event => setInput(event.target.value)} />
           <button className="primary" type="submit" disabled={busy || (!input.trim() && !refs.length)}>{busy ? 'Working…' : 'Send'}</button>
         </div>
@@ -146,7 +146,7 @@ function AssistantSettings({ status, checking, onRecheck, children }: { status: 
     return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', close); };
   }, [open]);
   const ready = !!(status?.reachable && status?.chat_ready);
-  const state = !status ? (checking ? 'Checking…' : 'Unknown') : ready ? `Ready · ${status.chat_model}` : status.reachable ? 'Setup needed' : 'Offline';
+  const state = !status ? (checking ? 'Checking…' : 'Unknown') : ready ? 'Ready' : status.reachable ? 'Setup needed' : 'Offline';
   return <div className="assistant-settings" ref={box}>
     <span className={`assistant-state ${status ? (ready ? 'ok' : 'bad') : ''}`} title={state}><i aria-hidden="true" />{state}</span>
     <button type="button" className="icon-button" aria-label="Assistant settings" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)}><Icon name="settings" /></button>

@@ -569,8 +569,7 @@ ul.chips { list-style: none; margin: 0; padding: 0; }
 .assistant-title { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .assistant-title h1 { margin: 0; font-size: 16px; }
 .assistant-title span { font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.workspace .assistant-focus { display: flex; flex-direction: row; align-items: center; gap: 6px; margin: 0; font-size: 11px; color: var(--muted); }
-.workspace .assistant-focus input { width: 96px; margin: 0; height: 28px; font-family: var(--font-mono); }
+.workspace .assistant-input input.assistant-focus { flex: 0 0 96px; width: 96px; font-family: var(--font-mono); text-transform: uppercase; }
 .assistant-settings { position: relative; display: flex; align-items: center; gap: 10px; margin-left: auto; }
 .assistant-state { display: inline-flex; align-items: center; gap: 6px; max-width: 220px; font: 11px var(--font-mono); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .assistant-state i { width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--muted); }
