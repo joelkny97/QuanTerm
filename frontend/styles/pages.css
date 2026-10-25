@@ -258,3 +258,22 @@ ul.capability-chips { list-style: none; margin: 0; padding: 0; display: flex; fl
 .check-report li.bad b, .check-report li.bad span { color: var(--down); }
 .check-report small { color: var(--muted); font-size: 11px; }
 .traceback { margin: 6px 0 0; padding: 8px; background: var(--surface-2); border-radius: var(--radius-sm); font: 10px/1.5 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink-2); }
+
+/* Library → Manage objects */
+.object-kinds { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; }
+.object-kinds button { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 1px solid var(--line); border-radius: 14px; background: none; color: var(--ink); font-size: 12px; cursor: pointer; }
+.object-kinds button.active { border-color: var(--accent-text); color: var(--accent-text); font-weight: 600; }
+.object-kinds .count { font: 500 11px var(--font-mono); color: var(--muted); }
+.object-toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 14px; }
+.workspace .object-toolbar input[type="search"] { flex: 1 1 220px; min-width: 0; margin: 0; }
+.object-toolbar .danger:not(:disabled) { color: var(--down); }
+.objects-table td:first-child, .objects-table th:first-child { width: 28px; }
+.objects-table .inline-form input { min-width: 140px; }
+.objects-table tr.open td { background: var(--surface-2); }
+.objects-table .object-detail > td { padding: 0 0 8px; text-align: left; }
+.object-editor h3 { margin: 10px 0 4px; font-size: 12px; }
+.object-editor .inline-form { align-items: flex-end; }
+.compact-table td input { width: 100%; min-width: 70px; margin: 0; }
+.text-button.mono { font: 500 11px var(--font-mono); }
+.object-note { padding: 0 14px 12px; }
+.object-subhead { display: flex; align-items: baseline; gap: 12px; }

@@ -65,8 +65,8 @@ class ObjectStore:
             elif kind=='datasets':
                 if set(data)-{'name','symbol','rows','interval','source'}:raise ValueError('unknown dataset update fields')
                 result={**old,**validate_dataset({**old,**data},old['kind']),'updated_at':_now()}
-                db.execute('UPDATE datasets SET symbol=?,source=?,row_count=?,body=? WHERE id=?',
-                           (result['symbol'],result['source'],len(result['rows']),_pack(result),key))
+                db.execute('UPDATE datasets SET name=?,symbol=?,source=?,row_count=?,body=? WHERE id=?',
+                           (result.get('name'),result['symbol'],result['source'],len(result['rows']),_pack(result),key))
             elif kind=='portfolio-books':
                 if set(data)-{'name','cash'}:raise ValueError('update book name or cash only')
                 result={**old,'name':name(data.get('name',old['name'])),'updated_at':_now()}
@@ -82,7 +82,7 @@ class ObjectStore:
                 if kind=='portfolios':
                     db.execute('UPDATE portfolio_books SET name=?,body=? WHERE id=? AND owner_id=?',(result['name'],_pack(result),key,owner()))
                 else:
-                    db.execute(f'UPDATE {table} SET body=? WHERE id=? AND owner_id=?',(_pack(result),key,owner()))
+                    db.execute(f'UPDATE {table} SET name=?,body=? WHERE id=? AND owner_id=?',(result['name'],_pack(result),key,owner()))
         return result
 
     def delete(self, kind, key):

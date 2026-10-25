@@ -95,3 +95,21 @@ def test_postgres_sql_adapter_preserves_bindings_and_row_access():
     assert raw.last==('SELECT body FROM test WHERE id=%s',("a'; DELETE FROM test",))
     row=Record(body=b'bytes',id='abc')
     assert row[0]==row['body']==b'bytes'
+
+
+def test_renamed_records_show_their_names_in_lists_and_old_databases_are_backfilled(tmp_path):
+    import sqlite3
+    from quanterm.storage.research import _pack
+    path=str(tmp_path/'names.sqlite3')
+    with sqlite3.connect(path) as db:  # a dataset renamed before the name column existed: the name lived only in the body
+        db.execute('CREATE TABLE datasets (id TEXT PRIMARY KEY, symbol TEXT NOT NULL, source TEXT NOT NULL, kind TEXT NOT NULL, created_at TEXT NOT NULL, row_count INTEGER NOT NULL, body BLOB NOT NULL, owner_id TEXT)')
+        db.execute('INSERT INTO datasets VALUES (?,?,?,?,?,?,?,?)',('old1','AAA','imported','ohlcv','2026-01-01',4,_pack({'name':'Earlier name','rows':bars()}),'local'))
+    client=create_app(store=ResearchStore(path)).test_client()
+    assert client.get('/v1/datasets').json['datasets'][0]['name']=='Earlier name'
+    dataset=client.post('/v1/datasets',json={'symbol':'BBB','rows':bars()}).json['id']
+    client.post('/v1/backtests',json={'rows':bars(),'config':{'symbol':'AAA'}})
+    run=client.get('/v1/reports').json['reports'][0]['id']
+    assert client.patch('/v1/datasets/'+dataset,json={'name':'Renamed'}).status_code==200
+    assert client.patch('/v1/runs/'+run,json={'name':'My run'}).status_code==200
+    assert {d['id']:d['name'] for d in client.get('/v1/datasets').json['datasets']}[dataset]=='Renamed'
+    assert client.get('/v1/reports').json['reports'][0]['name']=='My run'

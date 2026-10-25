@@ -39,6 +39,7 @@ _Last updated: 2026-10-19 · branch `redesign/phase-1-shell` (not pushed, not me
 | 17 Users: normalized users/roles/permissions/sessions, owner_id on all saved work (market data shared), admin/developer/researcher/analyst, sign-in/sign-up/reset, page gating, avatar menu, Users & roles page, admin console + clean-slate reset | see git log | done (docs/users.md) |
 | 18 Data sources: one catalog + Settings → Data sources (encrypted keys, on/off, defaults per kind, connection test); new Polygon, Tiingo, Twelve Data, Finnhub, EODHD connectors; shared source picker on every data page; footer status and api_sources.yaml removed | see git log | done (docs/data-sources.md) |
 | 19 Flask-Admin console at /admin (users, roles, sessions; same sign-in, admins only, CSRF), Flask-Login for the signed-in user, Argon2id passwords with rehash-on-login | see git log | done (docs/users.md) |
+| 20 Library → Manage objects as tables: kind tabs with counts, search, select-all + bulk delete (also for paper-book instruments and pending orders), inline rename, expandable editors; `name` column on datasets/runs/order_books/paper_backtests so renames show in lists | see git log | done |
 
 Working tree was clean at handoff. Test status at `bf693fa`: backend 320 passed / 1 skipped;
 frontend unit 19/19; Playwright 31/31.

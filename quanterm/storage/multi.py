@@ -1,6 +1,6 @@
 """Atomic SQLite storage for manually managed multi-instrument paper books."""
 from quanterm.portfolio.multi import new_book, apply_action, value_book
-from .research import _pack, _unpack
+from .research import _pack, _unpack, ensure_name_column
 from quanterm.auth.context import owner
 
 
@@ -13,6 +13,7 @@ class MultiBookStore:
             from quanterm.auth import ownership
             ownership.ensure(store, db, 'paper_backtests')
             ownership.ensure(store, db, 'multi_books')
+            ensure_name_column(store, db, 'paper_backtests')
 
     def list(self):
         with self.store.connect() as db:

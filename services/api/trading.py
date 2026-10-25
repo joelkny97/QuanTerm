@@ -130,7 +130,7 @@ def trading_routes(store, hub):
     @api.get('/v1/paper-runs')
     def all_reports():
         with store.connect() as db:
-            rows=[dict(row) for row in db.execute('SELECT id,book_id,strategy,created_at FROM paper_backtests WHERE owner_id=? ORDER BY created_at DESC LIMIT 200', (owner(),))]
+            rows=[dict(row) for row in db.execute('SELECT id,name,book_id,strategy,created_at FROM paper_backtests WHERE owner_id=? ORDER BY created_at DESC LIMIT 200', (owner(),))]
         return jsonify(reports=rows)
 
     @api.route('/v1/portfolio-books/<key>/<component>/<item_id>', methods=['PATCH','DELETE'])

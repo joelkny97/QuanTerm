@@ -25,6 +25,19 @@ def _unpack(value: bytes) -> Any:
     return json.loads(zlib.decompress(value))
 
 
+
+def ensure_name_column(store: Any, db: Any, table: str) -> None:
+    """A display ``name`` column for records renamed in Library → Manage objects, so lists need not unpack bodies.
+    Added once to older databases and filled from names already saved in the bodies."""
+    from quanterm.auth.ownership import _columns
+    if 'name' in _columns(db, store, table):
+        return
+    db.execute(f'ALTER TABLE {table} ADD COLUMN name TEXT')
+    for key, body in db.execute(f'SELECT id, body FROM {table}').fetchall():
+        label = _unpack(body).get('name')
+        if isinstance(label, str) and label.strip():
+            db.execute(f'UPDATE {table} SET name=? WHERE id=?', (label.strip()[:80], key))
+
 class ResearchStore:
     def __init__(self, path: str) -> None:
         self.postgres = str(path).startswith(('postgresql://', 'postgres://'))
@@ -47,6 +60,8 @@ class ResearchStore:
             for table in ('runs', 'portfolio_books', 'order_books', 'datasets'):
                 ownership.ensure(self, db, table)
             ownership.ensure_watchlist(self, db)
+            for table in ('datasets', 'runs', 'order_books'):
+                ensure_name_column(self, db, table)
 
     @contextmanager
     def connect(self) -> Iterator[sqlite3.Connection]:
@@ -121,13 +136,14 @@ class ResearchStore:
         key = uuid4().hex
         document = {**dataset, 'id': key, 'source': source, 'kind': kind}
         with self.connect() as db:
-            db.execute('INSERT INTO datasets (id, symbol, source, kind, created_at, row_count, body, owner_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-                       (key, str(dataset.get('symbol', 'MULTI')), source, kind, _now(), len(dataset['rows']), _pack(document), owner()))
+            db.execute('INSERT INTO datasets (id, symbol, source, kind, created_at, row_count, body, owner_id, name) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                       (key, str(dataset.get('symbol', 'MULTI')), source, kind, _now(), len(dataset['rows']), _pack(document), owner(),
+                        str(dataset['name']).strip()[:80] or None if isinstance(dataset.get('name'), str) else None))
         return key
 
     def datasets(self) -> list[Dict[str, Any]]:
         with self.connect() as db:
-            return [dict(row) for row in db.execute('SELECT id,symbol,source,kind,created_at,row_count FROM datasets WHERE owner_id=? ORDER BY created_at DESC LIMIT 200', (owner(),))]
+            return [dict(row) for row in db.execute('SELECT id,name,symbol,source,kind,created_at,row_count FROM datasets WHERE owner_id=? ORDER BY created_at DESC LIMIT 200', (owner(),))]
 
     def dataset(self, key: str) -> Optional[Dict[str, Any]]:
         with self.connect() as db:
@@ -150,7 +166,7 @@ class ResearchStore:
 
     def runs(self) -> list[Dict[str, Any]]:
         with self.connect() as db:
-            rows = [dict(row) for row in db.execute('SELECT id,symbol,strategy,created_at,metrics FROM runs WHERE owner_id=? ORDER BY created_at DESC LIMIT 200', (owner(),))]
+            rows = [dict(row) for row in db.execute('SELECT id,name,symbol,strategy,created_at,metrics FROM runs WHERE owner_id=? ORDER BY created_at DESC LIMIT 200', (owner(),))]
         for row in rows:
             row['metrics'] = json.loads(row['metrics'])
             row.update(status='succeeded', error=None, started_at=row['created_at'], completed_at=row['created_at'], persisted=True)
@@ -164,7 +180,7 @@ class ResearchStore:
     def books(self) -> Dict[str, Any]:
         with self.connect() as db:
             portfolios = [dict(row) for row in db.execute('SELECT id,run_id,name,symbol,created_at FROM portfolio_books WHERE owner_id=? ORDER BY created_at DESC LIMIT 200', (owner(),))]
-            orders = [dict(row) for row in db.execute('SELECT id,run_id,symbol,created_at FROM order_books WHERE owner_id=? ORDER BY created_at DESC LIMIT 200', (owner(),))]
+            orders = [dict(row) for row in db.execute('SELECT id,run_id,name,symbol,created_at FROM order_books WHERE owner_id=? ORDER BY created_at DESC LIMIT 200', (owner(),))]
         return {'portfolios': portfolios, 'orderbooks': orders}
 
     def book(self, key: str, kind: str) -> Optional[Dict[str, Any]]:
