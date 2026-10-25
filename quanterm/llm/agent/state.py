@@ -17,8 +17,13 @@ class Fact(TypedDict, total=False):
     source: Dict[str, Any]  # {"tool": ..., "args": {...}}
 
 
-def merge_facts(left: List[Fact], right: List[Fact]) -> List[Fact]:
+# Per-turn channels reset when a new turn passes None: with a checkpointer, a thread's earlier turn is still in the state,
+# and values passed in go through these reducers like any node update.
+def merge_facts(left: Optional[List[Fact]], right: Optional[List[Fact]]) -> List[Fact]:
     """Ledger reducer: specialists append facts; a figure already present for the same key and period is kept once."""
+    if right is None:
+        return []
+    left = left or []
     seen = {(fact['key'], fact.get('period')) for fact in left}
     out = list(left)
     for fact in right or []:
@@ -29,8 +34,12 @@ def merge_facts(left: List[Fact], right: List[Fact]) -> List[Fact]:
     return out
 
 
-def merge_dict(left: Dict[str, Any], right: Dict[str, Any]) -> Dict[str, Any]:
-    return {**(left or {}), **(right or {})}
+def merge_dict(left: Optional[Dict[str, Any]], right: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    return {} if right is None else {**(left or {}), **right}
+
+
+def add(left: Optional[List[Any]], right: Optional[List[Any]]) -> List[Any]:
+    return [] if right is None else (left or []) + list(right)
 
 
 class Assignment(TypedDict, total=False):
@@ -41,6 +50,7 @@ class Assignment(TypedDict, total=False):
     refs: List[Dict[str, Any]]
     checklist: List[Dict[str, Any]]
     intent: str
+    team: List[str]                 # every specialist in this plan
 
 
 class SpecialistState(TypedDict, total=False):
@@ -71,13 +81,13 @@ class OrchestratorState(TypedDict, total=False):
     cited: List[str]
     ledger: Annotated[List[Fact], merge_facts]
     data: Annotated[Dict[str, Any], merge_dict]    # raw gathered data by name (kept for the UI and templates)
-    findings: Annotated[List[Dict[str, Any]], operator.add]
-    sources: Annotated[List[Dict[str, Any]], operator.add]
+    findings: Annotated[List[Dict[str, Any]], add]
+    sources: Annotated[List[Dict[str, Any]], add]
     errors: Annotated[Dict[str, str], merge_dict]
-    tool_calls: Annotated[List[Dict[str, Any]], operator.add]
+    tool_calls: Annotated[List[Dict[str, Any]], add]
     answer: str
     unsupported: List[str]
     issues: List[str]
     revisions: int
     guard: Dict[str, Any]
-    trace: Annotated[List[Dict[str, Any]], operator.add]
+    trace: Annotated[List[Dict[str, Any]], add]

@@ -14,7 +14,7 @@ from typing import Any, Dict, List
 OWNED_TABLES: List[str] = [
     'runs', 'portfolio_books', 'order_books', 'datasets', 'tickers', 'multi_books', 'paper_backtests', 'research_sessions',
     'research_results', 'strategy_definitions', 'models', 'forecast_runs', 'armed_strategies', 'live_signals', 'balance_sheets',
-    'balance_snapshots', 'notebooks', 'notebook_runtimes', 'jobs', 'llm_feedback',
+    'balance_snapshots', 'notebooks', 'notebook_runtimes', 'jobs', 'llm_feedback', 'llm_turns', 'llm_threads',
 ]
 SHARED_TABLES: List[str] = ['quotes', 'bars', 'coverage', 'documents', 'news_items', 'news_mentions', 'news_fetches', 'options_metrics',
                             'llm_embeddings', 'live_chart_history', 'settings']
@@ -98,7 +98,7 @@ def delete_owned(store: Any, user_id: str) -> Dict[str, int]:
     deleted: Dict[str, int] = {}
     order = ['live_signals', 'armed_strategies', 'balance_snapshots', 'balance_sheets', 'portfolio_books', 'order_books', 'runs', 'multi_books',
              'paper_backtests', 'research_results', 'research_sessions', 'strategy_definitions', 'forecast_runs', 'datasets', 'tickers',
-             'notebooks', 'notebook_runtimes', 'jobs', 'llm_feedback', 'models']
+             'notebooks', 'notebook_runtimes', 'jobs', 'llm_feedback', 'llm_turns', 'llm_threads', 'models']
     with store.connect() as db:
         if _exists(db, store, 'models') and 'owner_id' in _columns(db, store, 'models'):
             for (key,) in db.execute('SELECT id FROM models WHERE owner_id=?', (user_id,)).fetchall():
@@ -108,6 +108,9 @@ def delete_owned(store: Any, user_id: str) -> Dict[str, int]:
                         path.unlink()
                 except ValueError:
                     pass
+        if _exists(db, store, 'llm_threads'):  # the assistant's checkpoints are keyed by thread, not owner
+            from quanterm.llm.agent.memory import delete_checkpoints
+            delete_checkpoints(db, store, [row[0] for row in db.execute('SELECT id FROM llm_threads WHERE owner_id=?', (user_id,)).fetchall()])
         for table in order:
             if _exists(db, store, table) and 'owner_id' in _columns(db, store, table):
                 cursor = db.execute(f'DELETE FROM {table} WHERE owner_id=?', (user_id,))

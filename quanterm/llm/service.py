@@ -45,8 +45,14 @@ class LlmService:
         """The orchestrated assistant (agent/graph.py), built once; retrieval is best-effort (an empty index or a down embedder just means no documents)."""
         if self._analyst is None:
             from .agent.graph import Orchestrator
+            try:
+                from .agent.memory import checkpointer
+                saver = checkpointer(self.store)
+            except ImportError:
+                saver = None  # conversations need langgraph-checkpoint-sqlite (or -postgres); single questions still work
             self._analyst = Orchestrator(self.store, self.llm, profile=self.config.profile, retrieve=lambda query, k: self.search(query, k=k),
-                                         tracer=self.tracer(), trace_meta={'provider': self.config.provider, 'model': self.config.chat_model})
+                                         tracer=self.tracer(), trace_meta={'provider': self.config.provider, 'model': self.config.chat_model},
+                                         checkpointer=saver)
         return self._analyst
 
     def tracer(self) -> Any:

@@ -201,11 +201,21 @@ def needed(intent: str, question: str, *, has_symbol: bool, retrieval: bool) -> 
 
 
 # Gap-filling (capable profile) -------------------------------------------------------------------
+# The specialist whose gathering already covers a tool's data for the question's tickers.
+TOOL_OWNER = {'get_valuation': 'valuation', 'compare_stocks': 'valuation', 'get_price_history': 'price', 'get_fundamentals': 'fundamentals',
+              'get_news': 'news', 'get_events': 'news', 'get_options_metrics': 'options', 'lookup_entity': 'entity'}
+
+
 def off_path(request: Dict[str, Any], a: Assignment, gathered: Dict[str, Any]) -> Optional[str]:
-    """Tool calls that would take the answer off the question's path: data already gathered, or dates outside the window."""
+    """Tool calls that would take the answer off the question's path: data already gathered (here or by another specialist
+    in the same plan), or dates outside the window being explained."""
     name, args = request['name'], request['args'] if isinstance(request['args'], dict) else {}
     symbol = str(args.get('symbol') or '').upper()
     own = symbol in (a.get('symbols') or [])
+    owner = TOOL_OWNER.get(name)
+    if owner and owner != a.get('specialist') and owner in (a.get('team') or []) and (own or name == 'compare_stocks') \
+            and not (name in ('get_price_history', 'get_events') and (args.get('start') or args.get('end'))):
+        return f'already gathered by the {TITLES[owner].lower()} specialist; use the data you have'
     already = {'compare_stocks': 'comparison' in gathered, 'get_valuation': own and 'valuation' in gathered, 'get_news': own and 'news_summary' in gathered,
                'get_price_history': own and 'prices' in gathered and not args.get('start') and args.get('period') in (None, '1y')}
     if already.get(name):

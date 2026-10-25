@@ -23,7 +23,7 @@ from quanterm.core.instruments import validate_symbol
 
 from .. import guardrails, references
 from . import ledger, planner, verifier, writer
-from .router import LABELS, MOVE_WORDS, choose_intent, find_symbols, find_window
+from .router import LABELS, MOVE_WORDS, choose_intent, find_symbols, find_window, resolve_followup
 from .specialists import NAMES, TITLES, Deps, _text, build, needed, resolve_refs
 from .state import OrchestratorState
 
@@ -48,7 +48,9 @@ class Orchestrator:
         self.profile = profile
         self.tracer, self.trace_meta = tracer, dict(trace_meta or {})
         self.subgraphs = {name: build(name, self.deps) for name in NAMES}
-        self.graph = self._build(checkpointer)
+        self.graph = self._build()
+        self.threaded = self._build(checkpointer) if checkpointer is not None else None
+        self.checkpointer = checkpointer
 
     def _ask(self, prompt: str) -> str:
         return _text(self.deps.llm().invoke([('system', writer.SYSTEM), ('human', prompt)]))
@@ -57,8 +59,10 @@ class Orchestrator:
     def route(self, state: OrchestratorState) -> Dict[str, Any]:
         started = time.monotonic()
         question = state['question']
-        symbols = find_symbols(question) or ([state['symbol']] if state.get('symbol') else [])
-        wanted = (state.get('refs') or []) + references.find(question)
+        context = state.get('context') or {}
+        follow = resolve_followup(question, context, symbol=state.get('symbol'))
+        symbols = follow['symbols']
+        wanted = (state.get('refs') or []) + references.find(question) + follow['refs']
         verdict = guardrails.check_input(question, has_context=bool(symbols or wanted))
         if not verdict.allowed:
             return {'intent': 'refuse', 'answer': verdict.message, 'guard': {'input': verdict.category}, 'symbols': [], 'refs': [], 'revisions': 0,
@@ -66,19 +70,19 @@ class Orchestrator:
         refs, errors = resolve_refs(self.deps.store, wanted, fetch=self.deps.fetch, limit=MAX_REFS)
         if not symbols:
             symbols = [ref.get('symbol') or ref.get('subject') for ref in refs if ref.get('symbol') or ref.get('subject')][:1]
-        intent = choose_intent(question, refs=refs, symbols=symbols, requested=state.get('mode'))
+        intent = choose_intent(question, refs=refs, symbols=symbols, requested=state.get('mode') or follow['intent'])
         if intent == 'research' and not refs:
             intent = 'price_move' if MOVE_WORDS.search(question) else 'financials'
             errors['research'] = 'no saved run, session, model or result was referenced'
         if intent == 'compare' and len(symbols) < 2:
             intent = 'lookup'
-        window = find_window(question, self.deps.today)
+        window = follow['window'] or find_window(question, self.deps.today)
         update: Dict[str, Any] = {'intent': intent, 'symbols': symbols, 'symbol': symbols[0] if symbols else None, 'refs': refs, 'window': window,
                                   'errors': errors, 'revisions': 0, 'guard': {'input': 'ok'}}
         if intent not in ('calculate', 'research') and not symbols:
             update.update(intent='clarify', answer='Which ticker do you mean? Name one, e.g. $AAPL, set a focus ticker, or attach a saved run, session or model.')
         detail = LABELS[update['intent']] + (f" · {', '.join(symbols)}" if symbols else '') + (f" · {', '.join(ref['title'] for ref in refs)}" if refs else '') \
-            + (f" · {window['label']}" if update['intent'] == 'price_move' else '')
+            + (f" · {window['label']}" if update['intent'] == 'price_move' else '') + (f" · {follow['note']}" if follow['note'] else '')
         return {**update, 'trace': [{'node': 'route', 'detail': detail, 'ms': _ms(started)}]}
 
     def calculate(self, state: OrchestratorState) -> Dict[str, Any]:
@@ -99,7 +103,7 @@ class Orchestrator:
         steps = planner.checklist(intent, state.get('refs') or [])
         names = needed(intent, question, has_symbol=bool(symbols), retrieval=self.deps.retrieve is not None)
         assignments = [{'specialist': name, 'question': question, 'symbols': symbols, 'window': state.get('window') or {}, 'refs': state.get('refs') or [],
-                        'intent': intent, 'checklist': [step for step in steps if step['specialist'] == name]} for name in names]
+                        'intent': intent, 'team': names, 'checklist': [step for step in steps if step['specialist'] == name]} for name in names]
         detail = ' ∥ '.join(TITLES[name] for name in names) + (f" · steps: {' → '.join(step['title'] for step in steps)}" if steps else '')
         return {'plan': assignments, 'steps': steps, 'trace': [{'node': 'plan', 'detail': detail, 'ms': 0}]}
 
@@ -162,7 +166,19 @@ class Orchestrator:
     def revise(self, state: OrchestratorState) -> Dict[str, Any]:
         return {'revisions': state.get('revisions', 0) + 1, 'trace': [{'node': 'revise', 'detail': 'sent back to fix: ' + '; '.join(state.get('issues') or []), 'ms': 0}]}
 
+    @staticmethod
+    def _context(state: OrchestratorState) -> Dict[str, Any]:
+        """What the next turn of the thread may refer back to."""
+        return {'symbols': state.get('symbols') or [], 'intent': state.get('intent'), 'window': state.get('window'), 'question': state['question'],
+                'refs': [{'kind': ref['kind'], 'id': ref['id'], 'title': ref.get('title')} for ref in state.get('refs') or []]}
+
     def finalize(self, state: OrchestratorState) -> Dict[str, Any]:
+        out = self._finalize(state)
+        if state.get('intent') not in ('refuse', 'clarify'):
+            out['context'] = self._context(state)
+        return out
+
+    def _finalize(self, state: OrchestratorState) -> Dict[str, Any]:
         guard = dict(state.get('guard') or {})
         if state.get('intent') in ('refuse', 'clarify'):
             return {'trace': [{'node': 'finalize', 'detail': 'fixed response, no model call', 'ms': 0}]}
@@ -209,19 +225,26 @@ class Orchestrator:
     def initial(self, question: str, *, symbol: Optional[str] = None, mode: Optional[str] = None, refs: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
         return {'question': question, 'turn_id': uuid4().hex, 'symbol': validate_symbol(symbol) if symbol else None, 'mode': mode, 'refs': refs or [],
                 # Per-turn values reset explicitly: with a checkpointer, a thread's previous turn is still in the state.
-                'ledger': [], 'facts': [], 'findings': [], 'sources': [], 'tool_calls': [], 'trace': [], 'data': {}, 'errors': {}, 'issues': [], 'unsupported': [],
+                'ledger': None, 'facts': [], 'findings': None, 'sources': None, 'tool_calls': None, 'trace': None, 'data': None, 'errors': None, 'issues': [], 'unsupported': [],
                 'answer': '', 'direct': False, 'steps': [], 'plan': [], 'cited': [], 'revisions': 0, 'guard': {}}
 
     def run(self, question: str, *, symbol: Optional[str] = None, mode: Optional[str] = None, refs: Optional[List[Dict[str, Any]]] = None,
-            on_update: Callable[[Dict[str, Any]], None] = lambda _: None, config: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+            on_update: Callable[[Dict[str, Any]], None] = lambda _: None, config: Optional[Dict[str, Any]] = None,
+            thread_id: Optional[str] = None) -> Dict[str, Any]:
+        """One turn. With ``thread_id`` (and a checkpointer) the thread's earlier turns are the context for follow-ups."""
         state = self.initial(question, symbol=symbol, mode=mode, refs=refs)
         final: Dict[str, Any] = dict(state)
-        traced = self._traced(state, session_id=(config or {}).get('configurable', {}).get('thread_id'))
+        graph = self.graph
+        if thread_id:
+            if self.threaded is None:
+                raise ValueError('conversations need a checkpointer')
+            graph, config = self.threaded, {**(config or {}), 'configurable': {**(config or {}).get('configurable', {}), 'thread_id': thread_id}}
+        traced = self._traced(state, session_id=thread_id or (config or {}).get('configurable', {}).get('thread_id'))
         run_config = {'recursion_limit': 60, **(config or {})}
         if traced:
             run_config = {**run_config, 'callbacks': traced.config['callbacks'], 'run_name': traced.config['run_name'],
                           'metadata': {**run_config.get('metadata', {}), **traced.config['metadata']}}
-        for update in self.graph.stream(state, stream_mode='updates', config=run_config):
+        for update in graph.stream(state, stream_mode='updates', config=run_config):
             for _, change in update.items():
                 apply(final, change or {})
             on_update(view(final))

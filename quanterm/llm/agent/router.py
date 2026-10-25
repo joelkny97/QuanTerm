@@ -94,3 +94,51 @@ def choose_intent(question: str, *, refs: List[Any], symbols: List[str], request
 
 LABELS = {'lookup': 'quick answer', 'compare': 'comparison', 'news': 'news', 'calculate': 'calculation', 'financials': 'financial analysis',
           'price_move': 'price move', 'research': 'saved research review', 'refuse': 'out of scope', 'clarify': 'needs a ticker'}
+
+
+# Follow-ups within a conversation (code, not the model) ----------------------------------------------------------------
+FOLLOW_UP = re.compile(r'^\s*(and|what\s+about|how\s+about|same\s+for|now|also|then)\b', re.I)
+PRONOUN = re.compile(r"\b(it|its|it's|that|this|them|they|their|those|these|the\s+stock|the\s+company|the\s+same|both)\b", re.I)
+REF_PRONOUN = re.compile(r'\b(the|that|this|my)\s+(run|backtest|session|model|forecast|result|strategy)\b', re.I)
+COMPARE_WORDS = re.compile(r'\b(compare[ds]?|versus|vs\.?|against)\b', re.I)
+REPEATABLE = ('lookup', 'financials', 'price_move', 'news')
+
+
+def resolve_followup(question: str, context: Dict[str, Any], *, symbol: Optional[str] = None) -> Dict[str, Any]:
+    """Tickers, intent, window and saved work for a question, using the thread's previous turn when the question refers back.
+
+    - "and MSFT?" / "what about MSFT" (short): the previous intent (and window) for the new ticker.
+    - No ticker but "it", "its", "them"…, or a short follow-up: the previous tickers (and window for "why that drop?").
+    - "compare it with AMD": the previous ticker plus the new one.
+    - "that run" / "the backtest": the saved work attached before.
+    The page's focus ticker wins over the conversation; tickers in the question win over both.
+    """
+    found = find_symbols(question)
+    out: Dict[str, Any] = {'symbols': found or ([symbol] if symbol else []), 'intent': None, 'window': None, 'refs': [], 'note': ''}
+    if not context:
+        return out
+    previous = [item for item in context.get('symbols') or [] if item]
+    explicit_window = find_window(question)['label'] != 'the last month' or 'month' in question.lower()
+    from .. import references
+    if REF_PRONOUN.search(question) and context.get('refs') and not references.find(question):
+        out['refs'] = [{'kind': ref['kind'], 'id': ref['id']} for ref in context['refs']]
+        out['note'] = 'saved work from earlier: ' + ', '.join(ref.get('title') or ref['id'][:8] for ref in context['refs'])
+    if found:
+        if COMPARE_WORDS.search(question) and PRONOUN.search(question) and previous:
+            out['symbols'] = list(dict.fromkeys(previous + found))[:MAX_SYMBOLS]
+            out['note'] = f"compared with {', '.join(previous)} from earlier"
+        elif FOLLOW_UP.search(question) and len(question.split()) <= 6 and context.get('intent') in REPEATABLE:
+            out['intent'] = context['intent']
+            if context['intent'] == 'price_move' and not explicit_window:
+                out['window'] = context.get('window')
+            out['note'] = f"follow-up: the same {LABELS[context['intent']]} for {', '.join(found)}"
+        return out
+    if symbol or not previous:
+        return out
+    short = len(question.split()) <= 6
+    if PRONOUN.search(question) or FOLLOW_UP.search(question) or short:
+        out['symbols'] = previous if context.get('intent') == 'compare' else previous[:1]
+        if MOVE_WORDS.search(question) and context.get('window') and not explicit_window:
+            out['window'] = context['window']
+        out['note'] = (out['note'] + '; ' if out['note'] else '') + f"{', '.join(out['symbols'])} from the earlier question"
+    return out

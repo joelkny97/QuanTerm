@@ -140,7 +140,7 @@ def test_capable_profile_writes_cited_step_notes_and_fills_gaps_with_bounded_too
     out = orchestrator(store, llm, profile='capable').run('Analyze the financials of $AAPL')
     calls = sorted((call['tool'], call['ok'], call.get('error', '')[:20]) for call in out['tool_calls'])
     assert len(out['tool_calls']) == 3, 'one call per specialist at most'
-    assert ('shell', False, 'unknown tool; availa') in calls and ('get_valuation', False, 'already gathered; us') in calls and ('calculate', True, '') in calls
+    assert ('shell', False, 'unknown tool; availa') in calls and ('get_valuation', False, 'already gathered') in [c[:2] + (c[2][:16],) for c in calls] and ('calculate', True, '') in calls
     assert [note['step'] for note in out['notes']] == ['Growth', 'Profitability and cash', 'Balance sheet', 'Valuation against the numbers']
     assert all('4321.5%' not in note['text'] or '[unverified]' in note['text'] for note in out['notes']), 'notes are checked before the writer sees them'
     assert any(fact['specialist'] == 'tools' and fact['key'].startswith('tool.calculate') for fact in out['ledger'])
