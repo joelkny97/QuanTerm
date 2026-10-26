@@ -34,3 +34,10 @@ def isolated_research_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Non
 def single_user_mode(monkeypatch: pytest.MonkeyPatch) -> None:
     """Most tests exercise features, not sign-in: they run as the built-in local user. tests/test_users.py turns auth on."""
     monkeypatch.setenv('QUANTERM_AUTH', 'off')
+
+
+@pytest.fixture(autouse=True)
+def offline_ticker_list(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The assistant reads lowercase tickers against the SEC list; tests use a small fixed list instead of the network."""
+    from quanterm.llm.agent import router
+    monkeypatch.setattr(router, '_known', {'AAPL', 'MSFT', 'TTWO', 'NVDA', 'AMD', 'ALL', 'NOW'})

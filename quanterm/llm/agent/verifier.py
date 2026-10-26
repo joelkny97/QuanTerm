@@ -44,5 +44,5 @@ def clean_note(text: str, facts: List[Fact]) -> str:
     checked = verify(text, facts)
     text = add_citations(text or '', checked['report']['citable'])
     for figure in checked['unsupported']:
-        text = re.sub(r'(?<![\w.])' + re.escape(figure) + r'(?![\w])', '[unverified]', text)
+        text = re.sub(r'(?<![\w.,\d])' + re.escape(figure) + r'(?![\w]|[.,]\d)', '[unverified]', text)
     return text.strip()

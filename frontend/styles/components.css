@@ -627,12 +627,22 @@ ul.chips { list-style: none; margin: 0; padding: 0; }
   .conversation-actions { opacity: 1; }
 }
 
-.confidence { margin-top: 4px; }
-.confidence.high { color: var(--up); }
-.confidence.medium { color: var(--warn, var(--accent-text)); }
-.confidence.low { color: var(--down); }
+.answer-confidence { margin-top: 4px; }
+.answer-confidence.high { color: var(--up); }
+.answer-confidence.medium { color: var(--warn, var(--accent-text)); }
+.answer-confidence.low { color: var(--down); }
 .analysis-drafts { margin-top: 8px; }
 .analysis-drafts summary { cursor: pointer; font-size: 11px; color: var(--link); }
 .analysis-draft { margin: 8px 0; padding: 6px 10px; border-left: 2px solid var(--line); }
 .analysis-calcs { margin: 6px 0 0; padding-left: 16px; font-size: 11px; color: var(--ink-2); }
 .analysis-calcs code { font: 11px var(--font-mono); }
+
+.assistant-answer { display: flex; flex-direction: column; gap: 6px; }
+.assistant-answer h4 { margin: 8px 0 0; font-size: 12px; text-transform: uppercase; letter-spacing: .5px; color: var(--ink-2); }
+.assistant-answer ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 3px; }
+.assistant-answer li { font-size: 13px; color: var(--ink); line-height: 1.45; }
+.answer-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.answer-table th { text-align: left; font-size: 10.5px; text-transform: uppercase; letter-spacing: .4px; color: var(--muted); padding: 4px 8px; border-bottom: 1px solid var(--line); }
+.answer-table td { padding: 5px 8px; border-bottom: 1px solid var(--line); color: var(--ink); vertical-align: top; font-family: var(--font-ui); text-align: left; white-space: normal; }
+.answer-table th { font-family: var(--font-ui); }
+.answer-table td:nth-child(3) { color: var(--ink-2); }

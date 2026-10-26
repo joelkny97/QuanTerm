@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type ReactNode } from 'react';
 import { api } from '../lib/api';
-import { describeFact, factLink, isComputed, linkFigures, shortRef, stepStates, type AnalysisTask, type Fact, type SavedRef } from '../lib/llm';
+import { answerBlocks, describeFact, factLink, isComputed, linkFigures, shortRef, stepStates, type AnalysisTask, type Fact, type SavedRef } from '../lib/llm';
 
 const NODE_LABELS: Record<string, string> = {
   route: 'Understand the question', gather: 'Gather data', gap_fill: 'Fill a gap', merge: 'Number the evidence', note: 'Step note', draft: 'Draft an interpretation', compare: 'Compare the drafts', write: 'Write the answer', plan: 'Plan', consult: 'Check for missing data', tool: 'Tool call', calculate: 'Calculate', synthesize: 'Write the answer',
@@ -58,10 +58,25 @@ export function RefPicker({ refs, onChange, disabled }: { refs: AttachedRef[]; o
   </div>;
 }
 
-/** Answer text where each cited figure is a link to the data behind it; hovering or focusing it shows the exact fact. */
+/** An answer with its structure (headings, bullets, tables) and every cited figure as a link to its data. */
 export function CitedText({ text, facts }: { text: string; facts?: Fact[] }) {
+  const blocks = answerBlocks(text);
+  return <div className="assistant-answer">{blocks.map((block, index) => block.kind === 'heading' ? <h4 key={index}><Inline text={block.text} facts={facts} /></h4>
+    : block.kind === 'list' ? <ul key={index}>{block.items.map((item, at) => <li key={at}><Inline text={item} facts={facts} /></li>)}</ul>
+    : block.kind === 'table' ? <div key={index} className="table-scroll"><table className="answer-table"><thead><tr>{block.header.map((cell, at) => <th key={at}>{cell}</th>)}</tr></thead>
+        <tbody>{block.rows.map((row, at) => <tr key={at}>{row.map((cell, column) => <td key={column}><Inline text={cell} facts={facts} /></td>)}</tr>)}</tbody></table></div>
+    : <p key={index} className="assistant-text"><Inline text={block.text} facts={facts} /></p>)}</div>;
+}
+
+/** Bold (**…**) and cited figures inside a line of an answer. */
+function Inline({ text, facts }: { text: string; facts?: Fact[] }) {
+  return <>{text.split(/(\*\*[^*]+\*\*)/).map((part, index) => /^\*\*[^*]+\*\*$/.test(part)
+    ? <strong key={index}><Figures text={part.slice(2, -2)} facts={facts} /></strong> : <Figures key={index} text={part} facts={facts} />)}</>;
+}
+
+function Figures({ text, facts }: { text: string; facts?: Fact[] }) {
   const byId = new Map((facts ?? []).map(fact => [fact.id, fact]));
-  return <p className="assistant-text">{linkFigures(text).map((segment, index) => {
+  return <>{linkFigures(text).map((segment, index) => {
     if ('text' in segment) return <span key={index}>{segment.text}</span>;
     const cited = ('figure' in segment ? segment.ids : segment.source).map(id => byId.get(id)).filter((fact): fact is Fact => !!fact);
     if (!cited.length) return <span key={index}>{'figure' in segment ? segment.figure : ''}</span>;
@@ -76,7 +91,7 @@ export function CitedText({ text, facts }: { text: string; facts?: Fact[] }) {
     return <span key={index} className="figure">{href
       ? <a className={className} href={href} target="_blank" rel="noreferrer" aria-label={`${label}: ${describe}`}>{label}</a>
       : <button type="button" className={className} aria-label={`${label}: ${describe}`}>{label}</button>}{pop}</span>;
-  })}</p>;
+  })}</>;
 }
 
 /** One assistant reply: the answer with its citations, its checks and sources, how it was reached, and (``children``) what can be done with it. */
@@ -102,7 +117,7 @@ export function AnalysisTurn({ task, children }: { task: Omit<AnalysisTask, 'sta
     {task.sources?.length > 0 && <div className="news-tags wrap assistant-sources">{task.sources.map(source => source.url
       ? <a key={source.n} className="chip" href={source.url} target="_blank" rel="noreferrer">[{source.n}] {source.source || 'source'}: {(source.title || '').slice(0, 48)}</a>
       : <span key={source.n} className="chip">[{source.n}] {(source.title || '').slice(0, 48)}</span>)}</div>}
-    {task.confidence && !running && <p className={`fineprint confidence ${task.confidence.level}`} role="status">
+    {task.confidence && !running && <p className={`fineprint answer-confidence ${task.confidence.level}`} role="status">
       Confidence {task.confidence.level}: {task.confidence.drafts} draft{task.confidence.drafts === 1 ? '' : 's'} compared, {Math.round(task.confidence.agreement * 100)}% overlap in the facts they rely on
       {task.confidence.shared_facts.length ? `, ${task.confidence.shared_facts.length} used by all` : ''}{(task.calculations ?? []).filter(item => item.ok && !item.reused).length
         ? `; ${(task.calculations ?? []).filter(item => item.ok && !item.reused).length} figure(s) calculated by QuanTerm` : ''}.</p>}

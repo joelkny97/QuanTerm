@@ -126,6 +126,17 @@ default 0.7): what the facts imply together, what explains what, how things comp
 
 `QUANTERM_LLM_DRAFTS` sets the number of drafts (0 turns the stage off: one call writes the answer).
 
+### Company health answers
+
+Questions about a company's fundamentals or health ("ttwo fundamentals and company health", "how healthy is KO") get a
+sectioned answer: a one-line verdict, a **Key metrics** table, then *Balance sheet & cash flow*, *Growth & profitability*,
+*Risks & trade-offs* and what is uncertain.
+
+- **The table is built in code**, not by the model. It covers revenue and growth, net income and margin, gross and operating margins, free cash flow, cash conversion, cash against debt, the debt trend, leverage, liquidity (current ratio, working capital), valuation and the share price. Each value is a cited fact, and the "What it says" column comes from fixed rules (for example a current ratio under 1 is "Tight liquidity", falling long-term debt is "Deleveraging").
+- **Health metrics are computed in code** from SEC statements: current ratio, working capital, long-term debt and liabilities change, debt to equity, free-cash-flow margin and cash conversion.
+- **Only QuanTerm's data.** Upcoming launches, analyst consensus or company plans appear only when they are in QuanTerm's news and events; otherwise the answer names them as uncertain instead of filling them in.
+- **Lowercase tickers** like "ttwo" are recognised when they are on the SEC ticker list and are not common English words.
+
 ### Analysis steps
 
 The steps are the outline the drafts work through. Each step's facts come from the specialist named.

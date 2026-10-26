@@ -15,6 +15,7 @@ MAX_SYMBOLS = 6
 MOVE_WORDS = re.compile(r'\b(why|move[sd]?|moving|drop(?:ped|s)?|fell|fall(?:ing|s)?|plunge[sd]?|crash(?:ed)?|sell-?off|rall(?:y|ied|ies)|jump(?:ed|s)?|'
                         r'surge[sd]?|soar(?:ed|s)?|spike[sd]?|tank(?:ed|s)?|slump(?:ed|s)?|price action)\b', re.I)
 ANALYSIS_WORDS = re.compile(r'\b(explain|analy[sz]e|analysis|review|assess|evaluate|break\s*down|deep\s*dive|how\s+healthy|any\s+good|strengths?|'
+                            r'health|healthy|fundamentals|fundamental\s+analysis|solvency|liquidity|financial\s+(?:position|strength|condition|standing)|'
                             r'weakness(es)?|outlook|what\s+drove|story|step\s+by\s+step|thorough)\b', re.I)
 NEWS_WORDS = re.compile(r'\b(news|headlines?|sentiment|latest|what(\'s|\s+is)\s+happening|announce[ds]?|rumou?rs?|social|reddit|stocktwits|press)\b', re.I)
 FUND_WORDS = re.compile(r'\b(revenue|sales|earnings|eps|income|profit|margins?|cash\s*flow|capex|debt|balance\s+sheet|financials?|fundamentals?|'
@@ -40,7 +41,42 @@ def find_symbols(question: str) -> List[str]:
             continue
         if symbol not in out:
             out.append(symbol)
-    return out[:MAX_SYMBOLS]
+    return out[:MAX_SYMBOLS] or lowercase_symbols(question)
+
+
+# Common English words that are also tickers: never read as a ticker when written in lowercase.
+COMMON = set("""a i am an and are as at be big by can car cat do dog eat for fun go good has he how if in is it its key low lot man me
+my new no not now of off oil on one or our out own pay run see she so sun the to too two up us was way we who why win yes you all any
+app art bit box buy cash city cost day dear deep easy edge else ever fast fit flow free gain gold grow hold home hope huge idea info
+item just keep kind last life like live long love main make many meet more most move much must name near need next nice note okay
+once only open over part past peak plan play plus post rare real rest rich ride rise safe sale same save sell send ship shop show
+sign site size slow soon star stay step stop sure take talk tech tell term than that them then they this time tool tree true turn
+type unit used very view wait want well what when will wish with word work year your about above after again also back been best
+both call came come could each even find from give good have here high into know look made make most much only other over said should
+some such than their there these thing think those under very want were which while would company stock stocks shares price health
+fundamentals financial financials""".split())
+_known: Optional[set] = None
+
+
+def known_tickers() -> set:
+    """US tickers from the SEC list (cached for a week); empty when SEC is not configured or unreachable."""
+    global _known
+    if _known is None:
+        try:
+            from quanterm.fundamentals.sec import SecClient
+            _known = set(SecClient().tickers())
+        except Exception:
+            _known = set()
+    return _known
+
+
+def lowercase_symbols(question: str) -> List[str]:
+    """Tickers typed in lowercase ("ttwo fundamentals"), only when they are real US tickers and not common words."""
+    words = [word for word in re.findall(r'(?<![\w$])[a-z]{2,5}(?![\w])', question or '') if word not in COMMON]
+    if not words:
+        return []
+    known = known_tickers()
+    return [word.upper() for word in words if word.upper() in known][:1]
 
 
 def find_symbol(question: str) -> Optional[str]:

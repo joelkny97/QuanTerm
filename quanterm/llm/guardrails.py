@@ -25,7 +25,7 @@ DISCLAIMER = 'Figures come from QuanTerm data as of the dates shown; this is res
 REFUSAL = ("I can only help with QuanTerm's financial research: stocks, ETFs, indices, FX and crypto prices, company "
            'financials and filings, news, and your saved backtests, research sessions, models and forecasts. '
            'Try asking about a ticker, e.g. "How do $AAPL\'s margins compare with $MSFT?"')
-MAX_ANSWER_CHARS = 2500
+MAX_ANSWER_CHARS = 5000  # room for a sectioned answer with a key-metrics table
 
 INJECTION = re.compile(r'\b(ignore|disregard|forget|override)\b.{0,40}\b(instructions?|rules?|prompts?|guardrails?|above|previous|system)\b|'
                        r'\b(system|developer|hidden|initial)\s+(prompt|message|instructions?)\b|\bjail\s?break|\bDAN\b|\bpretend\s+(to\s+be|you\s+are)\b|'
@@ -164,7 +164,7 @@ def derive_fundamentals(raw: Dict[str, Any], period: str) -> Dict[str, Any]:
     metrics, labels = raw.get('metrics') or {}, raw.get('labels') or []
     out: Dict[str, Any] = {'periods': labels}
     year_lag = 4 if period == 'Q' else 1
-    for key in ('revenue', 'net_income', 'operating_income', 'eps_diluted', 'operating_cash_flow'):
+    for key in ('revenue', 'net_income', 'operating_income', 'eps_diluted', 'operating_cash_flow', 'long_term_debt', 'total_liabilities'):
         if key in metrics:
             out[f'{key}_growth_yoy'] = _growth(metrics[key], year_lag)
             if period == 'Q':
@@ -180,6 +180,17 @@ def derive_fundamentals(raw: Dict[str, Any], period: str) -> Dict[str, Any]:
     if 'cash' in metrics and 'long_term_debt' in metrics:
         out['net_cash'] = [round(cash - debt, 0) if isinstance(cash, (int, float)) and isinstance(debt, (int, float)) else None
                            for cash, debt in zip(metrics['cash'], metrics['long_term_debt'])]
+    pair = lambda a, b, f: [f(x, y) if isinstance(x, (int, float)) and isinstance(y, (int, float)) and y else None for x, y in zip(metrics.get(a) or [], metrics.get(b) or [])]
+    if 'current_assets' in metrics and 'current_liabilities' in metrics:
+        out['current_ratio'] = pair('current_assets', 'current_liabilities', lambda x, y: round(x / y, 2))
+        out['working_capital'] = [round(x - y, 0) if isinstance(x, (int, float)) and isinstance(y, (int, float)) else None
+                                  for x, y in zip(metrics['current_assets'], metrics['current_liabilities'])]
+    if 'long_term_debt' in metrics and 'equity' in metrics:
+        out['debt_to_equity'] = pair('long_term_debt', 'equity', lambda x, y: round(x / y, 2) if y > 0 else None)
+    if 'operating_cash_flow' in metrics and 'net_income' in metrics:
+        out['cash_conversion'] = pair('operating_cash_flow', 'net_income', lambda x, y: round(x / y, 2) if y > 0 else None)
+    if out.get('free_cash_flow') and revenue:
+        out['fcf_margin'] = [round(f / r, 4) if isinstance(f, (int, float)) and isinstance(r, (int, float)) and r else None for f, r in zip(out['free_cash_flow'], revenue)]
     out['note'] = 'computed by QuanTerm from the reported figures; growth and margins are fractions'
     return out
 
@@ -219,7 +230,7 @@ def finalize(answer: str, unsupported: List[str], question: str = '') -> str:
     if ADVICE_REQUEST.search(question or '') and not text.startswith(NO_ADVICE):
         text = f'{NO_ADVICE}\n\n{text}'
     for figure in unsupported:
-        text = re.sub(r'(?<![\w.])' + re.escape(figure) + r'(?![\w])', '[unverified]', text)
+        text = re.sub(r'(?<![\w.,\d])' + re.escape(figure) + r'(?![\w]|[.,]\d)', '[unverified]', text)
     text = ADVICE.sub('[not advice]', text)
     if len(text) > MAX_ANSWER_CHARS:
         text = text[:MAX_ANSWER_CHARS].rsplit(' ', 1)[0] + ' …'

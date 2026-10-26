@@ -70,8 +70,10 @@ def draft_prompt(question: str, facts: List[Fact], *, outline: Optional[List[str
 
 
 def final_prompt(question: str, facts: List[Fact], drafts: List[Dict[str, Any]], *, profile: str = 'small', notes: Optional[List[Dict[str, Any]]] = None,
-                 missing: Optional[Dict[str, str]] = None, retrieved: bool = False, issues: Optional[List[str]] = None, tools: bool = True) -> str:
-    """The answer to the user, at temperature 0. The drafts are observations to check, never quoted or mentioned."""
+                 missing: Optional[Dict[str, str]] = None, retrieved: bool = False, issues: Optional[List[str]] = None, tools: bool = True,
+                 table: Optional[str] = None) -> str:
+    """The answer to the user, at temperature 0. The drafts are observations to check, never quoted or mentioned. With a
+    key-metrics ``table`` (company health), the answer is sectioned and QuanTerm places the table after the verdict."""
     parts = [f'Question: {question}', f'<data>\nFacts:\n{ledger_text(facts) or "(none)"}\n</data>']
     if notes:
         parts.append('Computed by QuanTerm (already checked):\n' + '\n'.join(note['text'] for note in notes))
@@ -80,9 +82,16 @@ def final_prompt(question: str, facts: List[Fact], drafts: List[Dict[str, Any]],
                      + '\n\n'.join(draft['text'] for draft in drafts))
     if missing:
         parts.append('Not available:\n' + '\n'.join(f'- {key}: {value}' for key, value in missing.items()))
-    shape = ('Answer the question for the user. Start with a direct one or two sentence answer. Then explain why, using the facts: what drives the result, '
-             'how the figures relate, what stands out. ' + ('Use at most 3 short paragraphs or bullets. ' if profile == 'small' else 'Use short paragraphs or bullets. ')
-             + 'End with one line "Uncertain:" naming what the facts cannot settle. ')
+    if table:
+        parts.append('Key metrics table (QuanTerm shows it to the user right after your verdict; do not write a table yourself):\n' + table)
+        shape = ('Answer the question for the user in this shape. First paragraph: a one or two sentence verdict on the company\'s health. '
+                 'Then "### Balance sheet & cash flow" with 2-4 bullets on solvency, liquidity, debt and cash generation. '
+                 'Then "### Growth & profitability" with 2-3 bullets. Then "### Risks & trade-offs" with 2-3 bullets on what could go wrong or what the market assumes. '
+                 'End with one line "Uncertain:" naming what the facts cannot settle. Each bullet should explain, not just restate a number. ')
+    else:
+        shape = ('Answer the question for the user. Start with a direct one or two sentence answer. Then explain why, using the facts: what drives the result, '
+                 'how the figures relate, what stands out. ' + ('Use at most 3 short paragraphs or bullets. ' if profile == 'small' else 'Use short paragraphs or bullets. ')
+                 + 'End with one line "Uncertain:" naming what the facts cannot settle. ')
     if tools:
         shape += ('If you need a fact you cannot see, call find_facts; for any difference, ratio or growth rate, call calculate with fact ids instead of '
                   'computing it. ')

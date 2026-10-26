@@ -90,7 +90,8 @@ def test_financials_fan_out_draft_compare_and_cite_the_ledger(store):
     assert {name for node, name in nodes(out) if node == 'gather'} == {'price', 'valuation', 'fundamentals'}
     assert [node for node, _ in nodes(out) if not _] == ['route', 'plan', 'merge', 'draft', 'draft', 'compare', 'write', 'verify', 'revise', 'rewrite', 'verify', 'finalize']
     fid = next(fact['id'] for fact in out['ledger'] if fact['key'].endswith('pe_ttm'))
-    assert out['answer'] == f'P/E is 39.9231 [{fid}] as of 2026-10-23.\n\n' + guardrails.DISCLAIMER and out['cited'] == [fid]
+    assert out['answer'].startswith(f'P/E is 39.9231 [{fid}] as of 2026-10-23.\n\n### Key metrics\n\n| Metric | Value | What it says |\n|---|---|---|\n')
+    assert out['answer'].endswith(guardrails.DISCLAIMER) and fid in out['cited'] and '| Valuation | P/E 39.9231' in out['answer'], 'the table is built in code from cited facts'
     assert out['guard']['output'] == 'clean' and out['issues'] == []
     drafts = out['drafts']
     assert len(drafts) == 2 and all('[unverified]' in draft['text'] and '4321.5%' not in draft['text'] for draft in drafts), 'invented figures never reach the critic'
@@ -199,3 +200,17 @@ def test_the_answering_agent_finds_facts_and_calculates_in_code(store):
     assert 'pe ttm' in llm.tool_results[0] and 'Not calculated' in llm.tool_results[1] and 'not available' in llm.tool_results[2], 'data tools need the capable profile'
     assert any(step['node'] == 'tool' and step['detail'].startswith('find_facts(') for step in out['trace'])
     assert out['guard']['output'] == 'clean'
+
+
+def test_company_health_tables_cite_facts_and_explain_them_by_rule(store):
+    from quanterm.llm.agent import fixtures, report
+    agent = Orchestrator(store, lambda: CitingLLM(), history=fixtures.History(), fundamentals=fixtures.Fundamentals(), events=fixtures.Events(),
+                         news=fixtures.News(), today=date(2026, 10, 23))
+    out = agent.run('ttwo company fundamentals and health')
+    assert out['intent'] == 'financials' and out['symbols'] == ['TTWO']
+    table = report.health_table(out['ledger'], 'TTWO')
+    rows = {line.split(' | ')[0].strip('| '): line for line in table.splitlines()[2:]}
+    assert {'Revenue', 'Net income', 'Margins', 'Valuation', 'Share price'} <= set(rows)
+    assert rows['Net income'].rstrip(' |').endswith('Highly profitable') and 'margin 21.0%' in rows['Net income'], 'a 21% net margin, by rule'
+    assert all(re.search(r'\[F\d+\]', line) for line in rows.values()), 'every value is a cited fact'
+    assert out['guard']['output'] == 'clean' and '### Key metrics' in out['answer']

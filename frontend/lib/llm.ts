@@ -159,3 +159,42 @@ export function stepStates(task: Pick<AnalysisTask, 'plan' | 'notes' | 'status'>
   // Small models write no per-step notes: the steps are covered by the answer, so they finish with it.
   return task.plan.map((_, index) => index < done || task.status === 'succeeded' ? 'done' : index === done && task.status === 'running' ? 'running' : 'waiting');
 }
+
+
+export type Block = { kind: 'heading'; text: string } | { kind: 'list'; items: string[] } | { kind: 'table'; header: string[]; rows: string[][] } | { kind: 'paragraph'; text: string };
+
+const cells = (line: string) => line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(cell => cell.trim());
+
+/** An answer's structure: headings (#…), bullet lists (- * •), pipe tables and paragraphs. Inline text stays as written. */
+export function answerBlocks(text: string): Block[] {
+  const blocks: Block[] = [];
+  const lines = text.replace(/\r\n/g, '\n').split('\n');
+  let paragraph: string[] = [];
+  const flush = () => { if (paragraph.length) blocks.push({ kind: 'paragraph', text: paragraph.join('\n').trim() }); paragraph = []; };
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index];
+    if (!line.trim()) { flush(); continue; }
+    const heading = /^\s{0,3}#{1,4}\s+(.+?)\s*#*\s*$/.exec(line);
+    if (heading) { flush(); blocks.push({ kind: 'heading', text: heading[1].replace(/^\*\*(.*)\*\*$/, '$1') }); continue; }
+    if (/^\s*\|.*\|\s*$/.test(line) && index + 1 < lines.length && /^\s*\|?\s*:?-{2,}/.test(lines[index + 1])) {
+      flush();
+      const header = cells(line);
+      const rows: string[][] = [];
+      index += 2;
+      while (index < lines.length && /^\s*\|.*\|\s*$/.test(lines[index])) { rows.push(cells(lines[index])); index += 1; }
+      index -= 1;
+      blocks.push({ kind: 'table', header, rows });
+      continue;
+    }
+    const bullet = /^\s*(?:[-*•]|\d+[.)])\s+(.+)$/.exec(line);
+    if (bullet) {
+      flush();
+      const last = blocks.at(-1);
+      if (last?.kind === 'list') last.items.push(bullet[1]); else blocks.push({ kind: 'list', items: [bullet[1]] });
+      continue;
+    }
+    paragraph.push(line);
+  }
+  flush();
+  return blocks;
+}

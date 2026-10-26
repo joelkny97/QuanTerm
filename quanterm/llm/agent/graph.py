@@ -23,7 +23,7 @@ from langchain_core.runnables import RunnableConfig
 from quanterm.core.instruments import validate_symbol
 
 from .. import guardrails, references, toolbox
-from . import answer as answering, drafts as drafting, ledger, planner, verifier, writer
+from . import answer as answering, drafts as drafting, ledger, planner, report, verifier, writer
 from .router import LABELS, MOVE_WORDS, choose_intent, find_symbols, find_window, resolve_followup
 from .specialists import NAMES, TITLES, Deps, _text, build, needed, off_path, resolve_refs
 from .state import OrchestratorState
@@ -185,9 +185,10 @@ class Orchestrator:
         findings = sorted(state.get('findings') or [], key=lambda note: order.get(note['title'], -1))
         facts = ledger.select(state.get('facts') or [], WRITER_FACTS.get(self.profile, 60))
         revising = bool(state.get('issues') and state.get('revisions'))
+        table = report.health_table(state.get('facts') or [], state['symbols'][0]) if state['intent'] == 'financials' and len(state.get('symbols') or []) == 1 else None
         if state.get('drafts'):
             prompt = writer.final_prompt(state['question'], facts, state['drafts'], profile=self.profile, notes=findings, missing=state.get('errors') or None,
-                                         retrieved=bool(state.get('sources')), issues=state.get('issues') if revising else None)
+                                         retrieved=bool(state.get('sources')), issues=state.get('issues') if revising else None, table=table)
         else:
             prompt = writer.write_prompt(state['question'], facts, profile=self.profile, findings=findings, missing=state.get('errors') or None,
                                          retrieved=bool(state.get('sources')), issues=state.get('issues') if revising else None,
@@ -203,6 +204,9 @@ class Orchestrator:
         tools = [{'node': 'tool', 'detail': f"{call['tool']}({json.dumps(call['args'], default=str)[:60]}) → "
                   + (f"[{call['fact']}] = {call['result']}" if call.get('fact') else 'ok' if call['ok'] else call.get('error', '')[:80]), 'ms': 0} for call in calls]
         node = 'rewrite' if revising else 'write'
+        answer = re.sub(r'\(\s*(F\d+(?:\s*,\s*F\d+)*)\s*\)', r'[\1]', answer)  # small models write (F12) for [F12]
+        if table:
+            answer = report.insert_after_verdict(answer, table)
         return {'answer': answer, 'facts': all_facts, 'tool_calls': calls,
                 'trace': tools + [{'node': node, 'detail': f'{len(answer)} characters; {len(calls)} tool call(s) while answering', 'ms': _ms(started)}]}
 

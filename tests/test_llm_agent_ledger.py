@@ -101,3 +101,12 @@ def test_calc_requests_are_computed_in_code_inline_or_on_their_own_line():
     assert [item['ok'] for item in log] == [True, True, False, False], 'unknown facts and code are refused'
     again, more, _ = drafts.run_calcs(f'CALC: [{pe}] / 2', facts + created)
     assert more == [] and created[0]['id'] in again, 'the same calculation is one fact'
+
+
+def test_citations_and_redactions_touch_whole_figures_only():
+    from quanterm.llm import guardrails
+    facts = ledger.number_facts(ledger.facts_from('annual', {'net_income': -298.2e6, 'loss': -298.0}, specialist='fundamentals', subject='TTWO'))
+    income, loss = facts[0]['id'], facts[1]['id']
+    table = f'| Net income | -298.20M [{income}] |'
+    assert ledger.add_citations(f'{table}\nThe loss was -298.', {'-298': loss}) == f'{table}\nThe loss was -298 [{loss}].'
+    assert guardrails.finalize(f'{table} and 1,298 units, 7.5', ['298', '7.5']).startswith(f'{table} and 1,298 units, [unverified]')

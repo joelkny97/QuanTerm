@@ -14,11 +14,14 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 from ..figures import PERCENT_KEYS, _FIGURE, _parse
 from .state import Fact
 
-MAX_FACTS = 160
+MAX_FACTS = 400
 MAX_LIST = 12
+MAX_PERIODS = 5   # per series: the latest periods are what an answer needs
 PERIOD_KEYS = ('period', 'as_of', 'date', 'end', 'fiscal_period', 'last_date', 'quarter')
 SKIP_KEYS = {'id', 'url', 'link', 'note', 'notes', 'cik', 'uid', 'run_id', 'book_id', 'kind', 'schema_version', 'periods', 'period_ends', 'filed', 'method'}
 ORDER = ('price', 'valuation', 'fundamentals', 'events', 'news', 'options', 'entity', 'research', 'tools', 'calculate')
+# A figure as a whole token: "-298" must not match inside "-298.20M" or "1,298".
+WHOLE = r'(?<![\w.,\d]){}(?![\w]|[.,]\d)'
 CITATION = re.compile(r'\[\s*F\d+(?:\s*[,;]\s*F?\d+)*\s*\]')
 _CITED_ID = re.compile(r'F?(\d+)')
 # Spans that are not figures to check: dates, quarters, periods like 1m or 52-week, retrieved-document refs [n].
@@ -37,10 +40,19 @@ def _display(value: Any, key: str) -> Tuple[Any, Optional[float], str]:
         return f'{shown}%', shown, '%'
     if isinstance(value, (int, float)):
         number = float(value)
+        if abs(number) >= 1e6 and not re.search(r'(ratio|_to_|count|shares|volume|sessions)', key):
+            return _short(number), number, ''   # amounts read like the statements: 461.50M
         return (round(value, 4) if isinstance(value, float) else value), number, ''
     parsed = [match.group(0) for match in _FIGURE.finditer(value)]
     number = _parse(parsed[0])[0] if parsed and _parse(parsed[0]) else None
     return value, number, '%' if value.strip().endswith('%') else ''
+
+
+def _short(number: float) -> str:
+    for scale, suffix in ((1e12, 'T'), (1e9, 'B'), (1e6, 'M')):
+        if abs(number) >= scale:
+            return f'{number / scale:.2f}{suffix}'
+    return f'{number:.2f}'
 
 
 def _figure_like(text: str) -> bool:
@@ -67,7 +79,7 @@ def facts_from(name: str, data: Any, *, specialist: str, subject: str = '', sour
         if isinstance(value, (list, tuple)):
             items = list(value)
             by_period = bool(aligned) and len(items) == len(aligned) and not any(isinstance(item, (dict, list)) for item in items)
-            for index, item in enumerate(items[:MAX_LIST]):
+            for index, item in enumerate(items[:MAX_PERIODS if by_period else MAX_LIST]):
                 if by_period:
                     walk(item, path, aligned[index], [])
                     continue
@@ -124,8 +136,12 @@ def select(facts: List[Fact], limit: int) -> List[Fact]:
     if len(facts) <= limit:
         return list(facts)
     groups: Dict[str, List[Fact]] = {}
+    seen: Dict[str, int] = {}
     for fact in facts:
-        groups.setdefault(fact.get('specialist', ''), []).append(fact)
+        seen[fact['key']] = seen.get(fact['key'], -1) + 1
+        groups.setdefault(fact.get('specialist', ''), []).append({**fact, '_age': seen[fact['key']]})
+    for name in groups:  # newest period of every series first, older periods after
+        groups[name] = [{k: v for k, v in fact.items() if k != '_age'} for fact in sorted(groups[name], key=lambda fact: fact['_age'])]
     chosen: List[Fact] = []
     while len(chosen) < limit and any(groups.values()):
         for name in list(groups):
@@ -219,5 +235,5 @@ def check_citations(answer: str, facts: List[Fact], question: str = '') -> Dict[
 def add_citations(answer: str, citable: Dict[str, str]) -> str:
     """Attach the one fact a correct but uncited figure matches: ``34.2x`` becomes ``34.2x [F12]``."""
     for figure, fact_id in citable.items():
-        answer = re.sub(r'(?<![\w.])' + re.escape(figure) + r'(?![\w])(?!\s*\[F)', f'{figure} [{fact_id}]', answer, count=1)
+        answer = re.sub(WHOLE.format(re.escape(figure)) + r'(?!\s*\[F)', f'{figure} [{fact_id}]', answer, count=1)
     return answer

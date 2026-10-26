@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { describeFact, factLink, isComputed, linkFigures, parseRef, parseSse, shortRef, splitCitations, stepStates, type Fact } from './llm.ts';
+import { answerBlocks, describeFact, factLink, isComputed, linkFigures, parseRef, parseSse, shortRef, splitCitations, stepStates, type Fact } from './llm.ts';
 
 test('analysis helpers: references from links and text, chip labels and step progress', () => {
   const id = 'cdf59ef442564503885e102b6ff249f3';
@@ -40,4 +40,13 @@ test('figures carry their citations as links to the data behind them', () => {
   assert.equal(factLink(fact('run:cdf59ef4.metrics.total_return', 'saved_work')), '/library/objects?type=reports');
   assert.equal(factLink(fact('tool.calculate.result', 'calculate')), null);
   assert.ok(isComputed(fact('derived_run:cdf59ef4.excess_total_return', 'derive_run')) && !isComputed(fact('prices.AAPL.last_close', 'get_price_history')));
+});
+
+test('answers keep their structure: headings, bullets, tables, paragraphs', () => {
+  const text = 'TTWO is solvent but loss-making.\n\n### Key metrics\n\n| Metric | Value | What it says |\n|---|---|---|\n| Revenue | 6.66B [F1] | Growing fast |\n| Net margin | -4.5% [F2] | Loss-making |\n\n### Risks\n- Launch timing\n* Valuation\n\nUncertain: guidance.';
+  assert.deepEqual(answerBlocks(text), [
+    { kind: 'paragraph', text: 'TTWO is solvent but loss-making.' }, { kind: 'heading', text: 'Key metrics' },
+    { kind: 'table', header: ['Metric', 'Value', 'What it says'], rows: [['Revenue', '6.66B [F1]', 'Growing fast'], ['Net margin', '-4.5% [F2]', 'Loss-making']] },
+    { kind: 'heading', text: 'Risks' }, { kind: 'list', items: ['Launch timing', 'Valuation'] }, { kind: 'paragraph', text: 'Uncertain: guidance.' }]);
+  assert.deepEqual(answerBlocks('Just one paragraph [F1].'), [{ kind: 'paragraph', text: 'Just one paragraph [F1].' }]);
 });
