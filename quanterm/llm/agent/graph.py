@@ -358,7 +358,7 @@ class Orchestrator:
         guess = choose_intent(question, refs=references.find(question), symbols=find_symbols(question) or ([state['symbol']] if state.get('symbol') else []),
                               requested=state.get('mode'))
         try:
-            return self.tracer.start(session_id=session_id or state['turn_id'], user_id=owner(), tags=['assistant', f'intent:{guess}', f'profile:{self.profile}'],
+            return self.tracer.start(session_id=session_id or state['turn_id'], user_id=owner(), tags=['assistant', f'intent:{guess}', f'profile:{self.profile}', 'variant:orchestrated'],
                                      metadata={'turn_id': state['turn_id'], 'profile': self.profile, **self.trace_meta})
         except Exception:
             return None  # tracing never stops an answer
@@ -386,4 +386,4 @@ def view(final: Dict[str, Any]) -> Dict[str, Any]:
             'plan': [{'title': step['title'], 'facts': [step['specialist']], 'ask': step['ask']} for step in steps],
             'notes': [{'step': note['title'], 'text': note['text']} for note in notes],
             'specialists': [assignment['specialist'] for assignment in final.get('plan') or []],
-            'facts': final.get('data') or {}, 'ledger': final.get('facts') or [], 'trace_id': final.get('trace_id')}
+            'facts': final.get('data') or {}, 'ledger': final.get('facts') or [], 'trace_id': final.get('trace_id'), 'variant': 'orchestrated'}

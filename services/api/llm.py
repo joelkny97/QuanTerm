@@ -22,16 +22,25 @@ def llm_routes(store: Any, service: Optional[LlmService] = None, jobs: Any = Non
             state['service'] = LlmService(store)
         return state['service']
 
+    def implementation(variant: str = 'orchestrated') -> Any:
+        """The assistant for an A/B variant; services that predate variants (test doubles) take no argument."""
+        import inspect
+        service = assistant()
+        return service.analyst(variant) if inspect.signature(service.analyst).parameters else service.analyst()
+
+    def choose(key: str) -> str:
+        return getattr(assistant(), 'choose', lambda _: 'orchestrated')(key)
+
     def analysis_runner() -> Any:
         if state['analyses'] is None:
             from quanterm.llm.agent.analyses import Analyses
-            state['analyses'] = Analyses(lambda: assistant().analyst())  # the service's orchestrator, built on first use
+            state['analyses'] = Analyses(implementation, choose=choose)
         return state['analyses']
 
     def conversations() -> Any:
         if state['threads'] is None:
             from quanterm.llm.agent.runner import ThreadRunner
-            state['threads'] = ThreadRunner(lambda: assistant().analyst(), store)
+            state['threads'] = ThreadRunner(implementation, store, choose=choose)
         return state['threads']
 
     @api.record_once
@@ -114,7 +123,12 @@ def llm_routes(store: Any, service: Optional[LlmService] = None, jobs: Any = Non
         """Trace ids never reach the browser; administrators get a link that opens the trace through the admin console."""
         out = dict(task)
         trace_id = out.pop('trace_id', None)
-        if trace_id and out.get('status') != 'running' and 'users.manage' in ((g.get('user') or {}).get('permissions') or []):
+        admin = 'users.manage' in ((g.get('user') or {}).get('permissions') or [])
+        variant = out.pop('variant', None)
+        if admin and variant:  # A/B mode is blind to users; administrators see which implementation answered
+            from quanterm.llm.variants import LABELS
+            out['variant'] = LABELS.get(variant, variant)
+        if trace_id and out.get('status') != 'running' and admin:
             if trace_id not in trace_paths:
                 trace_paths[trace_id] = assistant().tracer().trace_path(trace_id)
             if trace_paths[trace_id]:
@@ -183,7 +197,7 @@ def llm_routes(store: Any, service: Optional[LlmService] = None, jobs: Any = Non
             found = runner.threads.get(key)
             found['turns'] = [present(turn) for turn in found['turns']]
             found['busy'] = runner.busy(key)
-            found['pending'] = assistant().analyst().pending(key) if not found['busy'] else None
+            found['pending'] = runner.pending(key) if not found['busy'] else None
             return jsonify(found)
         except KeyError:
             return jsonify(error='conversation not found'), 404

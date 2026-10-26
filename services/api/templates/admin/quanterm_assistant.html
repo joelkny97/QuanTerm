@@ -1,0 +1,27 @@
+{% extends 'admin/master.html' %}
+{% block body %}
+<h2 class="mt-3">Assistant A/B</h2>
+<p class="text-muted">Two implementations can answer: <strong>A</strong>, the orchestrated specialists (ledger, drafts, answering agent), and
+  <strong>B</strong>, the original single guarded graph. In A/B mode each conversation is assigned one variant and keeps it. Users are not told
+  which; administrators see it with each answer, and traces are tagged <code>variant:…</code>.</p>
+<form method="POST" class="form-inline mb-4">
+  {{ form.csrf_token }}
+  <label class="mr-2" for="mode">{{ form.mode.label.text }}</label>{{ form.mode(class_='form-control mr-3') }}
+  <label class="mr-2" for="b_share">B share (%)</label>{{ form.b_share(class_='form-control mr-3', style='width: 6rem') }}
+  <button class="btn btn-primary">Save</button>
+</form>
+<p class="small text-muted">Now: <strong>{{ current.mode }}</strong>{% if current.mode == 'ab' %}, {{ current.b_share }}% to B{% endif %} (from the {{ current.origin }}).</p>
+<h4>Results from saved conversations</h4>
+<table class="table table-sm" style="max-width: 60rem">
+  <thead><tr><th>Variant</th><th>Turns</th><th>Model answers</th><th>Verified clean</th><th>Redacted</th><th>Template / calculated</th>
+    <th>Refused / asked</th><th>Failed</th><th>Rated</th><th>Helpful</th><th>Median time</th></tr></thead>
+  <tbody>{% for row in rows %}<tr>
+    <td>{{ row.label }}</td><td>{{ row.turns }}</td><td>{{ row.answered }}</td>
+    <td>{{ row.clean }}{% if row.verified_rate is not none %} ({{ (row.verified_rate * 100)|round|int }}%){% endif %}</td>
+    <td>{{ row.redacted }}</td><td>{{ row.template }}</td><td>{{ row.refused }}</td><td>{{ row.failed }}</td><td>{{ row.ratings }}</td>
+    <td>{% if row.helpful_rate is not none %}{{ (row.helpful_rate * 100)|round|int }}%{% else %}—{% endif %}</td>
+    <td>{% if row.median_seconds is not none %}{{ row.median_seconds }} s{% else %}—{% endif %}</td>
+  </tr>{% endfor %}</tbody>
+</table>
+<p class="small text-muted">Offline comparison on the golden set: <code>python -m quanterm.llm.agent.eval --mode ab</code> (add <code>--live</code> for the configured model).</p>
+{% endblock %}

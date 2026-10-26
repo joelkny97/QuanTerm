@@ -158,6 +158,21 @@ data, a dashed one that QuanTerm computed it (growth, margins, excess return, ma
 page that holds the data (historical prices, fundamentals, news, events, options, the universe graph or your saved
 work) in a new tab. A citation the model put before its figure shows as a small ↗ source link.
 
+## A/B mode
+
+Two implementations can answer, so they can be compared on real use:
+
+| Variant | What it is |
+|---|---|
+| **A · orchestrated** (default) | Specialists in parallel, the numbered ledger, drafts and the answering agent, conversation memory, questions back |
+| **B · single graph** | The original guarded flow (`quanterm/llm/single.py`): one graph, per-step notes, a figure check, no conversation memory |
+
+- **Choosing the mode.** Administrators set it in the admin console → **Assistant A/B**: A only, B only, or A/B with the share of conversations sent to B. `QUANTERM_LLM_MODE` (`orchestrated`, `single`, `ab`) and `QUANTERM_LLM_AB_SHARE` set it when nothing is saved there.
+- **Assignment.** In A/B mode each conversation gets a variant from a stable hash of its id on its first question and keeps it, so follow-ups stay on one implementation. One-shot `/v1/llm/analyze` questions are split the same way.
+- **Blind to users.** Users are not told which variant answered. Administrators see a small A/B tag on each answer, and traces carry `variant:orchestrated` or `variant:single`.
+- **Comparing.** The Assistant A/B view compares the variants over saved conversations: answers, verified clean vs. redacted, template answers, refusals, failures, 👍 rate and median time per answer.
+- **Offline comparison.** `python -m quanterm.llm.agent.eval --mode ab` runs the golden set through both. Offline it mainly shows routing (B misses follow-ups, having no memory). `--live` compares the answers from the configured model.
+
 ## Guardrails
 
 Guardrails act at five points.
@@ -228,6 +243,7 @@ Set these in the repo-root `.env` (local development) or `.env.docker.local` (Do
 | `ANTHROPIC_API_KEY` | — | For the Claude provider |
 | `QUANTERM_EMBED_PROVIDER` | `fastembed`, or `ollama` when the provider is Ollama | |
 | `QUANTERM_EMBED_MODEL`, `QUANTERM_EMBED_DIM` | `BAAI/bge-small-en-v1.5` (384), or `nomic-embed-text` (768) | Re-run ingest after changing |
+| `QUANTERM_LLM_MODE`, `QUANTERM_LLM_AB_SHARE` | `orchestrated`, `50` | A/B mode (see above); the admin console's setting wins |
 | `QUANTERM_LLM_PROFILE` | from the model | `small` or `capable` (see "Routes and model calls") |
 | `QUANTERM_LLM_ANALYSIS_TEMPERATURE` | `0.7` | Temperature for the analysis drafts; the answer is always written at 0 |
 | `QUANTERM_LLM_DRAFTS` | `2` small, `3` capable | Drafts compared per answer; `0` turns drafting off |
@@ -267,6 +283,7 @@ Set these in the repo-root `.env` (local development) or `.env.docker.local` (Do
 | `quanterm/llm/agent/memory.py`, `runner.py`, `analyses.py` | Threads, turns and the checkpointer; streamed turns; one-shot background runs |
 | `quanterm/llm/agent/eval.py`, `fixtures.py` | The golden-set evaluation and its offline data |
 | `quanterm/llm/figures.py`, `feedback.py` | Figure parsing; answer ratings |
+| `quanterm/llm/single.py`, `variants.py` | Variant B (the original single graph) and A/B mode: settings, assignment, results |
 | `quanterm/tracing/` | Langfuse settings, the admin-only gate, the client and redaction |
 | `quanterm/llm/guardrails.py` | Input guard, safe calculator, calculation parsing, derived figures, output checks, `finalize` |
 | `quanterm/llm/toolbox.py` | Tool specs (function-calling format) and the validating, budgeted executor |

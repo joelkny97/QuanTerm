@@ -28,6 +28,7 @@ export interface AnalysisTask {
   errors: Record<string, string>; guard: { input?: string; output?: 'clean' | 'redacted' | 'computed' | 'from_data'; revisions?: number }; error: string | null;
   tool_calls?: { n: number; tool: string; args: unknown; ok: boolean; error?: string }[];
   ledger?: Fact[]; cited?: string[]; specialists?: string[]; turn_id?: string; trace_url?: string;
+  variant?: string;  // administrators only, in A/B mode: which implementation answered
   drafts?: { text: string; score: number; figures: number; wrong: number; cited: string[] }[];
   calculations?: { expression: string; ok: boolean; value?: number; id?: string; error?: string; reused?: boolean }[];
   confidence?: { level: 'high' | 'medium' | 'low'; agreement: number; draft_accuracy: number; drafts: number; shared_facts: string[] } | null;

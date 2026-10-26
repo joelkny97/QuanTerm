@@ -81,7 +81,19 @@ class ExtractiveWriter:
         return reply
 
 
-def run(*, live: bool = False, langfuse: bool = False, cases: Optional[List[Dict[str, Any]]] = None, out: Callable[[str], None] = print) -> Dict[str, Any]:
+def run(*, live: bool = False, langfuse: bool = False, cases: Optional[List[Dict[str, Any]]] = None, out: Callable[[str], None] = print,
+        mode: str = 'orchestrated') -> Dict[str, Any]:
+    """Evaluate one variant (``orchestrated`` or ``single``), or both with ``mode='ab'`` (summaries side by side)."""
+    if mode == 'ab':
+        both = {}
+        for variant in ('orchestrated', 'single'):
+            out(f'— {variant} —')
+            both[variant] = run(live=live, langfuse=langfuse, cases=cases, out=out, mode=variant)
+        keys = ('route_accuracy', 'verification_pass_rate', 'citation_coverage', 'redactions_per_answer')
+        out('\n' + f"{'':<24}{'A orchestrated':>16}{'B single':>12}")
+        for key in keys:
+            out(f"{key:<24}{both['orchestrated']['summary'][key]:>16}{both['single']['summary'][key]:>12}")
+        return {'summary': {variant: result['summary'] for variant, result in both.items()}, 'rows': {variant: result['rows'] for variant, result in both.items()}}
     from quanterm.storage import ResearchStore
     from .graph import Orchestrator
     from .memory import checkpointer
@@ -90,6 +102,7 @@ def run(*, live: bool = False, langfuse: bool = False, cases: Optional[List[Dict
     writer, profile, meta = ExtractiveWriter(), 'small', {'provider': 'fixture', 'model': 'extractive'}
     llm: Callable[[], Any] = lambda: writer
     tracer = None
+    service = None
     if live or langfuse:
         from quanterm.llm.service import LlmService
         service = LlmService(store)
@@ -99,10 +112,16 @@ def run(*, live: bool = False, langfuse: bool = False, cases: Optional[List[Dict
             tracer = service.tracer()
             if tracer.client() is None:
                 raise SystemExit('Langfuse tracing is off or not configured; turn it on in the admin console (Tracing) first.')
-    agent = Orchestrator(store, llm, profile=profile, history=fixtures.History(), fundamentals=fixtures.Fundamentals(), events=fixtures.Events(),
-                         news=fixtures.News(), today=date.fromisoformat(fixtures.TODAY), checkpointer=checkpointer(store), tracer=tracer, trace_meta=meta)
+    services = dict(history=fixtures.History(), fundamentals=fixtures.Fundamentals(), events=fixtures.Events(), news=fixtures.News(),
+                    today=date.fromisoformat(fixtures.TODAY))
+    if mode == 'single':
+        from quanterm.llm.single import SingleGraph
+        agent = SingleGraph(store, llm, tracer=tracer, trace_meta=meta, **services)
+    else:
+        agent = Orchestrator(store, llm, profile=profile, checkpointer=checkpointer(store), tracer=tracer, trace_meta=meta,
+                             creative=(service.analysis_llm if live else None), **services)
     items = _dataset_items(tracer) if langfuse else {}
-    run_name = f"{meta['model']} · {time.strftime('%Y-%m-%d %H:%M')}"
+    run_name = f"{mode} · {meta['model']} · {time.strftime('%Y-%m-%d %H:%M')}"
     rows, latency = [], defaultdict(list)
     for number, case in enumerate(cases or GOLDEN):
         thread = f'eval{number:02d}'
@@ -133,7 +152,7 @@ def run(*, live: bool = False, langfuse: bool = False, cases: Optional[List[Dict
         'cases': len(rows), 'route_accuracy': _mean(row['route_ok'] for row in rows),
         'verification_pass_rate': _mean(row['verified'] for row in answered), 'citation_coverage': _mean(row['citation_coverage'] for row in answered),
         'redactions_per_answer': _mean(row['redactions'] for row in answered),
-        'median_ms_by_step': {node: sorted(values)[len(values) // 2] for node, values in sorted(latency.items())}, 'profile': profile, **meta,
+        'median_ms_by_step': {node: sorted(values)[len(values) // 2] for node, values in sorted(latency.items())}, 'profile': profile, 'mode': mode, **meta,
     }
     out(json.dumps(summary, indent=2))
     return {'summary': summary, 'rows': rows}
@@ -173,13 +192,16 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description='Evaluate the assistant on the golden set.')
     parser.add_argument('--live', action='store_true', help='use the configured model instead of the deterministic writer')
     parser.add_argument('--langfuse', action='store_true', help='record a Langfuse dataset run with scores (tracing must be on)')
+    parser.add_argument('--mode', choices=('orchestrated', 'single', 'ab'), default='orchestrated',
+                        help='which implementation to evaluate; ab runs both and compares them')
     parser.add_argument('--json', help='also write the rows and summary to this file')
     args = parser.parse_args(argv)
-    result = run(live=args.live, langfuse=args.langfuse)
+    result = run(live=args.live, langfuse=args.langfuse, mode=args.mode)
     if args.json:
         with open(args.json, 'w') as handle:
             json.dump(result, handle, indent=2, default=str)
-    return 0 if result['summary']['route_accuracy'] == 1.0 else 1
+    summaries = result['summary'].values() if args.mode == 'ab' else [result['summary']]
+    return 0 if all(summary['route_accuracy'] == 1.0 for summary in summaries) else 1
 
 
 if __name__ == '__main__':

@@ -65,6 +65,7 @@ The console also has **Tracing**:
 
 - **Settings:** turn assistant tracing on or off, and set the Langfuse host, keys and gate URL. The secret key is encrypted
   and never shown back.
+- **Assistant A/B:** choose which assistant implementation answers (A, B or a split) and compare them; see [assistant.md](assistant.md#ab-mode).
 - **Open Langfuse:** the only way into the self-hosted Langfuse UI. See [assistant.md](assistant.md#tracing-with-langfuse).
 
 ### Command line

@@ -49,20 +49,39 @@ class LlmService:
             raise ValueError('query must not be empty')
         return self.index.search(self.embedder().embed_query(query), k=k, kind=kind)
 
-    def analyst(self) -> Any:
-        """The orchestrated assistant (agent/graph.py), built once; retrieval is best-effort (an empty index or a down embedder just means no documents)."""
-        if self._analyst is None:
-            from .agent.graph import Orchestrator
-            try:
-                from .agent.memory import checkpointer
-                saver = checkpointer(self.store)
-            except ImportError:
-                saver = None  # conversations need langgraph-checkpoint-sqlite (or -postgres); single questions still work
-            self._analyst = Orchestrator(self.store, self.llm, profile=self.config.profile, retrieve=lambda query, k: self.search(query, k=k),
-                                         tracer=self.tracer(), trace_meta={'provider': self.config.provider, 'model': self.config.chat_model},
-                                         checkpointer=saver, creative=self.analysis_llm, drafts=self.config.drafts,
-                                         temperature=self.config.analysis_temperature)
-        return self._analyst
+    def analyst(self, variant: str = 'orchestrated') -> Any:
+        """The assistant implementation for a variant (A/B mode, ``variants.py``), each built once. Retrieval is best-effort
+        (an empty index or a down embedder just means no documents)."""
+        if self._analyst is not None and not isinstance(self._analyst, dict):
+            return self._analyst  # injected (tests)
+        built = self._analyst = self._analyst or {}
+        if variant not in built:
+            meta = {'provider': self.config.provider, 'model': self.config.chat_model}
+            retrieve = lambda query, k: self.search(query, k=k)
+            if variant == 'single':
+                from .single import SingleGraph
+                built[variant] = SingleGraph(self.store, self.llm, retrieve=retrieve, tracer=self.tracer(), trace_meta=meta)
+            else:
+                from .agent.graph import Orchestrator
+                try:
+                    from .agent.memory import checkpointer
+                    saver = checkpointer(self.store)
+                except ImportError:
+                    saver = None  # conversations need langgraph-checkpoint-sqlite (or -postgres); single questions still work
+                built[variant] = Orchestrator(self.store, self.llm, profile=self.config.profile, retrieve=retrieve, tracer=self.tracer(), trace_meta=meta,
+                                              checkpointer=saver, creative=self.analysis_llm, drafts=self.config.drafts,
+                                              temperature=self.config.analysis_temperature)
+        return built[variant]
+
+    def settings(self) -> Any:
+        if getattr(self, '_settings', None) is None:
+            from .variants import AssistantSettings
+            self._settings = AssistantSettings(self.store)
+        return self._settings
+
+    def choose(self, key: str) -> str:
+        """The variant for a conversation or question id (A/B mode); 'orchestrated' unless the mode says otherwise."""
+        return self.settings().choose(key)
 
     def tracer(self) -> Any:
         """Langfuse tracing (off until an administrator turns it on in the admin console)."""

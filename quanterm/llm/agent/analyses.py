@@ -15,13 +15,14 @@ from quanterm.auth.context import carry, owner
 
 from .runner import validate
 
-KEPT = ('intent', 'symbol', 'symbols', 'window', 'trace', 'plan', 'notes', 'issues', 'facts', 'sources', 'errors', 'guard', 'tool_calls',
+KEPT = ('variant', 'intent', 'symbol', 'symbols', 'window', 'trace', 'plan', 'notes', 'issues', 'facts', 'sources', 'errors', 'guard', 'tool_calls',
         'trace_id', 'turn_id', 'cited', 'ledger', 'specialists')
 
 
 class Analyses:
-    def __init__(self, analyst: Callable[[], Any], *, workers: int = 2) -> None:
-        self._analyst = analyst
+    def __init__(self, analyst: Callable[..., Any], *, workers: int = 2, choose: Optional[Callable[[str], str]] = None) -> None:
+        """``analyst(variant)`` returns the implementation for a variant; ``choose(task_id)`` assigns one (A/B mode)."""
+        self._analyst, self._choose = analyst, choose
         self.tasks: Dict[str, Dict[str, Any]] = {}
         self._lock = threading.Lock()
         self._pool = ThreadPoolExecutor(max_workers=workers)
@@ -35,6 +36,7 @@ class Analyses:
             self.tasks[task['id']] = task
             for old in sorted(self.tasks.values(), key=lambda item: item['created_at'])[:-100]:
                 self.tasks.pop(old['id'], None)
+        task['variant'] = self._choose(task['id']) if self._choose else 'orchestrated'
         self._pool.submit(carry(self._run), task, question, symbol, mode, clean)
         return self.view(task)
 
@@ -47,7 +49,9 @@ class Analyses:
                 task['answer'] = state.get('answer')  # only the finalized answer is ever shown
             task['refs'] = [{'kind': ref['kind'], 'id': ref['id'], 'title': ref['title']} for ref in state.get('refs') or []]
         try:
-            update(self._analyst().run(question, symbol=symbol, mode=mode, refs=refs, on_update=update))
+            import inspect
+            agent = self._analyst(task['variant']) if inspect.signature(self._analyst).parameters else self._analyst()
+            update(agent.run(question, symbol=symbol, mode=mode, refs=refs, on_update=update))
             task['status'] = 'succeeded'
         except Exception as exc:
             task['status'], task['error'] = 'failed', f'{type(exc).__name__}: {exc}'[:500]

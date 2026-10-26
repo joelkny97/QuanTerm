@@ -109,7 +109,7 @@ export function AnalysisTurn({ task, children }: { task: Omit<AnalysisTask, 'sta
     : output === 'redacted' ? `Some figures could not be verified and were removed. ${verify?.detail ?? ''}`
     : '';
   return <div className={`assistant-turn assistant ${task.intent === 'refuse' ? 'refused' : ''}`}>
-    <span className="section-label">Assistant · {label}{task.symbols?.length ? ` · ${task.symbols.join(', ')}` : ''}{task.refs.length ? ` · ${task.refs.map(ref => ref.title).join(', ')}` : ''}</span>
+    <span className="section-label">Assistant{task.variant ? <span className="variant-tag" title="A/B mode: the implementation that answered (only administrators see this)">{task.variant}</span> : null} · {label}{task.symbols?.length ? ` · ${task.symbols.join(', ')}` : ''}{task.refs.length ? ` · ${task.refs.map(ref => ref.title).join(', ')}` : ''}</span>
     {task.answer && task.status !== 'waiting' ? <CitedText text={task.answer} facts={task.ledger} />
       : task.status === 'waiting' ? null
       : <p className="assistant-text" role="status">{running ? `${NODE_LABELS[task.trace.at(-1)?.node ?? 'route'] ?? 'Working'}${task.trace.at(-1)?.specialist ? ` · ${task.trace.at(-1)?.specialist}` : ''}…` : task.error ?? 'No answer.'}</p>}

@@ -51,8 +51,9 @@ def sse(kind: str, payload: Any) -> str:
 class ThreadRunner:
     """Runs and saves conversation turns; one turn at a time per thread (per API process)."""
 
-    def __init__(self, orchestrator: Callable[[], Any], store: Any) -> None:
-        self._orchestrator = orchestrator
+    def __init__(self, orchestrator: Callable[..., Any], store: Any, choose: Optional[Callable[[str], str]] = None) -> None:
+        """``orchestrator(variant)`` returns the implementation for a variant; ``choose(thread_id)`` assigns one (A/B mode)."""
+        self._factory, self._choose = orchestrator, choose
         self.store = store
         self.threads = Threads(store)
         self._busy: set = set()
@@ -64,14 +65,25 @@ class ThreadRunner:
     def message(self, thread_id: str, question: str, *, symbol: Optional[str] = None, mode: Optional[str] = None,
                 refs: Optional[List[Dict[str, Any]]] = None) -> Iterator[Tuple[str, Any]]:
         self.threads.get(thread_id)  # owner check before anything runs
-        return self._run(thread_id, lambda agent: agent.turn(question, symbol=symbol, mode=mode, refs=refs, thread_id=thread_id))
+        agent = self._agent(thread_id)
+        return self._run(thread_id, lambda _: agent.turn(question, symbol=symbol, mode=mode, refs=refs, thread_id=thread_id))
 
     def resume(self, thread_id: str, value: Any) -> Iterator[Tuple[str, Any]]:
         self.threads.get(thread_id)
-        agent = self._orchestrator()
+        agent = self._agent(thread_id)
         if not agent.pending(thread_id):
             raise ValueError('this conversation is not waiting for an answer')
-        return self._run(thread_id, lambda agent: agent.resume(thread_id, value))
+        return self._run(thread_id, lambda _: agent.resume(thread_id, value))
+
+    def _agent(self, thread_id: str) -> Any:
+        return self._orchestrator(self.threads.variant(thread_id, self._choose))
+
+    def _orchestrator(self, variant: str = 'orchestrated') -> Any:
+        import inspect
+        return self._factory(variant) if inspect.signature(self._factory).parameters else self._factory()  # factories without variants: tests
+
+    def pending(self, thread_id: str) -> Optional[Dict[str, Any]]:
+        return self._agent(thread_id).pending(thread_id)
 
     def _run(self, thread_id: str, start: Callable[[Any], Iterator[Tuple[str, Any]]]) -> Iterator[Tuple[str, Any]]:
         with self._lock:

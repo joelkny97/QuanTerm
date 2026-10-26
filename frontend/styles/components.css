@@ -646,3 +646,4 @@ ul.chips { list-style: none; margin: 0; padding: 0; }
 .answer-table td { padding: 5px 8px; border-bottom: 1px solid var(--line); color: var(--ink); vertical-align: top; font-family: var(--font-ui); text-align: left; white-space: normal; }
 .answer-table th { font-family: var(--font-ui); }
 .answer-table td:nth-child(3) { color: var(--ink-2); }
+.variant-tag { margin: 0 4px; padding: 0 5px; border: 1px dashed var(--line-strong); border-radius: 3px; font: 600 9.5px var(--font-mono); text-transform: none; letter-spacing: 0; }

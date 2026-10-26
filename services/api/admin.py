@@ -272,6 +272,38 @@ class TracingView(_AdminsOnly, BaseView):
         return redirect(f"{current['gate_url'].rstrip('/')}/_qt/enter?ticket={quote(ticket)}&next={quote(safe_next(next_path), safe='')}")
 
 
+class AssistantForm(SecureForm):
+    mode = SelectField('Mode', choices=[('orchestrated', 'A only: orchestrated specialists'), ('single', 'B only: original single graph'),
+                                        ('ab', 'A/B: split conversations between A and B')])
+    b_share = StringField('Share of conversations sent to B (%)', validators=[Blank(), Length(max=3)], description='Used in A/B mode; each conversation keeps its variant')
+
+
+class AssistantView(_AdminsOnly, BaseView):
+    """A/B mode for the assistant: which implementation answers, and how the two compare on saved conversations."""
+
+    def __init__(self, users: AuthStore) -> None:
+        from quanterm.llm.variants import AssistantSettings
+        self.store = users.store
+        self.settings = AssistantSettings(users.store)
+        super().__init__(name='Assistant A/B', endpoint='assistant_ab', url='assistant')
+
+    @expose('/', methods=['GET', 'POST'])
+    def index(self) -> Any:
+        from quanterm.llm.variants import results
+        current = self.settings.current()
+        form = AssistantForm(request.form if request.method == 'POST' else None, data={'mode': current['mode'], 'b_share': str(current['b_share'])})
+        if request.method == 'POST':
+            if form.validate():
+                try:
+                    current = self.settings.update(mode=form.mode.data, b_share=form.b_share.data or None, by=(g.get('user') or {}).get('username'))
+                    flash('Assistant mode saved. New conversations use it; existing ones keep their variant.', 'success')
+                except ValueError as exc:
+                    flash(str(exc), 'error')
+            else:
+                flash('The form expired; try again.', 'error')
+        return self.render('admin/quanterm_assistant.html', form=form, current=current, rows=results(self.store))
+
+
 def install_console(app: Flask, users: AuthStore) -> Admin:
     if not app.secret_key:  # signs the console's CSRF cookie; derived from the server secret so it survives restarts
         from quanterm.core.secrets import _key
@@ -281,6 +313,7 @@ def install_console(app: Flask, users: AuthStore) -> Admin:
     console.add_view(UsersView(users, 'Users', 'admin_users'))
     console.add_view(RolesView(users, 'Roles', 'admin_roles'))
     console.add_view(SessionsView(users, 'Sessions', 'admin_sessions'))
+    console.add_view(AssistantView(users))
     console.add_view(TracingView(users))
     console.add_link(MenuLink('Open Langfuse ↗', url='/admin/tracing/open', category='Tracing'))
     console.add_link(MenuLink('Users & roles in QuanTerm', url='/settings/users'))

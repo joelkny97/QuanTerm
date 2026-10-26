@@ -84,6 +84,8 @@ class Threads:
             from quanterm.auth.ownership import _columns
             if 'trace_id' not in _columns(db, store, 'llm_turns'):
                 db.execute('ALTER TABLE llm_turns ADD COLUMN trace_id TEXT')
+            if 'variant' not in _columns(db, store, 'llm_threads'):
+                db.execute('ALTER TABLE llm_threads ADD COLUMN variant TEXT')
 
     def create(self, title: Optional[str] = None) -> Dict[str, Any]:
         key, now = uuid4().hex, _now()
@@ -124,6 +126,18 @@ class Threads:
             db.execute('DELETE FROM llm_threads WHERE id=? AND owner_id=?', (thread_id, owner()))
             delete_checkpoints(db, self.store, [thread_id])
         return {'deleted': thread_id}
+
+    def variant(self, thread_id: str, choose: Optional[Any] = None) -> str:
+        """The thread's A/B variant, assigned on first use with ``choose(thread_id)`` and kept for every later turn."""
+        with self.store.connect() as db:
+            row = db.execute('SELECT variant FROM llm_threads WHERE id=? AND owner_id=?', (thread_id, owner())).fetchone()
+            if row is None:
+                raise KeyError(thread_id)
+            if row[0]:
+                return row[0]
+            chosen = choose(thread_id) if choose else 'orchestrated'
+            db.execute('UPDATE llm_threads SET variant=? WHERE id=? AND owner_id=?', (chosen, thread_id, owner()))
+        return chosen
 
     def trace_id(self, turn_id: str) -> Optional[str]:
         with self.store.connect() as db:
