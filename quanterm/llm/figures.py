@@ -22,7 +22,8 @@ def humanize(value: Any, key: str = '') -> Any:
     return value
 
 
-_FIGURE = re.compile(r'(?<![\w.\[])[-+−]?\$?\d[\d,]*(?:\.\d+)?\s?(?:%|[KMBT]\b|bps\b|x\b)?', re.I)
+_FIGURE = re.compile(r'(?<![\w.\[])[-+−]?\$?\d[\d,]*(?:\.\d+)?(?:\s?(?:%|[KMBT]\b|bps\b|x\b)|\s(?:thousand|million|billion|trillion|bn|mn)\b)?', re.I)
+_WORDS = {'thousand': 'k', 'million': 'm', 'mn': 'm', 'billion': 'b', 'bn': 'b', 'trillion': 't'}
 
 
 def _known(values: Any, out: List[float]) -> None:
@@ -44,6 +45,9 @@ def _known(values: Any, out: List[float]) -> None:
 
 def _parse(token: str) -> List[float]:
     text = token.replace(',', '').replace('$', '').replace('−', '-').strip().lower()
+    words = re.match(r'^(.*?)\s+(thousand|million|billion|trillion|bn|mn)$', text)
+    if words:  # "2.00 million" reads like 2.00M
+        text = words.group(1) + _WORDS[words.group(2)]
     scale = {'k': 1e3, 'm': 1e6, 'b': 1e9, 't': 1e12}
     unit = text[-1] if text and text[-1] in 'kmbt%x' else ''
     if text.endswith('bps'):

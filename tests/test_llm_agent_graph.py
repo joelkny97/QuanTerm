@@ -12,7 +12,7 @@ from quanterm.llm import guardrails
 from quanterm.llm.agent.graph import Orchestrator
 from quanterm.storage import ResearchStore
 from test_llm_market import FakeFundamentals, FakeHistory
-from test_llm_reasoning import FakeEvents, FakeNews, saved_run
+from test_llm_routing import FakeEvents, FakeNews, saved_run
 
 
 def fact_line(prompt, needle):
@@ -144,3 +144,19 @@ def test_capable_profile_writes_cited_step_notes_and_fills_gaps_with_bounded_too
     assert [note['step'] for note in out['notes']] == ['Growth', 'Profitability and cash', 'Balance sheet', 'Valuation against the numbers']
     assert all('4321.5%' not in note['text'] or '[unverified]' in note['text'] for note in out['notes']), 'notes are checked before the writer sees them'
     assert any(fact['specialist'] == 'tools' and fact['key'].startswith('tool.calculate') for fact in out['ledger'])
+
+
+def test_missing_saved_work_asks_back_and_unknown_tickers_are_reported(store):
+    missing = orchestrator(store, CitingLLM()).run(f'Review run:{"d" * 32}')
+    assert missing['intent'] == 'clarify' and 'nothing saved has this id' in str(missing['errors'])
+    compared = orchestrator(store, CitingLLM()).run('Compare AAPL and NOPE')
+    assert compared['intent'] == 'compare' and compared['facts']['ranking'] == {} and 'prices_error' in compared['facts']['comparison']['comparison']['NOPE']
+
+
+def test_gap_filling_stays_inside_the_question_window():
+    from quanterm.llm.agent.specialists import off_path
+    move = {'specialist': 'price', 'intent': 'price_move', 'symbols': ['AAPL'], 'window': {'start': '2026-10-09', 'end': '2026-10-23'}, 'team': ['price', 'news']}
+    assert off_path({'name': 'get_price_history', 'args': {'symbol': 'AAPL', 'start': '2023-02-01', 'end': '2023-03-01'}}, move, {}).startswith("outside the question's window")
+    assert off_path({'name': 'get_price_history', 'args': {'symbol': 'AAPL', 'start': '2026-10-01', 'end': '2026-10-23'}}, move, {}) is None
+    assert off_path({'name': 'get_news', 'args': {'symbol': 'AAPL'}}, move, {}).startswith('already gathered by the news and events specialist')
+    assert off_path({'name': 'get_valuation', 'args': {'symbol': 'MSFT'}}, {**move, 'team': ['price', 'valuation']}, {}) is None, 'other tickers are fair game'

@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type ReactNode } from 'react';
 import { api } from '../lib/api';
-import { describeFact, shortRef, splitCitations, stepStates, type AnalysisTask, type Fact, type SavedRef } from '../lib/llm';
+import { describeFact, factLink, isComputed, linkFigures, shortRef, stepStates, type AnalysisTask, type Fact, type SavedRef } from '../lib/llm';
 
 const NODE_LABELS: Record<string, string> = {
   route: 'Understand the question', gather: 'Gather data', gap_fill: 'Fill a gap', merge: 'Number the evidence', note: 'Step note', write: 'Write the answer', plan: 'Plan', consult: 'Check for missing data', tool: 'Tool call', calculate: 'Calculate', synthesize: 'Write the answer',
@@ -58,17 +58,25 @@ export function RefPicker({ refs, onChange, disabled }: { refs: AttachedRef[]; o
   </div>;
 }
 
-/** Answer text with [F#] citations as chips; hovering or focusing one shows the fact it points to. */
+/** Answer text where each cited figure is a link to the data behind it; hovering or focusing it shows the exact fact. */
 export function CitedText({ text, facts }: { text: string; facts?: Fact[] }) {
   const byId = new Map((facts ?? []).map(fact => [fact.id, fact]));
-  return <p className="assistant-text">{splitCitations(text).map((segment, index) => 'text' in segment
-    ? <span key={index}>{segment.text}</span>
-    : <span key={index} className="cites">{segment.cite.map(id => {
-        const fact = byId.get(id);
-        return fact ? <span key={id} className="cite"><button type="button" aria-label={`Fact ${id}: ${describeFact(fact)}`}>{id}</button>
-          <span role="tooltip" className="cite-pop"><strong>{fact.label}</strong><span>{String(fact.value)}{fact.period ? ` · ${fact.period}` : ''}</span><small>from {fact.source?.tool ?? fact.specialist}</small></span></span>
-          : <span key={id} className="cite unknown">{id}</span>;
-      })}</span>)}</p>;
+  return <p className="assistant-text">{linkFigures(text).map((segment, index) => {
+    if ('text' in segment) return <span key={index}>{segment.text}</span>;
+    const cited = ('figure' in segment ? segment.ids : segment.source).map(id => byId.get(id)).filter((fact): fact is Fact => !!fact);
+    if (!cited.length) return <span key={index}>{'figure' in segment ? segment.figure : ''}</span>;
+    const [fact] = cited;
+    const href = factLink(fact);
+    const label = 'figure' in segment ? segment.figure : '↗';
+    const describe = cited.map(describeFact).join('; ');
+    const pop = <span role="tooltip" className="figure-pop">{cited.map(item => <span key={item.id}>
+      <strong>{item.label}</strong><b>{String(item.value)}{item.period ? ` · ${item.period}` : ''}</b>
+      <small>{isComputed(item) ? 'Computed by QuanTerm' : `From ${item.source?.tool ?? item.specialist}`}{factLink(item) ? ' · opens the data' : ''}</small></span>)}</span>;
+    const className = `figure-link${isComputed(fact) ? ' computed' : ''}${'source' in segment ? ' source' : ''}`;
+    return <span key={index} className="figure">{href
+      ? <a className={className} href={href} target="_blank" rel="noreferrer" aria-label={`${label}: ${describe}`}>{label}</a>
+      : <button type="button" className={className} aria-label={`${label}: ${describe}`}>{label}</button>}{pop}</span>;
+  })}</p>;
 }
 
 /** One assistant reply: the answer with its citations, its checks and sources, how it was reached, and (``children``) what can be done with it. */

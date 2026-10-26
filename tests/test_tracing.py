@@ -159,7 +159,7 @@ def test_runs_carry_session_user_and_tags_and_admins_get_console_trace_links(app
     from quanterm.llm.agent.graph import Orchestrator
     from tests.test_llm_agent_graph import CitingLLM
     from tests.test_llm_market import FakeFundamentals, FakeHistory
-    from tests.test_llm_reasoning import FakeEvents, FakeNews
+    from tests.test_llm_routing import FakeEvents, FakeNews
     llm = CitingLLM()
     orchestrator = Orchestrator(app.extensions['users'].store, lambda: llm, history=FakeHistory(), fundamentals=FakeFundamentals(), events=FakeEvents(),
                                 news=FakeNews(), today=date(2026, 10, 23), tracer=tracer, trace_meta={'provider': 'ollama', 'model': 'qwen2.5:3b'})
@@ -179,7 +179,7 @@ def test_tracing_off_creates_nothing(app):
 def test_feedback_is_kept_and_trace_ids_reach_only_admins_as_console_links(tmp_path):
     import time
     from flask import Flask, g
-    from quanterm.llm.reasoning import Analyses
+    from quanterm.llm.agent.analyses import Analyses
     from services.api.llm import llm_routes
 
     client = FakeClient()

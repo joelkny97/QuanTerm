@@ -15,7 +15,7 @@ from quanterm.storage import ResearchStore
 from services.api.llm import llm_routes
 from test_llm_agent_graph import CitingLLM
 from test_llm_market import FakeFundamentals, FakeHistory
-from test_llm_reasoning import FakeEvents, FakeNews
+from test_llm_routing import FakeEvents, FakeNews
 
 
 def events(response):

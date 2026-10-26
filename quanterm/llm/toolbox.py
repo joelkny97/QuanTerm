@@ -1,4 +1,4 @@
-"""Tools the assistant's reasoning may call: an allowlist of deterministic QuanTerm functions, with validated arguments and a budget.
+"""Tools the assistant's specialists may call (gap-filling on the capable profile): an allowlist of deterministic QuanTerm functions, with validated arguments and a budget.
 
 The model may ask for a tool (through the chat model's native tool calling) when the gathered data is missing something;
 it never runs code itself. Each call is checked here: the tool must be on the list, arguments are validated (tickers,

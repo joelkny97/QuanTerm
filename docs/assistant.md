@@ -1,125 +1,133 @@
 # The assistant (LLM service)
 
-The **Assistant** page answers questions about markets, companies and your saved research. Every message goes through one fixed, guarded LangGraph flow:
+The **Assistant** page answers questions about markets, companies and your saved research, in conversations. Every
+message goes through one orchestrated, guarded LangGraph flow:
 
-- **Code** decides what to answer, gathers the data and does every calculation.
-- **The language model** only writes prose from that data, and can ask for more data through an allowlist of tools.
-- **Code** then checks every figure in the answer before it is shown.
+- **Code** decides what to answer, sends the work to specialist analysts that gather the data, numbers every figure as a
+  fact (`F1`, `F2`, …) and does every calculation.
+- **The language model** only writes prose from those facts, citing each figure as `[F12]`.
+- **Code** then checks that every figure carries a citation and matches its fact before the answer is shown.
 
-> **Being restructured.** The single flow below is moving to orchestrated specialist subgraphs with an evidence ledger,
-> conversation memory, streaming and local Langfuse tracing. See [assistant-architecture.md](assistant-architecture.md) for the
-> design and the migration plan.
-
-The model can run locally with Ollama (the default for development, on CPU or Apple silicon), on a remote Ollama endpoint, or as Claude through the Anthropic API.
+Why it is built this way, and the patterns that were considered, are in [assistant-architecture.md](assistant-architecture.md).
+The model can run locally with Ollama (the default for development, on CPU or Apple silicon), on a remote Ollama
+endpoint, or as Claude through the Anthropic API.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
     subgraph Browser
-        UI["Assistant page<br/>components/assistant-page.tsx"]
+        UI["Assistant page<br/>conversations · live steps · citations"]
         Links["'Analyze with assistant' links<br/>backtest · research session · ML model"]
     end
     subgraph Next["Next.js"]
-        Proxy["/api/* proxy<br/>allowlisted routes · 180 s for v1/llm"]
+        Proxy["/api/* proxy<br/>allowlisted routes · SSE passthrough"]
     end
     subgraph API["Flask API · services/api/llm.py"]
-        Routes["/v1/llm/analyze · analyses/&lt;id&gt;<br/>/chat · /references · /status · /search · /ingest"]
-        Runner["Analyses<br/>background runs, live progress"]
+        Routes["/v1/llm/threads (SSE) · /analyze · /chat<br/>/references · /status · /search · /ingest"]
+        Runner["ThreadRunner · Analyses<br/>background turns, events"]
+    end
+    subgraph Agent["quanterm/llm/agent"]
+        Orch["Orchestrator<br/>graph.py"]
+        Spec["Specialist subgraphs<br/>price · valuation · fundamentals · news ·<br/>options · entity · research"]
+        Ledger["ledger.py · verifier.py<br/>numbered facts, citation checks"]
+        Memory["memory.py<br/>threads · turns · checkpointer"]
     end
     subgraph LLM["quanterm/llm"]
-        Service["LlmService<br/>service.py"]
-        Graph["Analyst · LangGraph flow<br/>reasoning.py"]
         Guard["guardrails.py<br/>scope · calculator · checks"]
         Tools["toolbox.py<br/>allowlisted tools"]
-        Market["market.py<br/>price & fundamentals summaries"]
-        Refs["references.py<br/>run: session: model: result: forecast:"]
-        Vectors["VectorIndex<br/>vectors.py"]
-        Ingest["ingest.py"]
+        Market["market.py · references.py"]
+        Vectors["vectors.py · ingest.py"]
     end
     subgraph Data["QuanTerm data (code only)"]
-        Hist["HistoryService<br/>Yahoo daily bars, cached"]
-        Fund["FundamentalsService<br/>SEC XBRL statements"]
-        Events["EventsService<br/>earnings, filings, splits"]
-        News["NewsService<br/>news_items"]
-        Opts["OptionsMetricsService"]
-        GraphDB["Universe graph<br/>Kùzu / Neo4j"]
-        Store[("Research DB<br/>runs · research_sessions · models<br/>research_results · llm_embeddings")]
+        Services["History · Fundamentals · Events ·<br/>News · Options · Universe graph"]
+        Store[("Research DB<br/>saved work · llm_threads · llm_turns ·<br/>checkpoints · llm_embeddings")]
     end
-    subgraph Models["Model endpoints"]
-        Chat["Chat model<br/>Ollama qwen2.5 · or Claude"]
-        Embed["Embeddings<br/>Ollama nomic-embed-text · or fastembed (CPU)"]
-    end
+    Models["Chat model (Ollama or Claude)<br/>Embeddings (Ollama or fastembed)"]
+    Langfuse["Langfuse (optional, self-hosted)<br/>admins only, via the admin console"]
 
-    UI --> Proxy --> Routes --> Runner --> Graph
+    UI --> Proxy --> Routes --> Runner --> Orch
     Links -->|"?ref=run:&lt;id&gt;"| UI
-    Routes --> Service --> Graph
-    Graph --> Guard
-    Graph --> Market --> Hist & Fund
-    Graph --> Tools --> Market
-    Tools --> Events & News & Opts & GraphDB
-    Graph --> Refs --> Store
-    Graph -->|"prose only, temperature 0"| Chat
-    Service --> Vectors --> Store
-    Graph -->|retrieve| Vectors
-    Ingest --> News
-    Ingest --> Embed
-    Vectors --> Embed
+    Orch --> Spec --> Market --> Services
+    Spec --> Tools
+    Orch --> Ledger
+    Orch --> Guard
+    Orch --> Memory --> Store
+    Orch -->|"prose only, temperature 0"| Models
+    Spec -->|retrieve| Vectors --> Models
+    Orch -.->|traces| Langfuse
 ```
 
 ## How a message is answered
 
 ```mermaid
 flowchart TD
-    Q([Message + focus ticker + attached saved work]) --> route
-    route{"route (code)<br/>input guard, then intent by rules"}
+    Q([Message + focus ticker + attached saved work + the conversation so far]) --> route
+    route{"route (code)<br/>input guard, follow-ups, intent by rules"}
     route -->|"out of scope · injection · code · credentials"| refuse["fixed refusal<br/>no model call"]
-    route -->|"no ticker where one is needed"| clarify["ask for a ticker<br/>no model call"]
-    route -->|"calculation in words or symbols"| calc["calculate (code)<br/>safe evaluator, shows the expression"]
-    route -->|"lookup · compare · news · financials · price move · research"| gather
-    gather["gather (code)<br/>prices, valuation, statements, moves vs S&P 500,<br/>events, news, saved runs/sessions/models,<br/>derived growth · margins · FCF · excess return"] --> plan
-    plan{"plan (code)<br/>fixed checklist per intent"}
-    plan -->|"only asks for known metrics<br/>(P/E, net margin, market cap…)"| direct["template answer from the data<br/>no model call"]
-    plan --> consult["consult (model + tools)<br/>may call ≤ 3 allowlisted tools to fill gaps"]
-    consult -->|"analysis intents"| analyze["analyze step 1…n (model + tools)<br/>one note per step from that step's data,<br/>≤ 1 tool call per step"]
-    consult -->|"lookup · compare · news"| synth
-    analyze --> synth["synthesize (model)<br/>answer from notes + data"]
-    synth --> verify{"verify (code)<br/>every figure in the data?<br/>guesses? advice?"}
-    verify -->|"issues, first time"| revise["revise<br/>send back with the list"] --> synth
-    verify -->|"clean, or already revised"| finalize
+    route -->|"no ticker where one is needed"| clarify["ask which ticker (pauses the turn)<br/>no model call"]
+    clarify -->|"answer"| route
+    route -->|"calculation"| calc["calculate (code)<br/>safe evaluator"]
+    route --> plan["plan (code)<br/>specialists + checklist per intent"]
+    plan -->|"in parallel"| specs["specialists (code)<br/>gather · capable models may fill one gap with a tool"]
+    specs --> merge["merge (code)<br/>number every figure F1…Fn"]
+    merge -->|"only asks for known metrics"| direct["template answer<br/>no model call"]
+    merge -->|"capable model, analysis intents"| notes["one cited note per step (model)<br/>checked before use"]
+    merge --> write
+    notes --> write["write (model)<br/>answer citing [F#]"]
+    write --> verify{"verify (code)<br/>every figure cited and matching?<br/>guesses? advice?"}
+    verify -->|"issues, first time"| write
+    verify --> finalize
     refuse --> finalize
-    clarify --> finalize
     calc --> finalize
     direct --> finalize
-    finalize["finalize (code)<br/>replace unverified figures with [unverified],<br/>strip advice, cap length, add disclaimer"] --> A([Answer + steps + data + checks + sources])
+    finalize["finalize (code)<br/>cite correct uncited figures, [unverified] for the rest,<br/>strip advice, add disclaimer"] --> A([Answer + citations + steps + checks])
 ```
 
-The whole path is fixed. The model never picks the next node or a free-form tool, and the graph has no loops except the single revision. At most 4 tool calls run per message.
+The path is fixed. The model never chooses the next step, and its only tool calls are bounded gap-fills on the capable
+profile. Follow-ups such as "and MSFT?", "why that drop?" or "compare it with AMD" are resolved in code from the
+conversation (see [assistant-architecture.md](assistant-architecture.md#memory)).
 
-### Routes
+### Routes and model calls
 
-| Route | Chosen when | Model calls |
-|---|---|---|
-| refuse | The input guard rejects the message (see below) | none |
-| clarify | No ticker was given (in the question, as a focus ticker or from attached work) and the route needs one | none |
-| calculate | The question is a calculation: `15% of 230`, `change from 347.73 to 210.96`, `CAGR from 100 to 250 over 5 years`, `calculate (120-100)/100` | none |
-| lookup | Anything else about one ticker | none when it only asks for known metrics; otherwise consult + 1 |
-| compare | Two or more tickers | consult + 1 |
-| news | News, headlines, sentiment, "what's happening" | consult + 1 (retrieved documents are cited `[n]`) |
-| financials | explain / analyze / review / assess / outlook… | consult + 4 steps + 1 |
-| price_move | why / move / drop / rally / surge… (window from the question: dates, "last 3 weeks", YTD; default one month) | consult + 4 steps + 1 |
-| research | A saved run, session, model, result or forecast is attached or named by id | consult + 2–6 steps + 1 |
+The **small** profile is the default for Ollama models of 8B parameters or fewer. The **capable** profile is for Claude
+and larger local models. `QUANTERM_LLM_PROFILE` overrides the choice.
+
+| Route | Chosen when | Specialists | Model calls (small / capable) |
+|---|---|---|---|
+| refuse | The input guard rejects the message | — | none |
+| clarify | No ticker in the question, focus box, attached work or the conversation | — | none (the turn waits for your answer) |
+| calculate | `15% of 230`, `change from 347.73 to 210.96`, `CAGR from 100 to 250 over 5 years`, `calculate (120-100)/100` | — | none |
+| lookup | Anything else about one ticker | price, valuation (+ fundamentals, options, entity, news by keyword) | none for known metrics; otherwise 1 / 1 + gap-fills |
+| compare | Two or more tickers | valuation (with a computed ranking) | 1 / 1 + gap-fills |
+| news | News, headlines, sentiment | price, valuation, news (retrieved documents cited `[n]`) | 1 / 1 + gap-fills |
+| financials | explain / analyze / review / assess / outlook… | price, valuation, fundamentals | 1 / 4 notes + 1 |
+| price_move | why / move / drop / rally… (window from the question; default one month) | price, valuation, news and events | 1 / 4 notes + 1 |
+| research | Saved work is attached, named by id or referred to ("that run") | research, price | 1 / 2–6 notes + 1 |
+
+Add one model call when the verifier sends an answer back for revision.
 
 ### Analysis steps
 
-| Route | Steps (each sees only its own data) |
+On the small profile the steps are the outline the answer must cover. On the capable profile each step gets its own
+cited note from the specialist that owns its facts.
+
+| Route | Steps (owning specialist) |
 |---|---|
-| financials | Growth · Profitability and cash · Balance sheet · Valuation against the numbers |
-| price_move | What the price did · Market or stock-specific · Catalysts · Context |
+| financials | Growth · Profitability and cash · Balance sheet (fundamentals) · Valuation against the numbers (valuation) |
+| price_move | What the price did · Market or stock-specific (price) · Catalysts (news) · Context (valuation) |
 | research: backtest run | Performance against the benchmark · Risk and drawdowns · Trading behaviour and costs · Robustness |
 | research: session | What the research shows · Caveats and next steps |
 | research: model | Predictive quality · Does the signal pay? |
 | research: result / forecast | What the result shows (or the forecast and its track record) · Caveats |
+
+### Figures in answers
+
+On the assistant page every cited figure is shown as written, as a link: the `[F#]` markers are not displayed. Hovering
+or focusing a figure shows the exact fact, its period and where it came from. A dotted underline means it was read from
+data, a dashed one that QuanTerm computed it (growth, margins, excess return, market-adjusted moves). The link opens the
+page that holds the data (historical prices, fundamentals, news, events, options, the universe graph or your saved
+work) in a new tab. A citation the model put before its figure shows as a small ↗ source link.
 
 ## Guardrails
 
@@ -140,14 +148,15 @@ Guardrails act at five points.
    - `calculate`, `get_price_history`, `get_fundamentals`, `get_valuation`, `compare_stocks`;
    - `get_events`, `get_news`, `get_options_metrics`, `lookup_entity`.
 
-   Every call is held to these rules:
+   Tools run only on the capable profile, as one gap-filling call per specialist. Every call is held to these rules:
    - Arguments are validated: tickers, periods, dates, metric names, no unexpected keys.
-   - At most 4 calls per message.
-   - A call for data already gathered is skipped.
+   - A call for data already gathered, by this specialist or another one in the same plan, is refused.
    - On a price-move question, dates outside the question's window are refused.
-   - Results become facts that the figure check can verify.
+   - Results become numbered facts like any other gathered data.
 5. **Output checks, after the model** (`verify` and `finalize`).
-   - Every figure in the answer must match the gathered facts within rounding. The model's own step notes don't count as evidence, and neither do years, dates, periods, `[n]` citations or labels like "1m".
+   - Every figure in the answer must carry a `[F#]` citation, and the cited fact must have that value (within rounding; `%`, `K/M/B` and commas are understood). Years, dates, periods, `[n]` document citations and figures from the question itself are exempt.
+   - A correct figure that is missing its citation gets the one fact it matches. A figure that matches no fact, a citation to a fact that does not exist, or a citation to a fact with a different value is an issue.
+   - Step notes are checked the same way before the writer sees them.
    - Guessed values ("roughly", "assuming", "about $…") and advice ("you should buy", price targets) are flagged.
    - The answer is sent back once. Anything still unverified becomes `[unverified]`, and advice phrases become `[not advice]`.
    - Advice requests get a fixed preface, and every answer ends with the disclaimer.
@@ -202,8 +211,13 @@ Set these in the repo-root `.env` (local development) or `.env.docker.local` (Do
 
 | Method | Route | |
 |---|---|---|
-| POST | `/v1/llm/analyze` | `{question, symbol?, mode?, refs?: [{kind, id}]}` → 202 with a task id. `mode` forces a route |
-| GET | `/v1/llm/analyses/<id>` | Progress and result: `intent`, `trace` (each node with detail and ms), `plan`, `notes`, `tool_calls`, `facts`, `sources`, `errors`, `guard` (`input`, `output`: clean / redacted / computed / from_data, `revisions`), `answer` (shown only once finalized) |
+| GET, POST | `/v1/llm/threads` | Your conversations; POST `{title?}` starts one |
+| GET, PATCH, DELETE | `/v1/llm/threads/<id>` | A conversation with its turns, and `pending` (what a paused turn is asking); rename; delete with its checkpoints |
+| POST | `/v1/llm/threads/<id>/messages` | `{question, symbol?, mode?, refs?}` → `text/event-stream`: `turn`, `step`, `plan`, `facts`, `interrupt`, `final`, `error`. The answer arrives only in `final`, after verification |
+| POST | `/v1/llm/threads/<id>/resume` | `{value: {symbol}}` answers a paused turn and streams the rest |
+| POST | `/v1/llm/threads/<id>/turns/<turn>/feedback` | `{value: 1 or 0, comment?}`; also a Langfuse score when tracing is on |
+| POST | `/v1/llm/analyze` | One question without a conversation: `{question, symbol?, mode?, refs?: [{kind, id}]}` → 202 with a task id. `mode` forces a route |
+| GET | `/v1/llm/analyses/<id>` | Progress and result: `intent`, `trace` (each step with its specialist, detail and ms), `plan`, `notes`, `specialists`, `ledger` (numbered facts), `cited`, `tool_calls`, `facts` (raw data), `sources`, `errors`, `guard` (`input`, `output`: clean / redacted / computed / from_data, `revisions`), `answer` (shown only once finalized), `trace_url` (administrators, when tracing is on) |
 | POST | `/v1/llm/chat` | The same flow, synchronously: `{prompt, symbol?}` → `{answer, intent, steps, notes, guard, issues, sources}` |
 | GET | `/v1/llm/references?q=` | Saved work to attach, newest first |
 | GET | `/v1/llm/status` | Provider, models, reachability, indexed document count |
@@ -214,7 +228,14 @@ Set these in the repo-root `.env` (local development) or `.env.docker.local` (Do
 
 | File | Role |
 |---|---|
-| `quanterm/llm/reasoning.py` | The LangGraph flow (`Analyst`), routing rules, gathering, plans, figure check, background runner (`Analyses`) |
+| `quanterm/llm/agent/graph.py` | The orchestrator (`Orchestrator`): routing, planning, the specialist fan-out, merge, write, verify, finalize; turns, resume |
+| `quanterm/llm/agent/specialists.py`, `sources.py` | Specialist subgraphs and the data they gather; gap-filling with bounded tools |
+| `quanterm/llm/agent/ledger.py`, `verifier.py`, `writer.py` | Numbered facts and citation checks; finalizing; the writer's prompts |
+| `quanterm/llm/agent/router.py`, `planner.py` | Intent rules, tickers, windows and follow-ups; plans, steps and metric templates |
+| `quanterm/llm/agent/memory.py`, `runner.py`, `analyses.py` | Threads, turns and the checkpointer; streamed turns; one-shot background runs |
+| `quanterm/llm/agent/eval.py`, `fixtures.py` | The golden-set evaluation and its offline data |
+| `quanterm/llm/figures.py`, `feedback.py` | Figure parsing; answer ratings |
+| `quanterm/tracing/` | Langfuse settings, the admin-only gate, the client and redaction |
 | `quanterm/llm/guardrails.py` | Input guard, safe calculator, calculation parsing, derived figures, output checks, `finalize` |
 | `quanterm/llm/toolbox.py` | Tool specs (function-calling format) and the validating, budgeted executor |
 | `quanterm/llm/market.py` | Price, fundamentals, valuation and comparison summaries over QuanTerm's services |
@@ -223,9 +244,17 @@ Set these in the repo-root `.env` (local development) or `.env.docker.local` (Do
 | `quanterm/llm/config.py`, `embedders.py` | Provider settings; Ollama, Anthropic and fastembed clients |
 | `quanterm/llm/vectors.py`, `ingest.py` | Vector index in the research database; news embedding |
 | `services/api/llm.py` | Routes |
-| `frontend/components/assistant-page.tsx`, `assistant-analysis.tsx`, `lib/llm.ts` | Conversation, reply with steps and checks, saved-work picker |
+| `frontend/components/assistant-page.tsx`, `assistant-analysis.tsx`, `lib/llm.ts`, `lib/llm-stream.ts` | Conversations, streamed turns, citations, questions back, feedback, saved-work picker |
 
-Tests run offline with scripted models and fake services: `tests/test_llm*.py`, `frontend/lib/llm.test.ts` and `frontend/e2e/assistant-analysis.spec.ts`.
+Tests run offline with scripted models and fake services: `tests/test_llm*.py`, `tests/test_tracing.py`, `frontend/lib/llm.test.ts` and `frontend/e2e/assistant-analysis.spec.ts`.
+
+## Evaluation
+
+`python -m quanterm.llm.agent.eval` runs the golden set (36 turns: every route, refusals, a missing ticker and six
+follow-up conversations) on offline fixture data. It reports route accuracy, how many answers pass verification,
+citation coverage, redactions per answer and the median time per step. The default writer is deterministic, which is
+what CI runs; `--live` uses the configured model, and `--live --langfuse` records the run as a Langfuse dataset
+experiment with scores.
 
 ## Tracing with Langfuse
 
@@ -263,6 +292,7 @@ Langfuse's ingestion endpoints without an admin session; they still require the 
 ## Limits
 
 - **Analysis quality follows the model.** A 3B local model gives correct but thin analyses, and the guardrails catch its mistakes instead of preventing them. A 7B+ local model or Claude writes better ones.
-- **Figure matching is numeric.** A figure can match a fact that has the same value but a different meaning. The steps and data shown with every answer let you check.
+- **Citations are checked by value.** A cited fact must hold the figure, but the checker cannot tell whether the sentence describes it correctly; hover a figure to see the fact it points to.
+- **One turn at a time per conversation**, per API process. Several API processes do not share the "still answering" lock.
 - **Price-move attribution is an approximation.** It is one-year beta × S&P 500, not a factor model. News and events are lined up by date, which shows coincidence, not cause.
 - **Routing and guards are rule-based.** Unusual phrasing may get the wrong route or a refusal; rephrasing or naming the ticker fixes it.

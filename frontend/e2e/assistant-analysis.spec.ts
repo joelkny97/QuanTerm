@@ -70,8 +70,11 @@ test('assistant conversations: a saved run, streamed specialist steps, a cited a
   await expect(page.getByText('No: the strategy returned 129.5%')).toBeVisible();
   await expect(page.getByText('Assistant · Saved research review · AMD · Backtest AMD · model')).toBeVisible();
   await expect(page.getByRole('status').filter({ hasText: 'Every figure in the answer matches' })).toBeVisible();
-  const cite = page.getByRole('button', { name: /^Fact F1: Backtest AMD total return: 129.5%/ });
-  await cite.focus();
+  const figure = page.getByRole('link', { name: /^129.5%: Backtest AMD total return: 129.5%/ });
+  await expect(figure).toHaveText('129.5%');
+  await expect(figure).toHaveAttribute('href', '/library/objects?type=reports');
+  await expect(page.getByText('[F1]')).toHaveCount(0);
+  await figure.focus();
   await expect(page.getByRole('tooltip').filter({ hasText: 'Backtest AMD total return' })).toBeVisible();
   await page.getByText('How this was answered · 2 specialists · 2 steps · 2 facts').click();
   await expect(page.getByLabel('Analysis steps')).toContainText('Gather data · price');

@@ -82,3 +82,10 @@ def test_writer_prompts_list_the_facts_and_require_citations():
     capable = writer.write_prompt('Analyze AAPL', facts, profile='capable', findings=[{'title': 'Valuation', 'text': 'P/E 34.2 [F4].'}],
                                   issues=['41.0 does not match F4'])
     assert 'bullets' in capable and '## Valuation' in capable and 'previous answer broke the rules: 41.0 does not match F4' in capable
+
+
+def test_scale_words_read_like_suffixes():
+    facts = ledger.number_facts(ledger.facts_from('prices', {'avg_volume_20d': '2.00M', 'market_cap': '3.06T'}, specialist='price', subject='NVDA'))
+    volume, cap = facts[0]['id'], facts[1]['id']
+    report = ledger.check_citations(f'Average volume was 2.00 million [{volume}] and the market cap 3.06 trillion [{cap}], not 306.0 billion [{cap}].', facts)
+    assert report['cited'] == [volume, cap] and report['mismatched'] == [{'figure': '306.0 billion', 'ids': [cap]}]

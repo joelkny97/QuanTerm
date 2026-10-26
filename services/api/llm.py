@@ -24,8 +24,8 @@ def llm_routes(store: Any, service: Optional[LlmService] = None, jobs: Any = Non
 
     def analysis_runner() -> Any:
         if state['analyses'] is None:
-            from quanterm.llm.reasoning import Analyses
-            state['analyses'] = Analyses(lambda: assistant().analyst())  # the service's guarded flow, built on first use
+            from quanterm.llm.agent.analyses import Analyses
+            state['analyses'] = Analyses(lambda: assistant().analyst())  # the service's orchestrator, built on first use
         return state['analyses']
 
     def conversations() -> Any:

@@ -190,6 +190,11 @@ flowchart LR
 
 ## Evaluation
 
+First live run (fixture data, local `qwen2.5:3b-instruct`, small profile): route accuracy 100%, citation coverage 99.5%,
+half of the answers verified untouched, 1.4 figures redacted per answer, about 14 s per writing call on a laptop CPU.
+The redactions were miscited facts and wrong unit conversions (a $3.06T market cap written as $306B), which the verifier
+removed as designed; a larger model or the capable profile should reduce them.
+
 - **The test set.** About 30 golden questions, covering every intent, follow-ups, refusals and missing tickers.
   `quanterm/llm/agent/eval.py` runs them against fixture data.
 - **Modes.** CI uses a fake model. `--live` uses the configured Ollama model. `--langfuse` records the run as a Langfuse
@@ -199,8 +204,8 @@ flowchart LR
 
 ## Migration
 
-The old graph keeps working until the new one matches it. `quanterm/llm/reasoning.py` becomes a shim over the new
-package, so existing routes and tests run unchanged.
+All phases are done; the single graph and `quanterm/llm/reasoning.py` were removed once the new graph matched it on the
+golden set (route accuracy 100%).
 
 1. This document.
 2. Ledger, verifier and writer prompts (`quanterm/llm/agent/`).

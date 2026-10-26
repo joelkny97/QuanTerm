@@ -15,7 +15,7 @@ from quanterm.llm.agent.router import resolve_followup
 from quanterm.storage import ResearchStore
 from test_llm_agent_graph import CitingLLM
 from test_llm_market import FakeFundamentals, FakeHistory
-from test_llm_reasoning import FakeEvents, FakeNews, saved_run
+from test_llm_routing import FakeEvents, FakeNews, saved_run
 
 
 @pytest.fixture

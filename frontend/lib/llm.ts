@@ -83,9 +83,62 @@ export function splitCitations(text: string): Segment[] {
   return out;
 }
 
+export type FigureSegment = { text: string } | { figure: string; ids: string[] } | { source: string[] };
+const FIGURE = /[-+−]?\$?\d[\d,]*(?:\.\d+)?(?:\s?(?:%|[KMBT]\b|bps\b|x\b)|\s(?:thousand|million|billion|trillion|bn|mn)\b)?/gi;
+
+/** An answer with each cited figure as one piece: "rose 5.2% [F3]" → text "rose ", figure "5.2%" (cites F3). A figure
+ *  belongs to the citation after it within the same sentence (the verifier reads it the same way); a citation with no
+ *  figure before it stays a bare source link. */
+export function linkFigures(text: string): FigureSegment[] {
+  const out: FigureSegment[] = [];
+  let pending = '';
+  for (const segment of splitCitations(text)) {
+    if ('text' in segment) { pending += segment.text; continue; }
+    const figures = [...pending.matchAll(FIGURE)].filter(match => !/^\d{4}$/.test(match[0].trim()) || pending.length === 0);
+    const last = figures.at(-1);
+    const between = last ? pending.slice(last.index! + last[0].length) : '';
+    if (last && between.length <= 40 && !/[.!?](\s|$)|\n/.test(between) && !/\[\d+\]/.test(between)) {
+      if (last.index) out.push({ text: pending.slice(0, last.index) });
+      out.push({ figure: last[0].trim(), ids: segment.cite });
+      pending = between.replace(/\s+$/, '');
+    } else {
+      if (pending) out.push({ text: pending.replace(/\s+$/, '') });
+      out.push({ source: segment.cite });
+      pending = '';
+    }
+  }
+  if (pending) out.push({ text: pending });
+  return out.filter(segment => !('text' in segment) || segment.text !== '');
+}
+
+const COMPUTED_TOOLS = ['derive_fundamentals', 'derive_run', 'price_moves', 'calculate', 'compare_stocks'];
+
+/** Whether QuanTerm computed the figure (growth, margins, excess return, market-adjusted moves, rankings) rather than reading it. */
+export const isComputed = (fact: Fact) => COMPUTED_TOOLS.includes(fact.source?.tool) || fact.key.startsWith('derived_') || fact.key.startsWith('tool.calculate');
+
+/** Where a fact's data lives in QuanTerm, for the figure's link (null when there is no page, e.g. a calculation). */
+export function factLink(fact: Fact): string | null {
+  const [name, subject] = fact.key.split('.');
+  const argument = fact.source?.args?.symbol;
+  const symbol = typeof argument === 'string' ? argument : /^[\^A-Z][A-Z0-9.\-=^]{0,19}$/.test(subject ?? '') ? subject : '';
+  const query = symbol ? `?symbol=${encodeURIComponent(symbol)}` : '';
+  const saved = /^(?:derived_)?(run|session|model|result|forecast):/.exec(name);
+  if (saved) return saved[1] === 'run' ? '/library/objects?type=reports' : saved[1] === 'forecast' ? '/forecast' : '/research';
+  if (name === 'tool' || name.startsWith('tool') && fact.key.startsWith('tool.calculate')) return null;
+  const tool = fact.source?.tool ?? '';
+  if (['prices', 'moves'].includes(name) || ['get_price_history', 'price_moves'].includes(tool)) return `/data/historical${query}`;
+  if (['news', 'headlines', 'news_summary', 'retrieved'].includes(name) || tool === 'get_news') return `/data/news${query}`;
+  if (name === 'events' || tool === 'get_events') return `/data/events${query}`;
+  if (name === 'options' || tool === 'get_options_metrics') return `/data/options${query}`;
+  if (name === 'entity' || tool === 'lookup_entity') return symbol ? `/universe?q=${encodeURIComponent(symbol)}` : '/universe';
+  if (['valuation', 'comparison', 'quarterly', 'annual', 'derived_quarterly', 'derived_annual'].includes(name) || ['get_valuation', 'get_fundamentals', 'compare_stocks', 'derive_fundamentals'].includes(tool))
+    return `/data/fundamentals${query}`;
+  return null;
+}
+
 /** "AAPL pe ttm 34.2 (2026-10-24) · from get_valuation" — what a citation chip says about its fact. */
 export function describeFact(fact: Fact): string {
-  return `${fact.label}: ${fact.value}${fact.period ? ` (${fact.period})` : ''} · from ${fact.source?.tool ?? fact.specialist}`;
+  return `${fact.label}: ${fact.value}${fact.period ? ` (${fact.period})` : ''} · ${isComputed(fact) ? 'computed by QuanTerm' : `from ${fact.source?.tool ?? fact.specialist}`}`;
 }
 
 /** "run:cdf59ef4…" — short label for a reference chip. */
