@@ -51,7 +51,9 @@ test('assistant conversations: a saved run, streamed specialist steps, a cited a
     return route.fulfill({ headers: { 'content-type': 'text/event-stream' }, body: sse([
       ['turn', { thread_id: THREAD, turn_id: TURN }], ...trace.slice(0, 2).map(step => ['step', step] as [string, unknown]),
       ['plan', { specialists: ['research', 'price'], steps: PLAN }], ...trace.slice(2).map(step => ['step', step] as [string, unknown]), ['facts', { count: 2 }],
-      ['final', { ...base, turn_id: TURN, trace, notes: [], ledger: LEDGER, cited: ['F1', 'F2'], specialists: ['research', 'price'], trace_url: '/admin/tracing/open?next=%2Fproject%2Fp%2Ftraces%2Ft',
+      ['final', { ...base, turn_id: TURN, trace, notes: [], ledger: LEDGER, cited: ['F1', 'F2'], specialists: ['research', 'price'], confidence: { level: 'high', agreement: 0.75, draft_accuracy: 1, drafts: 2, shared_facts: ['F1', 'F2'] },
+        drafts: [{ text: 'The strategy lagged: 129.5% [F1] against 8113.7% [F2].', score: 1, figures: 2, wrong: 0, cited: ['F1', 'F2'] }, { text: 'Underperformed buy and hold [F2].', score: 1, figures: 0, wrong: 0, cited: ['F2'] }],
+        calculations: [{ expression: '[F2] - [F1]', ok: true, value: 7984.2, id: 'F3' }], trace_url: '/admin/tracing/open?next=%2Fproject%2Fp%2Ftraces%2Ft',
         answer: `No: the strategy returned 129.5% [F1] while buy and hold returned 8113.7% [F2].\n\n${DISCLAIMER}`, guard: { input: 'ok', output: 'clean', revisions: 0 } }]]) });
   });
 
@@ -70,10 +72,11 @@ test('assistant conversations: a saved run, streamed specialist steps, a cited a
   await expect(page.getByText('No: the strategy returned 129.5%')).toBeVisible();
   await expect(page.getByText('Assistant · Saved research review · AMD · Backtest AMD · model')).toBeVisible();
   await expect(page.getByRole('status').filter({ hasText: 'Every figure in the answer matches' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'Confidence high: 2 drafts compared, 75% overlap' })).toContainText('1 figure(s) calculated by QuanTerm');
   const figure = page.getByRole('link', { name: /^129.5%: Backtest AMD total return: 129.5%/ });
   await expect(figure).toHaveText('129.5%');
   await expect(figure).toHaveAttribute('href', '/library/objects?type=reports');
-  await expect(page.getByText('[F1]')).toHaveCount(0);
+  await expect(page.locator('.assistant-text').filter({ hasText: 'No: the strategy returned' })).not.toContainText('[F1]');
   await figure.focus();
   await expect(page.getByRole('tooltip').filter({ hasText: 'Backtest AMD total return' })).toBeVisible();
   await page.getByText('How this was answered · 2 specialists · 2 steps · 2 facts').click();

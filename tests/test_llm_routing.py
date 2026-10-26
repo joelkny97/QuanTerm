@@ -28,12 +28,14 @@ class ScriptedLLM:
         self.prompts, self.stubborn, self.tools, self.step_tool = [], stubborn, list(tools), step_tool
 
     def bind_tools(self, specs):
-        assert {spec['function']['name'] for spec in specs} >= {'calculate', 'get_valuation'}
+        assert 'calculate' in {spec['function']['name'] for spec in specs}
         outer = self
 
         class Bound:
             def invoke(self, messages):
-                prompt = messages[-1][1]
+                last = messages[-1]
+                prompt = last[1] if isinstance(last, tuple) else last.content
+                messages = [('human', prompt)]
                 outer.prompts.append(prompt)
                 reply = type('Reply', (), {})()
                 if 'single word DONE' in prompt:

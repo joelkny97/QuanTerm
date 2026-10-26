@@ -3,7 +3,7 @@
     route ─┬─ refuse / clarify ───────────────────────────────────────────────────────────→ finalize
            ├─ calculate ──────────────────────────────────────────────────────────────────→ finalize
            └─ plan ─Send→ specialist × n (parallel subgraphs) → merge ─┬─ metric template → finalize
-                                                                      └─ [note × steps] → write → verify ⇄ revise → finalize
+                                                                      └─ analyze (drafts, CALC, compare) → write → verify ⇄ revise → finalize
 
 Code routes, plans, gathers (in the specialists), numbers the evidence and checks the answer. The model only writes:
 the answer from the numbered facts (citing them as [F#]) and, on the capable profile, one short note per analysis step
@@ -11,6 +11,7 @@ and at most one gap-filling tool call per specialist.
 """
 from __future__ import annotations
 
+import json
 import re
 import time
 from datetime import date
@@ -21,15 +22,16 @@ from langchain_core.runnables import RunnableConfig
 
 from quanterm.core.instruments import validate_symbol
 
-from .. import guardrails, references
-from . import ledger, planner, verifier, writer
+from .. import guardrails, references, toolbox
+from . import answer as answering, drafts as drafting, ledger, planner, verifier, writer
 from .router import LABELS, MOVE_WORDS, choose_intent, find_symbols, find_window, resolve_followup
-from .specialists import NAMES, TITLES, Deps, _text, build, needed, resolve_refs
+from .specialists import NAMES, TITLES, Deps, _text, build, needed, off_path, resolve_refs
 from .state import OrchestratorState
 
 MAX_REFS = 3
 MAX_REVISIONS = 1
 WRITER_FACTS = {'small': 60, 'capable': 140}
+DRAFTS = {'small': 2, 'capable': 3}
 APPEND_KEYS = ('trace', 'tool_calls', 'findings', 'sources')
 
 
@@ -42,10 +44,14 @@ class Orchestrator:
 
     def __init__(self, store: Any, llm: Callable[[], Any], *, profile: str = 'small', retrieve: Optional[Callable[[str, int], List[Dict[str, Any]]]] = None,
                  history: Any = None, fundamentals: Any = None, events: Any = None, news: Any = None, fetch: Any = None, today: Optional[date] = None,
-                 checkpointer: Any = None, tracer: Any = None, trace_meta: Optional[Dict[str, Any]] = None) -> None:
+                 checkpointer: Any = None, tracer: Any = None, trace_meta: Optional[Dict[str, Any]] = None, creative: Optional[Callable[[], Any]] = None,
+                 drafts: Optional[int] = None, temperature: Optional[float] = None) -> None:
         self.deps = Deps(store=store, llm=llm, profile=profile, retrieve=retrieve, history=history, fundamentals=fundamentals, events=events, news=news,
                          fetch=fetch, today=today)
         self.profile = profile
+        self.creative = creative or llm
+        self.draft_count = DRAFTS.get(profile, 2) if drafts is None else max(0, min(int(drafts), 5))
+        self.temperature = temperature
         self.tracer, self.trace_meta = tracer, dict(trace_meta or {})
         self.subgraphs = {name: build(name, self.deps) for name in NAMES}
         self.graph = self._build()
@@ -149,13 +155,29 @@ class Orchestrator:
                 lines.append(f"- {metric.replace('_', ' ')}: highest {found['highest']} {high['value']} [{high['id']}], lowest {found['lowest']} {low['value']} [{low['id']}]")
         return [{'title': 'Ranking (computed)', 'text': '\n'.join(lines), 'specialist': 'valuation', 'computed': True}] if lines else []
 
-    def note(self, payload: Dict[str, Any], config: Optional[RunnableConfig] = None) -> Dict[str, Any]:
-        started = time.monotonic()
-        step, facts = payload['step'], payload['facts']
-        mine = [fact for fact in facts if fact.get('specialist') in (step['specialist'], 'tools')]
-        text = verifier.clean_note(self._ask(writer.findings_prompt(payload['question'], step['title'], step['ask'], ledger.select(mine, 50))), facts)
-        return {'findings': [{'title': step['title'], 'text': text, 'specialist': step['specialist']}],
-                'trace': [{'node': 'note', 'specialist': step['specialist'], 'detail': step['title'], 'ms': _ms(started)}]}
+    def analyze(self, state: OrchestratorState, config: Optional[RunnableConfig] = None) -> Dict[str, Any]:
+        """Drafts that interpret the facts, at a higher temperature; their CALC requests are computed in code as new facts,
+        their figures verified, and their agreement measured. Gathered facts are never changed."""
+        facts = list(state.get('facts') or [])
+        computed = [note for note in state.get('findings') or [] if note.get('computed')]
+        outline = [step['title'] for step in state.get('steps') or []]
+        out, calculations, trace = [], [], []
+        for index in range(self.draft_count):
+            started = time.monotonic()
+            prompt = writer.draft_prompt(state['question'], ledger.select(facts, WRITER_FACTS.get(self.profile, 60)), outline=outline,
+                                         missing=state.get('errors') or None, notes=computed)
+            text = _text(self.creative().invoke([('system', writer.SYSTEM), ('human', prompt)]))
+            text, created, log = drafting.run_calcs(text, facts)
+            facts += created
+            calculations += log
+            draft = drafting.check(text, facts)
+            out.append(draft)
+            detail = f"draft {index + 1}: {draft['figures'] - draft['wrong']} of {draft['figures']} figures matched" + (
+                f"; {sum(1 for item in log if item['ok'])} calculated by QuanTerm" if log else '')
+            trace.append({'node': 'draft', 'detail': detail, 'ms': _ms(started)})
+        agree = drafting.agreement(out)
+        trace.append({'node': 'compare', 'detail': f'{len(out)} drafts · {agree:.0%} overlap in the facts they rely on', 'ms': 0})
+        return {'facts': facts, 'drafts': out, 'calculations': calculations, 'trace': trace}
 
     def write(self, state: OrchestratorState) -> Dict[str, Any]:
         started = time.monotonic()
@@ -163,11 +185,26 @@ class Orchestrator:
         findings = sorted(state.get('findings') or [], key=lambda note: order.get(note['title'], -1))
         facts = ledger.select(state.get('facts') or [], WRITER_FACTS.get(self.profile, 60))
         revising = bool(state.get('issues') and state.get('revisions'))
-        prompt = writer.write_prompt(state['question'], facts, profile=self.profile, findings=findings, missing=state.get('errors') or None,
-                                     retrieved=bool(state.get('sources')), issues=state.get('issues') if revising else None,
-                                     outline=[step['title'] for step in state.get('steps') or []] if self.profile == 'small' else None)
-        answer = self._ask(prompt)
-        return {'answer': answer, 'trace': [{'node': 'rewrite' if revising else 'write', 'detail': f'{len(answer)} characters from {len(facts)} facts', 'ms': _ms(started)}]}
+        if state.get('drafts'):
+            prompt = writer.final_prompt(state['question'], facts, state['drafts'], profile=self.profile, notes=findings, missing=state.get('errors') or None,
+                                         retrieved=bool(state.get('sources')), issues=state.get('issues') if revising else None)
+        else:
+            prompt = writer.write_prompt(state['question'], facts, profile=self.profile, findings=findings, missing=state.get('errors') or None,
+                                         retrieved=bool(state.get('sources')), issues=state.get('issues') if revising else None,
+                                         outline=[step['title'] for step in state.get('steps') or []] if self.profile == 'small' else None)
+        if not state.get('drafts'):
+            answer = self._ask(prompt)
+            return {'answer': answer, 'trace': [{'node': 'rewrite' if revising else 'write', 'detail': f'{len(answer)} characters from {len(facts)} facts', 'ms': _ms(started)}]}
+        assignment = {'specialist': 'answer', 'intent': state['intent'], 'symbols': state.get('symbols') or [], 'window': state.get('window') or {}, 'team': []}
+        box = lambda: toolbox.Toolbox(self.deps.store, history=self.deps.history, fundamentals=self.deps.fundamentals, events=self.deps.events,
+                                      news=self.deps.news, today=self.deps.today, budget=answering.MAX_CALLS)
+        answer, all_facts, calls = answering.run(self.deps.llm(), writer.SYSTEM, prompt, list(state.get('facts') or []), capable=self.profile == 'capable', box=box,
+                                                 off_path=lambda request: off_path(request, assignment, state.get('data') or {}))
+        tools = [{'node': 'tool', 'detail': f"{call['tool']}({json.dumps(call['args'], default=str)[:60]}) → "
+                  + (f"[{call['fact']}] = {call['result']}" if call.get('fact') else 'ok' if call['ok'] else call.get('error', '')[:80]), 'ms': 0} for call in calls]
+        node = 'rewrite' if revising else 'write'
+        return {'answer': answer, 'facts': all_facts, 'tool_calls': calls,
+                'trace': tools + [{'node': node, 'detail': f'{len(answer)} characters; {len(calls)} tool call(s) while answering', 'ms': _ms(started)}]}
 
     def verify(self, state: OrchestratorState) -> Dict[str, Any]:
         checked = verifier.verify(state.get('answer') or '', state.get('facts') or [], state['question'])
@@ -200,25 +237,24 @@ class Orchestrator:
             return {'answer': guardrails.finalize(state.get('answer') or '', [], state['question']), 'guard': {**guard, 'output': 'from_data'},
                     'trace': [{'node': 'finalize', 'detail': 'template answer from the data; disclaimer added', 'ms': 0}]}
         done = verifier.finalize(state.get('answer') or '', state.get('facts') or [], state['question'])
-        detail = (f"replaced {len(done['unsupported'])} unverified figure(s); " if done['unsupported'] else '') + f"{len(done['cited'])} facts cited; disclaimer added"
-        return {'answer': done['answer'], 'cited': done['cited'], 'unsupported': done['unsupported'],
+        sure = drafting.confidence(state['drafts'], done['status']) if state.get('drafts') else None
+        detail = (f"replaced {len(done['unsupported'])} unverified figure(s); " if done['unsupported'] else '') + f"{len(done['cited'])} facts cited; disclaimer added" + (
+            f"; confidence {sure['level']}" if sure else '')
+        return {'answer': done['answer'], 'cited': done['cited'], 'unsupported': done['unsupported'], 'confidence': sure,
                 'guard': {**guard, 'output': done['status'], 'revisions': state.get('revisions', 0)}, 'trace': [{'node': 'finalize', 'detail': detail, 'ms': 0}]}
 
     # Graph -----------------------------------------------------------------------------------------
     def _after_merge(self, state: OrchestratorState) -> Any:
-        from langgraph.types import Send
         if state.get('direct'):
             return 'finalize'
-        if self.profile == 'capable' and state.get('steps'):
-            return [Send('note', {'step': step, 'facts': state.get('facts') or [], 'question': state['question']}) for step in state['steps']]
-        return 'write'
+        return 'analyze' if self.draft_count else 'write'
 
     def _build(self, checkpointer: Any = None) -> Any:
         """With a checkpointer the graph is a conversation: a missing ticker pauses it (``clarify``) instead of ending the turn."""
         from langgraph.graph import END, START, StateGraph
         from langgraph.types import Send
         graph = StateGraph(OrchestratorState)
-        for name in ('route', 'calculate', 'plan', 'specialist', 'merge', 'note', 'write', 'verify', 'revise', 'finalize'):
+        for name in ('route', 'calculate', 'plan', 'specialist', 'merge', 'analyze', 'write', 'verify', 'revise', 'finalize'):
             graph.add_node(name, getattr(self, name))
         ask = checkpointer is not None
         if ask:
@@ -231,8 +267,8 @@ class Orchestrator:
         graph.add_edge('calculate', 'finalize')
         graph.add_conditional_edges('plan', lambda s: [Send('specialist', {'assignment': a}) for a in s['plan']] or 'merge', ['specialist', 'merge'])
         graph.add_edge('specialist', 'merge')
-        graph.add_conditional_edges('merge', self._after_merge, ['finalize', 'note', 'write'])
-        graph.add_edge('note', 'write')
+        graph.add_conditional_edges('merge', self._after_merge, ['finalize', 'analyze', 'write'])
+        graph.add_edge('analyze', 'write')
         graph.add_edge('write', 'verify')
         graph.add_conditional_edges('verify', lambda s: 'revise' if s.get('issues') and s.get('revisions', 0) < MAX_REVISIONS else 'finalize', ['revise', 'finalize'])
         graph.add_edge('revise', 'write')
@@ -244,7 +280,7 @@ class Orchestrator:
         return {'question': question, 'turn_id': uuid4().hex, 'symbol': validate_symbol(symbol) if symbol else None, 'mode': mode, 'refs': refs or [],
                 # Per-turn values reset explicitly: with a checkpointer, a thread's previous turn is still in the state.
                 'ledger': None, 'facts': [], 'findings': None, 'sources': None, 'tool_calls': None, 'trace': None, 'data': None, 'errors': None, 'issues': [], 'unsupported': [],
-                'answer': '', 'direct': False, 'steps': [], 'plan': [], 'cited': [], 'revisions': 0, 'guard': {}}
+                'answer': '', 'direct': False, 'steps': [], 'plan': [], 'cited': [], 'revisions': 0, 'guard': {}, 'drafts': [], 'calculations': [], 'confidence': None}
 
     def run(self, question: str, *, symbol: Optional[str] = None, mode: Optional[str] = None, refs: Optional[List[Dict[str, Any]]] = None,
             on_update: Callable[[Dict[str, Any]], None] = lambda _: None, config: Optional[Dict[str, Any]] = None,
@@ -341,7 +377,8 @@ def view(final: Dict[str, Any]) -> Dict[str, Any]:
     order = {step['title']: index for index, step in enumerate(steps)}
     notes = sorted((note for note in final.get('findings') or [] if not note.get('computed')), key=lambda note: order.get(note['title'], 99))
     return {**{key: final.get(key) for key in ('question', 'turn_id', 'intent', 'symbol', 'symbols', 'window', 'refs', 'sources', 'errors', 'guard',
-                                               'tool_calls', 'trace', 'answer', 'issues', 'unsupported', 'cited')},
+                                               'tool_calls', 'trace', 'answer', 'issues', 'unsupported', 'cited', 'confidence', 'calculations')},
+            'drafts': [{key: draft[key] for key in ('text', 'score', 'figures', 'wrong', 'cited')} for draft in final.get('drafts') or []],
             'plan': [{'title': step['title'], 'facts': [step['specialist']], 'ask': step['ask']} for step in steps],
             'notes': [{'step': note['title'], 'text': note['text']} for note in notes],
             'specialists': [assignment['specialist'] for assignment in final.get('plan') or []],

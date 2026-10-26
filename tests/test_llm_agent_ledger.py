@@ -89,3 +89,15 @@ def test_scale_words_read_like_suffixes():
     volume, cap = facts[0]['id'], facts[1]['id']
     report = ledger.check_citations(f'Average volume was 2.00 million [{volume}] and the market cap 3.06 trillion [{cap}], not 306.0 billion [{cap}].', facts)
     assert report['cited'] == [volume, cap] and report['mismatched'] == [{'figure': '306.0 billion', 'ids': [cap]}]
+
+
+def test_calc_requests_are_computed_in_code_inline_or_on_their_own_line():
+    from quanterm.llm.agent import drafts
+    facts = sample()
+    pe = ids(facts)['valuation.AAPL.pe_ttm']
+    text, created, log = drafts.run_calcs(f'Rich. [CALC: [{pe}] / 2] and\nCALC: [{pe}] * 2\nCALC: [F999] + 1\nCALC: __import__("os")', facts)
+    assert [fact['value'] for fact in created] == [17.1, 68.4] and created[0]['id'] == f"F{len(facts) + 1}" and created[0]['source']['args']['inputs'] == [pe]
+    assert f'[{pe}] / 2 = 17.1 [{created[0]["id"]}]' in text and 'CALC' not in text
+    assert [item['ok'] for item in log] == [True, True, False, False], 'unknown facts and code are refused'
+    again, more, _ = drafts.run_calcs(f'CALC: [{pe}] / 2', facts + created)
+    assert more == [] and created[0]['id'] in again, 'the same calculation is one fact'

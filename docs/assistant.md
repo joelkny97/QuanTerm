@@ -72,9 +72,8 @@ flowchart TD
     plan -->|"in parallel"| specs["specialists (code)<br/>gather · capable models may fill one gap with a tool"]
     specs --> merge["merge (code)<br/>number every figure F1…Fn"]
     merge -->|"only asks for known metrics"| direct["template answer<br/>no model call"]
-    merge -->|"capable model, analysis intents"| notes["one cited note per step (model)<br/>checked before use"]
-    merge --> write
-    notes --> write["write (model)<br/>answer citing [F#]"]
+    merge --> analyze["analyze (model, higher temperature)<br/>2–3 drafts interpret the facts;<br/>CALC requests computed in code;<br/>drafts verified and compared"]
+    analyze --> write["answer (model agent, temperature 0)<br/>find_facts · calculate · (capable: data tools)<br/>one answer citing [F#]"]
     write --> verify{"verify (code)<br/>every figure cited and matching?<br/>guesses? advice?"}
     verify -->|"issues, first time"| write
     verify --> finalize
@@ -84,8 +83,9 @@ flowchart TD
     finalize["finalize (code)<br/>cite correct uncited figures, [unverified] for the rest,<br/>strip advice, add disclaimer"] --> A([Answer + citations + steps + checks])
 ```
 
-The path is fixed. The model never chooses the next step, and its only tool calls are bounded gap-fills on the capable
-profile. Follow-ups such as "and MSFT?", "why that drop?" or "compare it with AMD" are resolved in code from the
+The path is fixed. The model never chooses the next step. Its tool calls are bounded: the answering agent may look up
+facts and request calculations (computed in code), and on the capable profile specialists and the answering agent may
+fetch one missing figure. Follow-ups such as "and MSFT?", "why that drop?" or "compare it with AMD" are resolved in code from the
 conversation (see [assistant-architecture.md](assistant-architecture.md#memory)).
 
 ### Routes and model calls
@@ -98,19 +98,37 @@ and larger local models. `QUANTERM_LLM_PROFILE` overrides the choice.
 | refuse | The input guard rejects the message | — | none |
 | clarify | No ticker in the question, focus box, attached work or the conversation | — | none (the turn waits for your answer) |
 | calculate | `15% of 230`, `change from 347.73 to 210.96`, `CAGR from 100 to 250 over 5 years`, `calculate (120-100)/100` | — | none |
-| lookup | Anything else about one ticker | price, valuation (+ fundamentals, options, entity, news by keyword) | none for known metrics; otherwise 1 / 1 + gap-fills |
-| compare | Two or more tickers | valuation (with a computed ranking) | 1 / 1 + gap-fills |
-| news | News, headlines, sentiment | price, valuation, news (retrieved documents cited `[n]`) | 1 / 1 + gap-fills |
-| financials | explain / analyze / review / assess / outlook… | price, valuation, fundamentals | 1 / 4 notes + 1 |
-| price_move | why / move / drop / rally… (window from the question; default one month) | price, valuation, news and events | 1 / 4 notes + 1 |
-| research | Saved work is attached, named by id or referred to ("that run") | research, price | 1 / 2–6 notes + 1 |
+| lookup | Anything else about one ticker | price, valuation (+ fundamentals, options, entity, news by keyword) | none for known metrics; otherwise drafts + answer |
+| compare | Two or more tickers | valuation (with a computed ranking) | drafts + answer |
+| news | News, headlines, sentiment | price, valuation, news (retrieved documents cited `[n]`) | drafts + answer |
+| financials | explain / analyze / review / assess / outlook… | price, valuation, fundamentals | drafts + answer |
+| price_move | why / move / drop / rally… (window from the question; default one month) | price, valuation, news and events | drafts + answer |
+| research | Saved work is attached, named by id or referred to ("that run") | research, price | drafts + answer |
 
-Add one model call when the verifier sends an answer back for revision.
+"Drafts + answer" is 2 drafts and an answer of 1–5 turns on the small profile (3 drafts on capable; capable specialists
+may also fill one gap each). Add one answer when the verifier sends it back for revision.
+
+### Drafts, calculations and confidence
+
+Before answering, several drafts interpret the facts at a higher temperature (`QUANTERM_LLM_ANALYSIS_TEMPERATURE`,
+default 0.7): what the facts imply together, what explains what, how things compare, what is uncertain.
+
+- **Calculations stay in code.** A draft that needs a number not in the facts (a difference, ratio or growth rate)
+  writes `CALC: ([F3] - [F9]) / [F9]`. QuanTerm computes it with the safe calculator and adds the result as a new fact
+  that is then cited. Gathered facts are never changed, and the same calculation asked twice is one fact.
+- **Drafts are checked and compared.** Each draft's figures are verified (wrong ones become `[unverified]` before
+  anything else sees them). The overlap in the facts the drafts rely on, and how cleanly they verified, give the
+  answer's **confidence** (high, medium or low), shown under it.
+- **The answer is one answer.** A small agent at temperature 0 writes it from the facts, using the drafts only as
+  observations to check, never mentioning them. While writing it can call `find_facts`, `calculate` (in code) and, on
+  the capable profile, QuanTerm's data tools, within a small budget. The answer starts with a direct answer, explains
+  why from the facts, and ends with what is uncertain.
+
+`QUANTERM_LLM_DRAFTS` sets the number of drafts (0 turns the stage off: one call writes the answer).
 
 ### Analysis steps
 
-On the small profile the steps are the outline the answer must cover. On the capable profile each step gets its own
-cited note from the specialist that owns its facts.
+The steps are the outline the drafts work through. Each step's facts come from the specialist named.
 
 | Route | Steps (owning specialist) |
 |---|---|
@@ -199,6 +217,9 @@ Set these in the repo-root `.env` (local development) or `.env.docker.local` (Do
 | `ANTHROPIC_API_KEY` | — | For the Claude provider |
 | `QUANTERM_EMBED_PROVIDER` | `fastembed`, or `ollama` when the provider is Ollama | |
 | `QUANTERM_EMBED_MODEL`, `QUANTERM_EMBED_DIM` | `BAAI/bge-small-en-v1.5` (384), or `nomic-embed-text` (768) | Re-run ingest after changing |
+| `QUANTERM_LLM_PROFILE` | from the model | `small` or `capable` (see "Routes and model calls") |
+| `QUANTERM_LLM_ANALYSIS_TEMPERATURE` | `0.7` | Temperature for the analysis drafts; the answer is always written at 0 |
+| `QUANTERM_LLM_DRAFTS` | `2` small, `3` capable | Drafts compared per answer; `0` turns drafting off |
 | `QUANTERM_SEC_USER_AGENT` | — | Needed for SEC fundamentals and events |
 
 **Local setup on a Mac:**
@@ -292,6 +313,7 @@ Langfuse's ingestion endpoints without an admin session; they still require the 
 ## Limits
 
 - **Analysis quality follows the model.** A 3B local model gives correct but thin analyses, and the guardrails catch its mistakes instead of preventing them. A 7B+ local model or Claude writes better ones.
+- **Uncited figures that match several facts stay as written.** Small models sometimes skip citations; a correct figure that matches exactly one fact gets its citation added, one that matches several cannot be attributed and is left unlinked.
 - **Citations are checked by value.** A cited fact must hold the figure, but the checker cannot tell whether the sentence describes it correctly; hover a figure to see the fact it points to.
 - **One turn at a time per conversation**, per API process. Several API processes do not share the "still answering" lock.
 - **Price-move attribution is an approximation.** It is one-year beta × S&P 500, not a factor model. News and events are lined up by date, which shows coincidence, not cause.

@@ -51,6 +51,46 @@ def write_prompt(question: str, facts: List[Fact], *, profile: str = 'small', fi
     return '\n\n'.join(parts)
 
 
-def findings_prompt(question: str, title: str, ask: str, facts: List[Fact]) -> str:
-    return (f'Question: {question}\n\nAnalysis step: {title}\n{ask}\n\n<data>\nFacts:\n{ledger_text(facts)}\n</data>\n\n'
-            f'Write 2-4 sentences for this step only. Cite the fact id after every number. {EXAMPLE}')
+def draft_prompt(question: str, facts: List[Fact], *, outline: Optional[List[str]] = None, missing: Optional[Dict[str, str]] = None,
+                 notes: Optional[List[Dict[str, Any]]] = None) -> str:
+    """One analyst's interpretation (written at a higher temperature): what the facts imply, not a list of them."""
+    parts = [f'Question: {question}', f'<data>\nFacts:\n{ledger_text(facts) or "(none)"}\n</data>']
+    if notes:
+        parts.append('Computed by QuanTerm (already checked):\n' + '\n'.join(note['text'] for note in notes))
+    if missing:
+        parts.append('Not available:\n' + '\n'.join(f'- {key}: {value}' for key, value in missing.items()))
+    if outline:
+        parts.append('Work through: ' + '; '.join(outline) + '.')
+    parts.append('Draft an analysis, not a list: what do these facts imply together, what explains what, how do they compare, what is unusual, '
+                 'and what is uncertain. Reason from the facts only. Cite the fact id after every number you use. '
+                 'Never calculate yourself: when you need a number that is not in the facts (a difference, ratio or growth rate), write it on its own line as '
+                 '"CALC: <expression using fact ids>", for example "CALC: ([F3] - [F9]) / [F9]", and QuanTerm will compute it. '
+                 'End with one line starting "Uncertain:" naming what the facts cannot settle. ' + EXAMPLE)
+    return '\n\n'.join(parts)
+
+
+def final_prompt(question: str, facts: List[Fact], drafts: List[Dict[str, Any]], *, profile: str = 'small', notes: Optional[List[Dict[str, Any]]] = None,
+                 missing: Optional[Dict[str, str]] = None, retrieved: bool = False, issues: Optional[List[str]] = None, tools: bool = True) -> str:
+    """The answer to the user, at temperature 0. The drafts are observations to check, never quoted or mentioned."""
+    parts = [f'Question: {question}', f'<data>\nFacts:\n{ledger_text(facts) or "(none)"}\n</data>']
+    if notes:
+        parts.append('Computed by QuanTerm (already checked):\n' + '\n'.join(note['text'] for note in notes))
+    if drafts:
+        parts.append('Observations from the analysis (internal; check each against the facts, keep only what the facts support, never mention them):\n'
+                     + '\n\n'.join(draft['text'] for draft in drafts))
+    if missing:
+        parts.append('Not available:\n' + '\n'.join(f'- {key}: {value}' for key, value in missing.items()))
+    shape = ('Answer the question for the user. Start with a direct one or two sentence answer. Then explain why, using the facts: what drives the result, '
+             'how the figures relate, what stands out. ' + ('Use at most 3 short paragraphs or bullets. ' if profile == 'small' else 'Use short paragraphs or bullets. ')
+             + 'End with one line "Uncertain:" naming what the facts cannot settle. ')
+    if tools:
+        shape += ('If you need a fact you cannot see, call find_facts; for any difference, ratio or growth rate, call calculate with fact ids instead of '
+                  'computing it. ')
+    shape += f'Copy every number exactly from the facts with its id in square brackets. {EXAMPLE}'
+    if retrieved:
+        shape += ' Cite retrieved documents as [n].'
+    parts.append(shape)
+    if issues:
+        parts.append('Your previous answer broke the rules: ' + '; '.join(issues)
+                     + '. Rewrite it: copy figures exactly from the facts with their ids, drop any figure that is not there, state missing data plainly, give no advice.')
+    return '\n\n'.join(parts)

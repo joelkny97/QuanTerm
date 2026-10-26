@@ -626,3 +626,13 @@ ul.chips { list-style: none; margin: 0; padding: 0; }
   .assistant-layout.list-open .conversation-list { display: flex; }
   .conversation-actions { opacity: 1; }
 }
+
+.confidence { margin-top: 4px; }
+.confidence.high { color: var(--up); }
+.confidence.medium { color: var(--warn, var(--accent-text)); }
+.confidence.low { color: var(--down); }
+.analysis-drafts { margin-top: 8px; }
+.analysis-drafts summary { cursor: pointer; font-size: 11px; color: var(--link); }
+.analysis-draft { margin: 8px 0; padding: 6px 10px; border-left: 2px solid var(--line); }
+.analysis-calcs { margin: 6px 0 0; padding-left: 16px; font-size: 11px; color: var(--ink-2); }
+.analysis-calcs code { font: 11px var(--font-mono); }

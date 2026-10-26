@@ -114,6 +114,21 @@ The orchestrator state holds: question, thread context, intent, symbols, window,
 `findings` (reducer), `errors`, `answer`, `issues`, `revisions`, `guard`, `trace` (reducer) and `turn_id`. Specialist
 states hold only their assignment and output.
 
+## Analysis drafts and the answering agent
+
+Reciting facts is not analysis, and a single temperature-0 call on a small model tends to list facts. So the model gets
+two jobs with different settings:
+
+1. **Interpret (higher temperature, several drafts).** Self-consistency: two or three drafts read the same facts and
+   say what they imply. Numbers they need are requested as `CALC:` lines and computed in code as new facts. Each draft is
+   verified, and the drafts are compared: points several drafts reach from the same facts are more trustworthy. The
+   comparison gives the answer a confidence level.
+2. **Answer (temperature 0, a small agent).** A bounded tool-calling loop writes one answer from the facts, using the
+   drafts as observations to check. Its tools are `find_facts`, `calculate` (in code) and, on capable models, the data
+   tools. Its output is verified like any answer.
+
+The source facts are never changed: every derived number is a new, cited fact with its expression and inputs.
+
 ## Model profiles
 
 | Profile | Chosen when | Model calls per answer |

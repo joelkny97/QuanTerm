@@ -19,6 +19,7 @@ class LlmService:
         self.store = store
         self.config = config or LlmConfig.from_env()
         self._llm = llm
+        self._injected = llm is not None
         self._embedder = embedder
         self._analyst = analyst
         self.index = index if index is not None else VectorIndex(store, model=self.config.embed_model, dim=self.config.embed_dim)
@@ -29,6 +30,13 @@ class LlmService:
             limit = {'num_predict': MAX_OUTPUT_TOKENS} if self.config.provider == 'ollama' else {'max_tokens': MAX_OUTPUT_TOKENS}
             self._llm = chat_model(self.config, temperature=0, **limit)
         return self._llm
+
+    def analysis_llm(self) -> Any:
+        """The same model at a higher temperature, for drafts that interpret the facts (the final answer stays at 0)."""
+        if getattr(self, '_analysis_llm', None) is None:
+            limit = {'num_predict': MAX_OUTPUT_TOKENS} if self.config.provider == 'ollama' else {'max_tokens': MAX_OUTPUT_TOKENS}
+            self._analysis_llm = self._llm if self._llm is not None and getattr(self, '_injected', False) else chat_model(self.config, temperature=self.config.analysis_temperature, **limit)
+        return self._analysis_llm
 
     def embedder(self) -> Any:
         if self._embedder is None:
@@ -52,7 +60,8 @@ class LlmService:
                 saver = None  # conversations need langgraph-checkpoint-sqlite (or -postgres); single questions still work
             self._analyst = Orchestrator(self.store, self.llm, profile=self.config.profile, retrieve=lambda query, k: self.search(query, k=k),
                                          tracer=self.tracer(), trace_meta={'provider': self.config.provider, 'model': self.config.chat_model},
-                                         checkpointer=saver)
+                                         checkpointer=saver, creative=self.analysis_llm, drafts=self.config.drafts,
+                                         temperature=self.config.analysis_temperature)
         return self._analyst
 
     def tracer(self) -> Any:

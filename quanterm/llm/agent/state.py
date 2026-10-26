@@ -79,6 +79,9 @@ class OrchestratorState(TypedDict, total=False):
     steps: List[Dict[str, Any]]     # analysis checklist: [{title, ask, specialist}]
     facts: List[Fact]               # the merged ledger with ids, what the writer cites and verify checks
     cited: List[str]
+    drafts: List[Dict[str, Any]]    # interpretations at a higher temperature, checked and compared (drafts.py)
+    calculations: List[Dict[str, Any]]
+    confidence: Optional[Dict[str, Any]]
     ledger: Annotated[List[Fact], merge_facts]
     data: Annotated[Dict[str, Any], merge_dict]    # raw gathered data by name (kept for the UI and templates)
     findings: Annotated[List[Dict[str, Any]], add]

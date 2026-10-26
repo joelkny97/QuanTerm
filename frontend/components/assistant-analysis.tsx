@@ -5,7 +5,7 @@ import { api } from '../lib/api';
 import { describeFact, factLink, isComputed, linkFigures, shortRef, stepStates, type AnalysisTask, type Fact, type SavedRef } from '../lib/llm';
 
 const NODE_LABELS: Record<string, string> = {
-  route: 'Understand the question', gather: 'Gather data', gap_fill: 'Fill a gap', merge: 'Number the evidence', note: 'Step note', write: 'Write the answer', plan: 'Plan', consult: 'Check for missing data', tool: 'Tool call', calculate: 'Calculate', synthesize: 'Write the answer',
+  route: 'Understand the question', gather: 'Gather data', gap_fill: 'Fill a gap', merge: 'Number the evidence', note: 'Step note', draft: 'Draft an interpretation', compare: 'Compare the drafts', write: 'Write the answer', plan: 'Plan', consult: 'Check for missing data', tool: 'Tool call', calculate: 'Calculate', synthesize: 'Write the answer',
   verify: 'Check the figures', revise: 'Send back for a fix', rewrite: 'Rewrite the answer', finalize: 'Final checks',
 };
 const INTENT_LABELS: Record<string, string> = {
@@ -102,6 +102,10 @@ export function AnalysisTurn({ task, children }: { task: Omit<AnalysisTask, 'sta
     {task.sources?.length > 0 && <div className="news-tags wrap assistant-sources">{task.sources.map(source => source.url
       ? <a key={source.n} className="chip" href={source.url} target="_blank" rel="noreferrer">[{source.n}] {source.source || 'source'}: {(source.title || '').slice(0, 48)}</a>
       : <span key={source.n} className="chip">[{source.n}] {(source.title || '').slice(0, 48)}</span>)}</div>}
+    {task.confidence && !running && <p className={`fineprint confidence ${task.confidence.level}`} role="status">
+      Confidence {task.confidence.level}: {task.confidence.drafts} draft{task.confidence.drafts === 1 ? '' : 's'} compared, {Math.round(task.confidence.agreement * 100)}% overlap in the facts they rely on
+      {task.confidence.shared_facts.length ? `, ${task.confidence.shared_facts.length} used by all` : ''}{(task.calculations ?? []).filter(item => item.ok && !item.reused).length
+        ? `; ${(task.calculations ?? []).filter(item => item.ok && !item.reused).length} figure(s) calculated by QuanTerm` : ''}.</p>}
     {children}
     {task.trace.length > 0 && task.intent !== 'refuse' && <details className="analysis-how" open={running && task.plan.length > 0}>
       <summary>How this was answered{task.specialists?.length ? ` · ${task.specialists.length} specialist${task.specialists.length === 1 ? '' : 's'}` : ''}{task.plan.length ? ` · ${task.plan.length} steps` : ''}{task.ledger?.length ? ` · ${task.ledger.length} facts` : ''}{task.tool_calls?.length ? ` · ${task.tool_calls.length} tool call${task.tool_calls.length === 1 ? '' : 's'}` : ''}</summary>
@@ -113,9 +117,17 @@ export function AnalysisTurn({ task, children }: { task: Omit<AnalysisTask, 'sta
             {task.notes[index] && <p className="assistant-text">{task.notes[index].text}</p>}
           </details>
         </li>)}
-        {task.trace.filter(step => ['synthesize', 'write', 'verify', 'revise', 'rewrite', 'finalize'].includes(step.node)).map((step, index) => <li key={`b${index}`} className="done"><span>{NODE_LABELS[step.node]}</span><small>{step.detail}</small></li>)}
+        {task.trace.filter(step => ['draft', 'compare', 'synthesize', 'write', 'verify', 'revise', 'rewrite', 'finalize'].includes(step.node)).map((step, index) => <li key={`b${index}`} className="done"><span>{NODE_LABELS[step.node]}</span><small>{step.detail}</small></li>)}
       </ol>
       {Object.keys(task.errors || {}).length > 0 && <p className="fineprint">Unavailable: {Object.entries(task.errors).map(([key, value]) => `${key} (${value})`).join('; ')}</p>}
+      {!!task.drafts?.length && <details className="analysis-drafts"><summary>Drafts compared ({task.drafts.length})</summary>
+        {task.drafts.map((draft, index) => <div key={index} className="analysis-draft">
+          <span className="section-label">Draft {index + 1} · {draft.figures - draft.wrong} of {draft.figures} figures matched</span>
+          <CitedText text={draft.text} facts={task.ledger} />
+        </div>)}
+        {!!task.calculations?.length && <ul className="analysis-calcs" aria-label="Calculated by QuanTerm">{task.calculations.map((item, index) =>
+          <li key={index}><code>{item.expression}</code> {item.ok ? `= ${item.value}` : `not calculated: ${item.error}`}</li>)}</ul>}
+      </details>}
       {Object.keys(task.facts || {}).length > 0 && <details className="analysis-facts"><summary>Data used ({Object.keys(task.facts).join(', ')})</summary><pre>{JSON.stringify(task.facts, null, 1)}</pre></details>}
     </details>}
   </div>;

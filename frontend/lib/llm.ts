@@ -18,7 +18,7 @@ export interface LlmStatus {
 
 /** A saved item the analysis can refer to by id (services/api/llm.py → /v1/llm/references). */
 export interface SavedRef { ref: string; kind: 'run' | 'session' | 'result' | 'model' | 'forecast'; id: string; title: string; symbol: string | null; created_at: string; detail: string }
-export interface AnalysisStep { node: 'route' | 'gather' | 'gap_fill' | 'plan' | 'merge' | 'note' | 'write' | 'consult' | 'tool' | 'calculate' | 'analyze' | 'synthesize' | 'verify' | 'revise' | 'rewrite' | 'finalize'; detail: string; ms: number; specialist?: string }
+export interface AnalysisStep { node: 'route' | 'gather' | 'gap_fill' | 'plan' | 'merge' | 'note' | 'draft' | 'compare' | 'write' | 'consult' | 'tool' | 'calculate' | 'analyze' | 'synthesize' | 'verify' | 'revise' | 'rewrite' | 'finalize'; detail: string; ms: number; specialist?: string }
 export type Intent = 'lookup' | 'compare' | 'news' | 'calculate' | 'financials' | 'price_move' | 'research' | 'refuse' | 'clarify';
 export interface AnalysisTask {
   id: string; status: 'running' | 'succeeded' | 'failed'; question: string; intent: Intent | null; mode: string | null; symbol: string | null; symbols: string[];
@@ -28,6 +28,9 @@ export interface AnalysisTask {
   errors: Record<string, string>; guard: { input?: string; output?: 'clean' | 'redacted' | 'computed' | 'from_data'; revisions?: number }; error: string | null;
   tool_calls?: { n: number; tool: string; args: unknown; ok: boolean; error?: string }[];
   ledger?: Fact[]; cited?: string[]; specialists?: string[]; turn_id?: string; trace_url?: string;
+  drafts?: { text: string; score: number; figures: number; wrong: number; cited: string[] }[];
+  calculations?: { expression: string; ok: boolean; value?: number; id?: string; error?: string; reused?: boolean }[];
+  confidence?: { level: 'high' | 'medium' | 'low'; agreement: number; draft_accuracy: number; drafts: number; shared_facts: string[] } | null;
 }
 
 /** A numbered fact the answer cites as [F12] (quanterm/llm/agent/ledger.py). */
