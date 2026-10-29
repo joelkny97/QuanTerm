@@ -336,7 +336,7 @@ can see it. The design is in [assistant-architecture.md](assistant-architecture.
   `user_rating` score.
 
 **Running the API outside Docker.** Point the console's host at the gate (`http://127.0.0.1:3100`). The gate passes
-Langfuse's ingestion endpoints without an admin session; they still require the project's secret key.
+Langfuse's ingestion, health and project-lookup endpoints without an admin session; they still require the project's secret key.
 
 ## Limits
 

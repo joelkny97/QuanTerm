@@ -188,7 +188,7 @@ flowchart LR
   - Deactivating the user, changing their role, signing them out everywhere or revoking the session ends access at the
     next request.
   - Langfuse's own login still applies, with sign-up turned off.
-- **The one exception: ingestion.** Langfuse's ingestion endpoints skip the admin check, so an API running outside Docker
+- **The one exception: ingestion.** Langfuse's ingestion, health and project-lookup endpoints skip the admin check, so an API running outside Docker
   can send traces. They still require the Langfuse project's secret key.
 
 ### What is traced
