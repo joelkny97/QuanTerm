@@ -183,9 +183,12 @@ services:
     profiles: [tracing]
     image: nginx:1.27-alpine
     environment:
-      QUANTERM_GATE_API: http://api:5001
+      # The QuanTerm API that checks each request. Flask running on your machine instead of in Docker:
+      # QUANTERM_GATE_API=http://host.docker.internal:5001
+      QUANTERM_GATE_API: ${QUANTERM_GATE_API:-http://api:5001}
       QUANTERM_APP_URL: ${QUANTERM_APP_URL:-http://localhost:3000}
       LANGFUSE_UPSTREAM: http://langfuse-web:3000
+    extra_hosts: ["host.docker.internal:host-gateway"]
     volumes: [./docker/tracing-gate.conf.template:/etc/nginx/templates/default.conf.template:ro]
     ports:
       - "127.0.0.1:${LANGFUSE_PORT:-3100}:3100"
@@ -193,8 +196,6 @@ services:
     depends_on:
       langfuse-web:
         condition: service_started
-      api:
-        condition: service_healthy
     restart: unless-stopped
   langfuse-web:
     profiles: [tracing]
