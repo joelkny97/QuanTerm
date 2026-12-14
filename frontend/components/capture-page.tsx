@@ -7,6 +7,7 @@ import { errorMessage, money, percent } from '../lib/format';
 import { EmptyState, ErrorBanner, KpiTile } from './ui/feedback';
 import { Panel } from './ui/panel';
 import { SymbolField } from './symbol-field';
+import { SourceSelect } from './source-select';
 
 interface Capture { id: string; symbol: string; provider?: string; rows: Record<string, unknown>[]; note?: string; fetched_at: string; expiration?: string; expirations?: string[]; underlying?: number | null; iv30?: number | null }
 
@@ -20,7 +21,7 @@ const cell = (value: unknown) => value === null || value === undefined ? '—' :
 export function OptionsCapture() {
   const [symbol, setSymbol] = useState('AMZN');
   const [expiration, setExpiration] = useState('');
-  const [source, setSource] = useState('cboe_options');
+  const [source, setSource] = useState('');  // the default options source from Settings → Data sources
   const [result, setResult] = useState<Capture | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -48,7 +49,7 @@ export function OptionsCapture() {
     <Panel title="Chain request" subtitle="Calls and puts for a symbol and expiration">
       <form className="form-body" onSubmit={capture}>
         <SymbolField value={symbol} feed="options_chain" disabled={busy} onChange={setSymbol} />
-        <label>Source<select aria-label="Options source" value={source} disabled={busy} onChange={e => setSource(e.target.value)}><option value="cboe_options">Cboe delayed (greeks)</option><option value="yahoo_options">Yahoo (falls back to Cboe)</option></select></label>
+        <SourceSelect kinds={['options']} label="Options source" value={source} disabled={busy} onChange={setSource} />
         <label>Expiration <span>optional</span><input type="date" value={expiration} disabled={busy} onChange={e => setExpiration(e.target.value)} /></label>
         <p className="fineprint">An empty expiration returns the nearest one. Cboe quotes are about 15 minutes delayed and include implied volatility and greeks.</p>
         <button className="primary" disabled={busy}>{busy ? 'Fetching…' : 'Fetch options'}</button>

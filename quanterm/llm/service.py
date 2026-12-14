@@ -1,41 +1,47 @@
-"""The assistant service: retrieval-augmented, tool-calling chat over QuanTerm's data."""
+"""The assistant service: the orchestrated LangGraph assistant (``agent/``) over QuanTerm's data, plus status, retrieval and ingest.
+
+The model only writes prose from facts the flow gathered in code; it never picks tools, never does arithmetic and is
+called at temperature 0 with a capped output length (see ``guardrails.py``).
+"""
 from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
 from .config import LlmConfig, chat_model, embeddings
-from .prompts import SYSTEM, format_context
-from .tools import build_tools
 from .vectors import VectorIndex
 
-MAX_ITERATIONS = 4
+MAX_OUTPUT_TOKENS = 900
 
 
 class LlmService:
     def __init__(self, store: Any, *, config: Optional[LlmConfig] = None, llm: Any = None, embedder: Any = None,
-                 tools: Optional[List[Any]] = None, index: Optional[VectorIndex] = None) -> None:
+                 index: Optional[VectorIndex] = None, analyst: Any = None) -> None:
         self.store = store
         self.config = config or LlmConfig.from_env()
         self._llm = llm
+        self._injected = llm is not None
         self._embedder = embedder
-        self._tools = tools
+        self._analyst = analyst
         self.index = index if index is not None else VectorIndex(store, model=self.config.embed_model, dim=self.config.embed_dim)
 
     # Lazily built so constructing the service never reaches the endpoint.
     def llm(self) -> Any:
         if self._llm is None:
-            self._llm = chat_model(self.config)
+            limit = {'num_predict': MAX_OUTPUT_TOKENS} if self.config.provider == 'ollama' else {'max_tokens': MAX_OUTPUT_TOKENS}
+            self._llm = chat_model(self.config, temperature=0, **limit)
         return self._llm
+
+    def analysis_llm(self) -> Any:
+        """The same model at a higher temperature, for drafts that interpret the facts (the final answer stays at 0)."""
+        if getattr(self, '_analysis_llm', None) is None:
+            limit = {'num_predict': MAX_OUTPUT_TOKENS} if self.config.provider == 'ollama' else {'max_tokens': MAX_OUTPUT_TOKENS}
+            self._analysis_llm = self._llm if self._llm is not None and getattr(self, '_injected', False) else chat_model(self.config, temperature=self.config.analysis_temperature, **limit)
+        return self._analysis_llm
 
     def embedder(self) -> Any:
         if self._embedder is None:
             self._embedder = embeddings(self.config)
         return self._embedder
-
-    def tools(self) -> List[Any]:
-        if self._tools is None:
-            self._tools = build_tools(self.store)
-        return self._tools
 
     def search(self, query: str, *, k: int = 6, kind: Optional[str] = None) -> List[Dict[str, Any]]:
         query = (query or '').strip()
@@ -43,32 +49,62 @@ class LlmService:
             raise ValueError('query must not be empty')
         return self.index.search(self.embedder().embed_query(query), k=k, kind=kind)
 
-    def chat(self, prompt: str, *, symbol: Optional[str] = None, k: int = 6) -> Dict[str, Any]:
+    def analyst(self, variant: str = 'orchestrated') -> Any:
+        """The assistant implementation for a variant (A/B mode, ``variants.py``), each built once. Retrieval is best-effort
+        (an empty index or a down embedder just means no documents)."""
+        if self._analyst is not None and not isinstance(self._analyst, dict):
+            return self._analyst  # injected (tests)
+        built = self._analyst = self._analyst or {}
+        if variant not in built:
+            meta = {'provider': self.config.provider, 'model': self.config.chat_model}
+            retrieve = lambda query, k: self.search(query, k=k)
+            if variant == 'single':
+                from .single import SingleGraph
+                built[variant] = SingleGraph(self.store, self.llm, retrieve=retrieve, tracer=self.tracer(), trace_meta=meta)
+            else:
+                from .agent.graph import Orchestrator
+                try:
+                    from .agent.memory import checkpointer
+                    saver = checkpointer(self.store)
+                except ImportError:
+                    saver = None  # conversations need langgraph-checkpoint-sqlite (or -postgres); single questions still work
+                built[variant] = Orchestrator(self.store, self.llm, profile=self.config.profile, retrieve=retrieve, tracer=self.tracer(), trace_meta=meta,
+                                              checkpointer=saver, creative=self.analysis_llm, drafts=self.config.drafts,
+                                              temperature=self.config.analysis_temperature)
+        return built[variant]
+
+    def settings(self) -> Any:
+        if getattr(self, '_settings', None) is None:
+            from .variants import AssistantSettings
+            self._settings = AssistantSettings(self.store)
+        return self._settings
+
+    def choose(self, key: str) -> str:
+        """The variant for a conversation or question id (A/B mode); 'orchestrated' unless the mode says otherwise."""
+        return self.settings().choose(key)
+
+    def tracer(self) -> Any:
+        """Langfuse tracing (off until an administrator turns it on in the admin console)."""
+        if getattr(self, '_tracer', None) is None:
+            from quanterm.tracing.langfuse import Tracer
+            from quanterm.tracing.settings import TracingSettings
+            self._tracer = Tracer(TracingSettings(self.store))
+        return self._tracer
+
+    def chat(self, prompt: str, *, symbol: Optional[str] = None, mode: Optional[str] = None, refs: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
+        """One message through the guarded flow, synchronously (the UI uses the background ``Analyses`` runner instead)."""
         prompt = (prompt or '').strip()
         if not prompt:
             raise ValueError('message must not be empty')
-        from langchain.agents import AgentExecutor, create_tool_calling_agent
-        from langchain_core.prompts import ChatPromptTemplate
-
-        retrieval_query = f'{symbol} {prompt}' if symbol else prompt
-        try:
-            sources = self.index.search(self.embedder().embed_query(retrieval_query), k=k)
-        except Exception:
-            sources = []  # retrieval is best-effort; the tools still work without it
-
-        template = ChatPromptTemplate.from_messages([('system', SYSTEM), ('human', '{input}'), ('placeholder', '{agent_scratchpad}')])
-        agent = create_tool_calling_agent(self.llm(), self.tools(), template)
-        executor = AgentExecutor(agent=agent, tools=self.tools(), max_iterations=MAX_ITERATIONS,
-                                 handle_parsing_errors=True, return_intermediate_steps=True)
-        user_input = f'[focus ticker: {symbol}] {prompt}' if symbol else prompt
-        result = executor.invoke({'input': user_input, 'context': format_context(sources)})
-        calls = [{'tool': action.tool, 'input': action.tool_input} for action, _ in result.get('intermediate_steps', [])]
-        return {'answer': result.get('output', ''), 'sources': _cite(sources), 'tool_calls': calls, 'model': self.config.chat_model}
+        result = self.analyst().run(prompt, symbol=symbol, mode=mode, refs=refs)
+        return {'answer': result.get('answer', ''), 'intent': result.get('intent'), 'sources': _cite(result.get('sources') or []),
+                'steps': result.get('trace', []), 'notes': result.get('notes', []), 'guard': result.get('guard', {}), 'issues': result.get('issues', []),
+                'tool_calls': [{'tool': name, 'input': {'symbol': result.get('symbol')}} for name in (result.get('facts') or {})], 'model': self.config.chat_model}
 
     def status(self) -> Dict[str, Any]:
         info: Dict[str, Any] = {'provider': self.config.provider, 'embed_provider': self.config.embed_provider,
                                 'base_url': self.config.base_url, 'chat_model': self.config.chat_model,
-                                'embed_model': self.config.embed_model, 'embed_dim': self.config.embed_dim,
+                                'embed_model': self.config.embed_model, 'embed_dim': self.config.embed_dim, 'profile': self.config.profile,
                                 'authenticated': False, 'reachable': False, 'models': [], 'chat_ready': False, 'embed_ready': False}
         try:
             info['vectors'] = self.index.count()
@@ -99,9 +135,5 @@ class LlmService:
 
 
 def _cite(sources: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    out = []
-    for source in sources:
-        meta = source.get('meta') or {}
-        out.append({'kind': source.get('kind'), 'score': source.get('score'), 'title': meta.get('title') or source.get('text', '')[:120],
-                    'source': meta.get('source'), 'url': meta.get('url') or source.get('ref'), 'published_at': meta.get('published_at')})
-    return out
+    return [{'n': source.get('n'), 'kind': source.get('kind'), 'score': source.get('score'), 'title': source.get('title') or (source.get('text') or '')[:120],
+             'source': source.get('source'), 'url': source.get('url'), 'published_at': source.get('published_at')} for source in sources]

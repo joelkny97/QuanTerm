@@ -11,6 +11,10 @@ from typing import Any, Dict, Optional
 
 from quanterm.core.instruments import validate_symbol
 
+from quanterm.datasources import catalog
+from quanterm.datasources.connectors import CONNECTORS
+from quanterm.datasources.settings import default_source
+
 from .api import DEFAULT_PROVIDER_REGISTRY
 from .market_data import MarketDataProviderError, YahooResearchData
 from .sources import ApiDataSources
@@ -29,10 +33,14 @@ class ResearchDataHub:
         self._lock = RLock()
 
     def history(self, payload: Dict[str, Any], *, live: bool = False) -> Dict[str, Any]:
-        name = payload.get('source', 'yahoo_daily')
+        name = payload.get('source') or default_source('history')
         config = self.sources.resolve(name, 'history')
+        source = catalog.SOURCES[name]
+        interval = payload.get('interval', '1d')
+        if interval not in source.intervals:
+            raise ValueError(f"{source.label} supports {', '.join(source.intervals)} bars; pick another source for {interval}")
         if live and config['provider'] != 'yahoo_finance':
-            raise ValueError('automatic daily monitoring uses Yahoo; fetch Alpha Vantage history manually')
+            raise ValueError('live daily monitoring refreshes every 30 seconds and uses Yahoo; fetch other providers manually')
         if payload.get('outputsize') not in (None, 'compact', 'full'):
             raise ValueError('outputsize must be compact or full')
         if payload.get('outputsize'):
@@ -52,13 +60,14 @@ class ResearchDataHub:
         provider = DEFAULT_PROVIDER_REGISTRY.get(config['provider'])
         result = YahooResearchData(provider, provider_config=config, source_name=provider.display_name).fetch(payload, live=live)
         result['source'] = name
-        if config['provider'] == 'alpha_vantage' and result['interval'] == '1d' and any('adjusted_close' not in row for row in result['rows']):
-            result.update(backtest_ready=False, validation_error='Raw Alpha Vantage bars lack adjustment provenance; fetch TIME_SERIES_DAILY_ADJUSTED for backtesting.')
+        if config['provider'] != 'yahoo_finance' and result['interval'] == '1d' and any('adjusted_close' not in row for row in result['rows']):
+            hint = 'fetch TIME_SERIES_DAILY_ADJUSTED' if config['provider'] == 'alpha_vantage' else 'use an adjusted source (Yahoo, Alpha Vantage, Tiingo or EODHD)'
+            result.update(backtest_ready=False, validation_error=f'{provider.display_name} bars here carry no split or dividend adjustments; {hint} for backtesting.')
         return result
 
     def options(self, payload: Dict[str, Any]) -> Dict[str, Any]:
         """Option chain for one expiration. Cboe (delayed, keyless) is the default; Yahoo falls back to Cboe when it fails."""
-        name = payload.get('source', 'cboe_options')
+        name = payload.get('source') or default_source('options')
         config = self.sources.resolve(name, 'options')
         symbol = ticker(payload.get('symbol'))
         expiration = payload.get('expiration') or None
@@ -89,10 +98,10 @@ class ResearchDataHub:
                 'expirations': chain['expirations'], 'underlying': chain['underlying'], 'iv30': chain['iv30'], 'note': ' '.join(notes)}
 
     def quote(self, item: Dict[str, Any]) -> Dict[str, Any]:
-        symbol, name = ticker(item.get('symbol')), item.get('source', 'yahoo_quotes')
+        symbol, name = ticker(item.get('symbol')), item.get('source') or default_source('quotes')
         config = self.sources.resolve(name, 'quotes')
         key = (name, symbol)
-        ttl = 300 if config['provider'] == 'alpha_vantage' else 30
+        ttl = {'yahoo_finance': 30, 'alpha_vantage': 300}.get(config['provider'], 60)  # keyed providers have small free quotas
         with self._lock:
             cached = self._quotes.get(key)
         if cached and time.monotonic() - cached[0] < ttl:
@@ -101,6 +110,8 @@ class ResearchDataHub:
             provider = DEFAULT_PROVIDER_REGISTRY.get(config['provider'])
             if config['provider'] == 'yahoo_finance':
                 quote = provider.fetch_chart_quote(symbol, config)
+            elif hasattr(provider, 'fetch_quote'):
+                quote = provider.fetch_quote(symbol, config)
             else:
                 raw = next(iter(provider.fetch_quotes([symbol], config, timeout=8, max_retries=0)))
                 quote = {'symbol': symbol, 'price': float(raw['price']), 'timestamp': raw.get('latest trading day'), 'change_percent': float(str(raw['change percent']).rstrip('%')), 'currency': 'USD'}

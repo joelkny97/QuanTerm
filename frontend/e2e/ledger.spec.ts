@@ -30,11 +30,11 @@ test('balance sheet import: statements become suggestions, applied ones fill the
   await page.getByLabel('Statement files').setInputFiles([
     { name: 'Chase1234_Activity.csv', mimeType: 'text/csv', buffer: Buffer.from(CHASE) },
     { name: 'amex_activity.csv', mimeType: 'text/csv', buffer: Buffer.from(AMEX) },
-    { name: 'statement.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.7') },
+    { name: 'statement.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.7 not a real pdf') },
   ]);
   const results = page.locator('.upload-results');
   await expect(results.locator('li').filter({ hasText: 'Chase1234_Activity.csv' })).toContainText('Chase Checking …1234: 8 new transactions');
-  await expect(results.locator('li.bad')).toContainText('PDF statements are not supported');
+  await expect(results.locator('li.bad')).toContainText('PDF');
 
   const suggestions = page.locator('.proposal');
   const checking = suggestions.filter({ hasText: 'Chase Checking …1234: $8,412.55' });

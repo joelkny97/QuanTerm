@@ -17,6 +17,7 @@ from typing import Any, Callable, Dict, Mapping, Optional, Protocol, Sequence
 from uuid import uuid4
 
 from quanterm.research import research_backtest
+from quanterm.auth.context import carry, owner
 from quanterm.tasks.kinds import KINDS, safe_error
 
 
@@ -81,11 +82,11 @@ class ResearchJobs:
                 "id": job_id, "kind": self._kind, "status": "queued", "created_at": _now(),
                 "started_at": None, "completed_at": None, "error": None,
                 **self._describe(config),
-                "progress": 0.0, "stage": "queued", "result": None,
+                "progress": 0.0, "stage": "queued", "result": None, "owner_id": owner(),
             }
             self._jobs[job_id] = job
             try:
-                self._futures[job_id] = self._executor.submit(self._run, job_id, deepcopy(list(rows)), deepcopy(config))
+                self._futures[job_id] = self._executor.submit(carry(self._run), job_id, deepcopy(list(rows)), deepcopy(config))  # runs as the submitting user
             except Exception:
                 del self._jobs[job_id]
                 raise
@@ -112,12 +113,12 @@ class ResearchJobs:
 
     def list(self) -> list[Dict[str, Any]]:
         with self._lock:
-            return [self._summary(job) for job in reversed(tuple(self._jobs.values()))]
+            return [self._summary(job) for job in reversed(tuple(self._jobs.values())) if job.get('owner_id') == owner()]
 
     def get(self, job_id: str, *, include_result: bool = False) -> Optional[Dict[str, Any]]:
         with self._lock:
             job = self._jobs.get(job_id)
-            if job is None:
+            if job is None or job.get('owner_id') != owner():
                 return None
             return deepcopy(job) if include_result else self._summary(job)
 
@@ -125,7 +126,7 @@ class ResearchJobs:
         """Cancel a queued job. Running local jobs cannot be interrupted."""
         with self._lock:
             job = self._jobs.get(job_id)
-            if job is None:
+            if job is None or job.get('owner_id') != owner():
                 return None
             if job["status"] == "running":
                 raise ValueError("running jobs cannot be cancelled in the local queue")
@@ -138,6 +139,8 @@ class ResearchJobs:
         """Remove terminal cached results after a persisted report edit/delete."""
         with self._lock:
             job = self._jobs.get(job_id)
+            if job and job.get('owner_id') != owner():
+                return
             if job and job['status'] in ('queued', 'running'):
                 raise ValueError('cannot change a running job')
             self._jobs.pop(job_id, None)
@@ -183,7 +186,7 @@ class CeleryJobs:
 
     def get(self, job_id: str, *, include_result: bool = False) -> Optional[Dict[str, Any]]:
         job = self._records.get(job_id)
-        if job is None or job['kind'] != self._kind.name:
+        if job is None or job['kind'] != self._kind.name or job.get('owner_id') != owner():
             return None
         if include_result:
             job['result'] = self._kind.load(self._store, job_id) if job['status'] == 'succeeded' else None

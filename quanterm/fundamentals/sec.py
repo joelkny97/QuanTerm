@@ -34,9 +34,10 @@ class SecUnavailable(RuntimeError):
 
 
 def user_agent() -> str:
-    value = os.environ.get('QUANTERM_SEC_USER_AGENT', '').strip()
+    from quanterm.datasources.settings import credential
+    value = (credential('QUANTERM_SEC_USER_AGENT') or '').strip()
     if '@' not in value or len(value.split()) < 2:
-        raise SecConfigError('SEC EDGAR requires a contact: set QUANTERM_SEC_USER_AGENT to "Your Name your.email@example.com" on the API server')
+        raise SecConfigError('SEC EDGAR requires a contact: add "Your Name your.email@example.com" for SEC EDGAR in Settings → Data sources')
     return value
 
 

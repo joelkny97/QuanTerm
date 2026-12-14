@@ -12,6 +12,7 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Any, Callable, Dict, List, Optional
 from uuid import uuid4
 
+from quanterm.auth.context import owner
 from quanterm.storage.research import _now, _pack, _unpack
 
 STATUSES = ('active', 'paused')
@@ -36,32 +37,42 @@ class SignalStore:
         with store.connect() as db:
             db.execute('CREATE TABLE IF NOT EXISTS armed_strategies (id TEXT PRIMARY KEY, symbol TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL, body BLOB NOT NULL)')
             db.execute('CREATE TABLE IF NOT EXISTS live_signals (id TEXT PRIMARY KEY, armed_id TEXT NOT NULL, symbol TEXT NOT NULL, session TEXT NOT NULL, created_at TEXT NOT NULL, body BLOB NOT NULL, UNIQUE (armed_id, session))')
+            from quanterm.auth import ownership
+            ownership.ensure(store, db, 'armed_strategies')
+            ownership.ensure(store, db, 'live_signals')
 
     def save(self, record: Dict[str, Any]) -> Dict[str, Any]:
+        record.setdefault('owner_id', owner())  # the scheduler runs each armed strategy as its owner
         with self.store.connect() as db:
             if db.execute('SELECT 1 FROM armed_strategies WHERE id=?', (record['id'],)).fetchone():
-                db.execute('UPDATE armed_strategies SET status=?, body=? WHERE id=?', (record['status'], _pack(record), record['id']))
+                db.execute('UPDATE armed_strategies SET status=?, body=? WHERE id=? AND owner_id=?', (record['status'], _pack(record), record['id'], record['owner_id']))
             else:
-                db.execute('INSERT INTO armed_strategies VALUES (?,?,?,?,?)', (record['id'], record['symbol'], record['status'], record['created_at'], _pack(record)))
+                db.execute('INSERT INTO armed_strategies (id, symbol, status, created_at, body, owner_id) VALUES (?,?,?,?,?,?)',
+                           (record['id'], record['symbol'], record['status'], record['created_at'], _pack(record), record['owner_id']))
         return record
 
     def get(self, key: str) -> Dict[str, Any]:
         with self.store.connect() as db:
-            row = db.execute('SELECT body FROM armed_strategies WHERE id=?', (key,)).fetchone()
+            row = db.execute('SELECT body FROM armed_strategies WHERE id=? AND owner_id=?', (key, owner())).fetchone()
         if row is None:
             raise ValueError('armed strategy not found')
         return _unpack(row[0])
 
-    def list(self, status: Optional[str] = None) -> List[Dict[str, Any]]:
+    def list(self, status: Optional[str] = None, *, all_owners: bool = False) -> List[Dict[str, Any]]:
+        """The current user's armed strategies; ``all_owners`` is for the scheduler and shared-data jobs only."""
+        where, args = ([] if all_owners else ['owner_id=?']), ([] if all_owners else [owner()])
+        if status:
+            where.append('status=?')
+            args.append(status)
+        clause = f' WHERE {" AND ".join(where)}' if where else ''
         with self.store.connect() as db:
-            rows = db.execute('SELECT body FROM armed_strategies' + (' WHERE status=?' if status else '') + ' ORDER BY created_at DESC LIMIT 200',
-                              (status,) if status else ()).fetchall()
+            rows = db.execute(f'SELECT body FROM armed_strategies{clause} ORDER BY created_at DESC LIMIT 200', tuple(args)).fetchall()
         return [_unpack(row[0]) for row in rows]
 
     def delete(self, key: str) -> None:
         with self.store.connect() as db:
-            db.execute('DELETE FROM live_signals WHERE armed_id=?', (key,))
-            db.execute('DELETE FROM armed_strategies WHERE id=?', (key,))
+            db.execute('DELETE FROM live_signals WHERE armed_id=? AND owner_id=?', (key, owner()))
+            db.execute('DELETE FROM armed_strategies WHERE id=? AND owner_id=?', (key, owner()))
 
     def add_signal(self, signal: Dict[str, Any]) -> bool:
         """Insert unless this armed strategy already has a signal for the session; True when inserted."""
@@ -69,7 +80,8 @@ class SignalStore:
             with self.store.connect() as db:
                 if db.execute('SELECT 1 FROM live_signals WHERE armed_id=? AND session=?', (signal['armed_id'], signal['session'])).fetchone():
                     return False
-                db.execute('INSERT INTO live_signals VALUES (?,?,?,?,?,?)', (signal['id'], signal['armed_id'], signal['symbol'], signal['session'], signal['created_at'], _pack(signal)))
+                db.execute('INSERT INTO live_signals (id, armed_id, symbol, session, created_at, body, owner_id) VALUES (?,?,?,?,?,?,?)',
+                           (signal['id'], signal['armed_id'], signal['symbol'], signal['session'], signal['created_at'], _pack(signal), owner()))
             return True
         except Exception as exc:  # a concurrent evaluation inserted the same session first
             if 'unique' in str(exc).lower() or 'duplicate' in str(exc).lower():
@@ -77,12 +89,12 @@ class SignalStore:
             raise
 
     def signals(self, *, armed_id: Optional[str] = None, symbol: Optional[str] = None, limit: int = 100) -> List[Dict[str, Any]]:
-        where, args = [], []
+        where, args = ['owner_id=?'], [owner()]
         for column, value in (('armed_id', armed_id), ('symbol', symbol)):
             if value:
                 where.append(f'{column}=?')
                 args.append(value)
-        clause = f' WHERE {" AND ".join(where)}' if where else ''
+        clause = f' WHERE {" AND ".join(where)}'
         with self.store.connect() as db:
             rows = db.execute(f'SELECT body FROM live_signals{clause} ORDER BY session DESC, created_at DESC LIMIT ?', (*args, max(1, min(int(limit), 500)))).fetchall()
         return [_unpack(row[0]) for row in rows]
@@ -254,10 +266,12 @@ class LiveSignals:
 
     def run_due(self) -> List[Dict[str, Any]]:
         """Evaluate every active armed strategy; failures are recorded on the strategy and do not stop the others."""
+        from quanterm.auth.context import acting_as, as_owner
         created = []
-        for record in self.signals.list('active'):
+        for record in self.signals.list('active', all_owners=True):
             try:
-                signal = self.run(record['id'])
+                with acting_as(as_owner(record.get('owner_id'))):  # each strategy runs as its owner: their models, strategies and data
+                    signal = self.run(record['id'])
             except Exception:
                 continue
             if signal:

@@ -37,6 +37,11 @@ class ConnectorError(ValueError):
     """User-facing connector failure (bad input, unreachable source, unsupported format)."""
 
 
+def _credential(name: str) -> Optional[str]:
+    from quanterm.datasources.settings import credential
+    return credential(name)
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -193,7 +198,8 @@ def from_fred(series_id: str, start: Optional[str] = None, end: Optional[str] = 
     for value in (start, end):
         if value:
             date.fromisoformat(value)
-    key = os.environ.get('FRED_API_KEY')
+    from quanterm.datasources.settings import credential
+    key = credential('FRED_API_KEY')
     if key:
         # output_type=4: each observation's initial release with its publication date (realtime_start),
         # so values and availability are point-in-time (no later revisions, no early visibility).
@@ -207,10 +213,10 @@ def from_fred(series_id: str, start: Optional[str] = None, end: Optional[str] = 
         with open_url(urllib.request.Request(url, headers={'User-Agent': 'QuanTerm/1.0'}), timeout=20 if key else 12) as response:
             content = response.read(MAX_BYTES + 1)
     except urllib.error.HTTPError as exc:
-        raise ConnectorError(f'FRED rejected {symbol} (HTTP {exc.code}); check the series ID' + ('' if key else ' or set FRED_API_KEY')) from exc
+        raise ConnectorError(f'FRED rejected {symbol} (HTTP {exc.code}); check the series ID' + ('' if key else ' or add a FRED key in Settings → Data sources')) from exc
     except Exception as exc:
         hint = 'check network access to api.stlouisfed.org' if key else \
-            "FRED's keyless CSV endpoint did not respond (it often blocks automated clients); set a free FRED_API_KEY on the API server"
+            "FRED's keyless CSV endpoint did not respond (it often blocks automated clients); add a free FRED API key in Settings → Data sources"
         raise ConnectorError(f'FRED request for {symbol} failed: {hint}') from exc
     if key:
         import json
@@ -242,7 +248,7 @@ def from_fred(series_id: str, start: Optional[str] = None, end: Optional[str] = 
     result['assumptions'] = [f'FRED series {symbol} ({title}); gaps removed.',
                              'Values are initial releases, usable the day after their FRED publication date (point in time).' if not estimated else
                              f'Without FRED_API_KEY there are no release dates: each value is assumed public {lag} days after its observation date '
-                             '(conservative estimate by frequency) and later revisions are included. Set FRED_API_KEY for exact first releases.']
+                             '(conservative estimate by frequency) and later revisions are included. Add a FRED API key in Settings → Data sources for exact first releases.']
     return result
 
 
@@ -325,5 +331,5 @@ def catalog() -> Dict[str, Any]:
     except ImportError:
         excel = False
     return {'formats': [fmt for fmt in FORMATS if fmt != 'xlsx' or excel], 'max_rows': MAX_ROWS, 'max_bytes': MAX_BYTES,
-            'fred': {'available': True, 'api_key': bool(os.environ.get('FRED_API_KEY')), 'popular': [{'id': i, 'title': t} for i, t in POPULAR_FRED]},
+            'fred': {'available': True, 'api_key': bool(_credential('FRED_API_KEY')), 'popular': [{'id': i, 'title': t} for i, t in POPULAR_FRED]},
             'crypto': {'available': crypto, 'exchanges': list(CRYPTO_EXCHANGES), 'timeframes': list(TIMEFRAMES)}}

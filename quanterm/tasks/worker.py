@@ -58,14 +58,16 @@ def execute(store: ResearchStore, job_id: str, publisher: Optional[EventPublishe
         jobs.progress(job_id, value, stage)
         publisher.job(jobs.get(job_id))
 
+    from quanterm.auth.context import acting_as, as_owner
     try:
         if kind is None or params is None:
             raise ValueError('job input is unavailable; resubmit the job')
-        result = kind.run(params, progress, store)
-        if jobs.get(job_id)['status'] != 'running':
-            return jobs.get(job_id)['status']
-        progress(0.9, 'saving')
-        kind.complete(store, job_id, result)
+        with acting_as(as_owner(record.get('owner_id'))):  # results belong to whoever submitted the job
+            result = kind.run(params, progress, store)
+            if jobs.get(job_id)['status'] != 'running':
+                return jobs.get(job_id)['status']
+            progress(0.9, 'saving')
+            kind.complete(store, job_id, result)
         jobs.finish(job_id, 'succeeded')
     except (TimeLimitExceeded, _SoftLimit):
         jobs.finish(job_id, 'failed', 'Job exceeded its time limit.')

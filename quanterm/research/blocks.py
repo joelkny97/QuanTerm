@@ -91,7 +91,7 @@ def _cross(direction: int) -> Callable[..., pd.Series]:
 FUNDAMENTAL_METRICS = ('pe_ttm', 'ps_ttm', 'pb', 'earnings_yield', 'fcf_yield', 'gross_margin', 'operating_margin', 'net_margin', 'roe',
                        'debt_to_equity', 'revenue_growth_yoy', 'eps_growth_yoy', 'market_cap', 'revenue_ttm', 'net_income_ttm', 'eps_diluted_ttm')
 OPTION_METRICS = ('atm_iv_30', 'atm_iv_90', 'term_slope', 'skew_25d', 'put_call_volume', 'put_call_oi', 'gamma_exposure', 'delta_exposure',
-                  'realized_vol_20', 'iv_rv_spread')
+                  'dealer_gamma_exposure', 'dealer_gamma_norm', 'gamma_flip', 'spot_vs_flip', 'realized_vol_20', 'iv_rv_spread')
 NEWS_METRICS = ('mentions', 'news_count', 'social_count', 'sentiment', 'bullish_share', 'buzz')
 EVENT_KINDS = ('earnings', 'dividend', 'split', 'management_change', 'acquisition', 'material_agreement', 'restatement', 'quarterly_report', 'annual_report')
 COMPANY_KEY = '__company__'

@@ -34,7 +34,9 @@ def workspace_routes(store: ResearchStore, hub: ResearchDataHub) -> Blueprint:
 
     @api.get('/v1/sources')
     def sources() -> Response:
-        return jsonify(sources=hub.sources.public(), configuration='Server configuration: QUANTERM_SOURCES_CONFIG; credentials are environment variables.')
+        from quanterm.datasources import catalog, settings
+        return jsonify(sources=hub.sources.public(), defaults={kind: settings.default_source(kind) for kind in catalog.KINDS},
+                       configuration='Configure sources in Settings → Data sources.')
 
     @api.get('/v1/watchlist')
     def watchlist() -> Response:

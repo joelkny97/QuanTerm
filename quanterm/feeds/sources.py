@@ -1,41 +1,49 @@
-"""Server-owned source registry; public metadata never exposes credentials."""
+"""The source registry the data hub and pages use, built on the data-source catalog and its settings.
+
+``resolve(name, kind)`` returns the connector config for a source: the provider's endpoint settings, the source's own
+settings and, for keyed providers, ``api_key`` from Settings → Data sources (or the environment). It refuses sources whose
+provider is turned off or still needs a key. ``public()`` lists every source for the pages' pickers, without credentials.
+"""
 from __future__ import annotations
 
-import os
-from pathlib import Path
 from typing import Any, Dict, Optional
 
-import yaml
+from quanterm.datasources import catalog, settings
 
 
 class ApiDataSources:
     def __init__(self, path: Optional[str] = None) -> None:
-        location = Path(path or os.environ.get('QUANTERM_SOURCES_CONFIG', str(Path(__file__).resolve().parents[2] / 'configs/api_sources.yaml')))
-        self.config = yaml.safe_load(location.read_text())
-        if not isinstance(self.config, dict) or not isinstance(self.config.get('sources'), dict):
-            raise ValueError('source config must contain sources and providers mappings')
+        # ``path`` (the old YAML file) is accepted for compatibility and ignored: the catalog lives in quanterm.datasources.
+        self.catalog = catalog
 
     def resolve(self, name: str, kind: str) -> Dict[str, Any]:
         if not isinstance(name, str):
             raise ValueError('source must be a configured source name')
-        source = self.config['sources'].get(name)
-        if not isinstance(source, dict) or source.get('kind') != kind:
+        source = catalog.SOURCES.get(name)
+        if source is None or source.kind != kind:
             raise ValueError(f'unknown {kind} source')
-        config = {**self.config.get('providers', {}).get(source['provider'], {}), **source}
-        if config.get('enabled') is False:
-            raise ValueError('source is disabled in the server configuration')
-        key_env = config.get('api_key_env')
-        if key_env and not os.environ.get(key_env) and not config.get('api_key'):
-            raise ValueError(f'configure {key_env} on the API server to enable this source')
+        provider = catalog.PROVIDERS[source.provider]
+        if not settings.provider_enabled(provider.key):
+            raise ValueError(f'{provider.label} is turned off in Settings → Data sources')
+        config: Dict[str, Any] = {**provider.config, **source.config, 'provider': provider.key, 'kind': kind, 'label': source.label}
+        if provider.credential:
+            key = settings.credential(provider.credential.env)
+            if key:
+                config['api_key'] = key
+            elif provider.credential.required:
+                raise ValueError(f'add a {provider.label} {provider.credential.label.lower()} in Settings → Data sources')
         return config
 
+    def status(self, name: str) -> Dict[str, Any]:
+        source = catalog.SOURCES[name]
+        try:
+            self.resolve(name, source.kind)
+            return {'configured': True, 'reason': None}
+        except ValueError as exc:
+            return {'configured': False, 'reason': str(exc)}
+
     def public(self) -> list[Dict[str, Any]]:
-        result = []
-        for name, source in self.config['sources'].items():
-            try:
-                self.resolve(name, source['kind'])
-                enabled, reason = True, None
-            except ValueError as exc:
-                enabled, reason = False, str(exc)
-            result.append({'id': name, 'label': source.get('label', name), 'provider': source['provider'], 'kind': source['kind'], 'configured': enabled, 'reason': reason})
-        return result
+        defaults = {kind: settings.default_source(kind) for kind in catalog.KINDS}
+        return [{'id': source.id, 'label': source.label, 'provider': source.provider, 'provider_label': catalog.PROVIDERS[source.provider].label,
+                 'kind': source.kind, 'intervals': list(source.intervals), 'adjusted': source.adjusted, 'default': defaults[source.kind] == source.id,
+                 **self.status(source.id)} for source in catalog.SOURCES.values()]

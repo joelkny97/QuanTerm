@@ -52,6 +52,7 @@ BENCHMARK = 'SPY'
 FRESH_DAYS = 7
 # Per-symbol steps and how long a symbol's result stays fresh (days): a rebuild only runs a step for symbols it has not built
 # recently, so symbols already in the graph are not fetched and written again.
+PRIVATE_STEPS = ('portfolio', 'strategies')  # user-owned data: only built in single-user (local) mode
 SYMBOL_STEPS = {'profiles': 7, 'fundamentals': 7, 'leadership': 7, 'annual': 7, 'events': 7, 'prices': 1, 'news': 1, 'options': 1}
 SIC_DIVISIONS = [(100, 999, 'Agriculture, forestry & fishing'), (1000, 1499, 'Mining'), (1500, 1799, 'Construction'), (2000, 3999, 'Manufacturing'),
                  (4000, 4999, 'Transportation, communications & utilities'), (5000, 5199, 'Wholesale trade'), (5200, 5999, 'Retail trade'),
@@ -279,6 +280,11 @@ class UniverseBuilder:
         built = {key[len('meta:built:'):]: stamp for key, stamp in self.graph.aliases_with_prefix('meta:built:').items()}
         now = datetime.now(timezone.utc)
         ordered = [step for step in STEPS if step in steps]
+        from quanterm.auth.context import LOCAL_USER, owner
+        private = [step for step in ordered if step in PRIVATE_STEPS]
+        if private and owner() != LOCAL_USER:
+            # The graph is shared by every user: books and armed strategies are private, so they stay out of it.
+            ordered = [step for step in ordered if step not in PRIVATE_STEPS]
         for index, step in enumerate(ordered):
             self.progress(0.05 + 0.9 * index / len(ordered), f'universe: {step}')
             if step in GLOBAL_STEPS and not refresh and self._fresh(step):

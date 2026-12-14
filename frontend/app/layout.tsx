@@ -3,6 +3,7 @@ import Link from "next/link";
 import { CommandBar } from "../components/shell/command-bar";
 import { JobsTray } from "../components/shell/jobs-tray";
 import { RailNav } from "../components/shell/rail-nav";
+import { UserMenu } from "../components/shell/user-menu";
 import { ApiStatus, MarketClocks, StreamStatus, ThemeToggle } from "../components/shell/status";
 import "../styles/tokens.css";
 import "../styles/base.css";
@@ -27,7 +28,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         <header className="topbar">
           <Link className="brand" href="/" aria-label="QuanTerm home"><span className="brand-mark">Q</span>QuanTerm<small>TERMINAL</small></Link>
           <CommandBar />
-          <div className="topbar-end"><MarketClocks /><ThemeToggle /></div>
+          <div className="topbar-end"><MarketClocks /><ThemeToggle /><UserMenu /></div>
         </header>
         <RailNav />
         <main id="content" className="workspace">{children}</main>
@@ -35,7 +36,6 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
           <ApiStatus />
           <StreamStatus />
           <JobsTray />
-          <span className="hide-mobile">Yahoo Finance · Alpha Vantage · quotes may be delayed</span>
           <span className="spacer hide-mobile">Paper trading only · no live orders</span>
         </footer>
       </div>

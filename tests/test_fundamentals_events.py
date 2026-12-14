@@ -190,7 +190,7 @@ def test_yahoo_timeseries_rows_estimate_filing_dates() -> None:
 
 def test_sec_requires_a_declared_contact(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv('QUANTERM_SEC_USER_AGENT', raising=False)
-    with pytest.raises(SecConfigError, match='QUANTERM_SEC_USER_AGENT'):
+    with pytest.raises(SecConfigError, match='SEC EDGAR requires a contact'):
         user_agent()
     monkeypatch.setenv('QUANTERM_SEC_USER_AGENT', 'Jane Doe jane@example.com')
     seen = {}

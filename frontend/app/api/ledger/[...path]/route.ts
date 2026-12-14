@@ -1,4 +1,5 @@
 import type { NextRequest } from "next/server";
+import { authorization } from "../../../../lib/session";
 
 /** Proxy to the ledger microservice (statement and transaction ingestion). Uploads pass through as multipart. */
 const id = "[a-f0-9]{24,32}";
@@ -24,7 +25,7 @@ async function forward(request: NextRequest, context: { params: Promise<{ path: 
     target.search = request.nextUrl.search;
     const upstream = await fetch(target, {
       method: request.method, body, cache: "no-store", signal: AbortSignal.timeout(120_000),
-      headers: { "Content-Type": request.headers.get("content-type") || "application/json", Accept: "application/json" },
+      headers: { "Content-Type": request.headers.get("content-type") || "application/json", Accept: "application/json", ...authorization(request) },
     });
     return new Response(upstream.body, { status: upstream.status, headers: { "Content-Type": upstream.headers.get("content-type") || "application/json", "Cache-Control": "no-store" } });
   } catch {

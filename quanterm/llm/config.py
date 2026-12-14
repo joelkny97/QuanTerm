@@ -8,6 +8,7 @@ endpoint). Anthropic has no embeddings API, so embeddings come from either ``fas
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass
 from typing import Any, Dict, Optional
 
@@ -32,6 +33,21 @@ class LlmConfig:
     base_url: str = DEFAULT_BASE_URL     # Ollama only
     api_key: Optional[str] = None        # Ollama reverse-proxy bearer token
     max_tokens: int = MAX_TOKENS
+    profile_override: Optional[str] = None  # QUANTERM_LLM_PROFILE: 'small' | 'capable'
+    analysis_temperature: float = 0.7      # QUANTERM_LLM_ANALYSIS_TEMPERATURE: drafts that interpret the facts
+    drafts: Optional[int] = None           # QUANTERM_LLM_DRAFTS: drafts compared per answer (default 2 small, 3 capable)
+
+    @property
+    def profile(self) -> str:
+        """How much the orchestrated assistant asks of the model (docs/assistant-architecture.md, "Model profiles").
+        'small' (Ollama models of 8B parameters or fewer, or of unknown size): one writing call, no model tool calls.
+        'capable' (Claude, or larger local models): per-step findings and bounded gap-filling tool calls."""
+        if self.profile_override in ('small', 'capable'):
+            return self.profile_override
+        if self.provider == 'anthropic':
+            return 'capable'
+        size = re.search(r'(\d+(?:\.\d+)?)b\b', self.chat_model.lower())
+        return 'capable' if size and float(size.group(1)) > 8 else 'small'
 
     @classmethod
     def from_env(cls) -> 'LlmConfig':
@@ -47,6 +63,9 @@ class LlmConfig:
             provider=provider, embed_provider=embed_provider, chat_model=chat_model, embed_model=embed_model, embed_dim=max(1, dim),
             base_url=os.environ.get('OLLAMA_BASE_URL', DEFAULT_BASE_URL).rstrip('/'),
             api_key=os.environ.get('OLLAMA_API_KEY') or None,
+            profile_override=(os.environ.get('QUANTERM_LLM_PROFILE') or '').strip().lower() or None,
+            analysis_temperature=_number(os.environ.get('QUANTERM_LLM_ANALYSIS_TEMPERATURE'), 0.7, 0.0, 1.5),
+            drafts=int(_number(os.environ.get('QUANTERM_LLM_DRAFTS'), 0, 0, 5)) or None,
         )
 
     def headers(self) -> Dict[str, str]:
@@ -55,6 +74,13 @@ class LlmConfig:
     def client_kwargs(self) -> Dict[str, Any]:
         headers = self.headers()
         return {'headers': headers} if headers else {}
+
+
+def _number(value: Optional[str], default: float, low: float, high: float) -> float:
+    try:
+        return min(max(float(value), low), high) if value not in (None, '') else default
+    except ValueError:
+        return default
 
 
 def chat_model(config: LlmConfig, **kwargs: Any) -> Any:

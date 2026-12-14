@@ -1,15 +1,16 @@
-"""Read uploaded files into tables (CSV, Excel) or parsed statements (OFX/QFX). Files are only held in memory."""
+"""Read uploaded files into tables (CSV, Excel, PDF) or parsed statements (OFX/QFX). Files are only held in memory."""
 from __future__ import annotations
 
 import csv
 import io
 import re
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 MAX_BYTES = 5_000_000
 MAX_ROWS = 50_000
-EXTENSIONS = ('.csv', '.txt', '.tsv', '.xlsx', '.xlsm', '.ofx', '.qfx')
+MAX_PDF_PAGES = 100
+EXTENSIONS = ('.csv', '.txt', '.tsv', '.xlsx', '.xlsm', '.pdf', '.ofx', '.qfx')
 
 
 @dataclass
@@ -113,6 +114,78 @@ def read_excel(data: bytes, name: str) -> List[Table]:
     return tables
 
 
+# PDF ------------------------------------------------------------------------------------------------
+_DATE_AT_START = r'\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?'
+# A money amount at the end of the line: optional leading sign/$, cents required, optional trailing -, CR or DR.
+_AMOUNT_AT_END = r'[-(]?\s*\$?[\d,]+\.\d{2}\)?\s*-?(?:\s*(?:CR|DR))?'
+_TXN_LINE = re.compile(rf'^({_DATE_AT_START})\s+(.*?\S)\s+({_AMOUNT_AT_END})$')
+_INFO_LINE = re.compile(r'ending in|account (?:number|no)|\bcard\b|new balance|statement|\bvisa\b|mastercard|discover|amex', re.I)
+
+
+def _statement_year(text: str) -> Optional[str]:
+    """The year to attach to month/day-only transaction dates, taken from a full date on the statement."""
+    match = re.search(r'\b\d{1,2}[/-]\d{1,2}[/-](\d{4})\b', text) or re.search(r'\b(20\d{2})\b', text)
+    return match.group(1) if match else None
+
+
+def transaction_rows(text: str) -> List[List[str]]:
+    """``[date, description, amount]`` rows from statement lines that begin with a date and end with an amount.
+
+    This reads the plain text of statements that have no ruled table (most bank and credit-card PDFs): a strong
+    date-prefix-and-trailing-amount shape, so running balances, totals and marketing lines are left out.
+    """
+    year = _statement_year(text)
+    rows = []
+    for line in text.splitlines():
+        match = _TXN_LINE.match(line.strip())
+        if not match:
+            continue
+        date, description, amount = match.group(1), match.group(2).strip(), match.group(3).strip()
+        if year and re.fullmatch(r'\d{1,2}[/-]\d{1,2}', date):  # month/day only — attach the statement's year
+            date = f'{date}/{year}'
+        rows.append([date, description, amount])
+    return rows
+
+
+def read_pdf(data: bytes, name: str) -> Tuple[List[Table], str]:
+    """Tables and the full extracted text of a text-based PDF statement.
+
+    Transactions are read from the text layout (``transaction_rows``) as one ``Transaction Date / Description /
+    Amount`` table; only when none are found are any ruled tables (brokerage positions, spreadsheet exports)
+    classified instead. The text is returned too, so a caller can fall back to a language model when the rules
+    recognise nothing. Scanned, image-only PDFs hold no extractable text and are rejected.
+    """
+    try:
+        import pdfplumber
+    except ModuleNotFoundError as exc:  # optional dependency, like openpyxl for Excel
+        raise ValueError('reading PDF statements needs the pdfplumber package (install quanterm[connectors])') from exc
+    try:
+        document = pdfplumber.open(io.BytesIO(data))
+    except Exception as exc:
+        raise ValueError(f'{name} is not a readable PDF') from exc
+    pages, ruled = [], []
+    with document:
+        for page in document.pages[:MAX_PDF_PAGES]:
+            pages.append(page.extract_text() or '')
+            for raw in page.extract_tables() or []:
+                rows = [[('' if cell is None else ' '.join(str(cell).split())) for cell in row] for row in raw]
+                rows = [row for row in rows if any(row)]
+                if rows:
+                    ruled.append(rows)
+    text = '\n'.join(pages).strip()
+    tables: List[Table] = []
+    rows = transaction_rows(text)
+    if rows:
+        info = [line.strip() for line in text.splitlines() if _INFO_LINE.search(line)][:8]
+        tables.append(Table(name, ['Transaction Date', 'Description', 'Amount'], rows[:MAX_ROWS], info))
+    else:
+        for index, group in enumerate(ruled):  # spreadsheet-style or holdings PDFs: let the classifier read the ruled tables
+            tables.append(tables_from_rows(name if len(ruled) == 1 else f'{name} › table {index + 1}', group))
+    if not tables and not text:
+        raise ValueError(f'{name} has no readable text (a scanned PDF?); export the statement as CSV, Excel or OFX/QFX instead')
+    return tables, text
+
+
 # OFX / QFX ------------------------------------------------------------------------------------------
 def _ofx_value(block: str, tag: str) -> Optional[str]:
     """A leaf value; OFX 1.x (SGML) leaves have no closing tag, OFX 2.x (XML) leaves do."""
@@ -169,7 +242,7 @@ def read_ofx(data: bytes, name: str) -> List[Statement]:
 
 
 def read(data: bytes, name: str) -> Dict[str, Any]:
-    """{'tables': [...]} for spreadsheets, {'statements': [...]} for OFX/QFX."""
+    """{'tables': [...]} for spreadsheets and PDFs (PDFs add {'text': ...} for a fallback reader), {'statements': [...]} for OFX/QFX."""
     if len(data) > MAX_BYTES:
         raise ValueError(f'{name} is larger than {MAX_BYTES // 1_000_000} MB')
     lower = name.lower()
@@ -178,7 +251,8 @@ def read(data: bytes, name: str) -> Dict[str, Any]:
     if lower.endswith(('.xlsx', '.xlsm')) or data[:4] == b'PK\x03\x04':
         return {'tables': read_excel(data, name)}
     if lower.endswith('.pdf') or data[:5] == b'%PDF-':
-        raise ValueError('PDF statements are not supported: download the statement as CSV, Excel or OFX/QFX from your bank')
+        tables, text = read_pdf(data, name)
+        return {'tables': tables, 'text': text}
     if lower.endswith('.xls'):
         raise ValueError('old .xls workbooks are not supported: save the file as .xlsx or CSV')
     return {'tables': read_csv(data, name)}

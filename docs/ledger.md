@@ -42,9 +42,19 @@ In Docker Compose, the `ledger` service runs from the API image with its data on
 |---|---|
 | CSV / TSV | Delimiter and encoding are detected. Lines above the header (account name, statement period) are read for account details. |
 | Excel (.xlsx) | Every worksheet. |
+| PDF | Text-based bank and credit-card statements. Transactions are read from lines that begin with a date and end with an amount; brokerage-position and spreadsheet-style PDFs fall back to their ruled tables. Needs the optional `pdfplumber` dependency (`quanterm[connectors]`). |
 | OFX / QFX | Bank (checking, savings, money market), credit card and investment statements, in SGML (1.x) or XML (2.x). |
 
-PDFs and old `.xls` files are rejected with a message to download CSV, Excel or OFX instead.
+Scanned, image-only PDFs hold no extractable text and old `.xls` files are rejected, both with a message to download CSV, Excel or OFX instead.
+
+### Statements the rules cannot read (optional local model)
+
+Some PDFs lay transactions out in ways the line rules miss. Start the ledger service with `QUANTERM_LEDGER_LLM=1`
+and, when the rules recognise no transactions in a PDF, the configured chat model (`quanterm.llm.config`) reads the
+extracted text and returns the transactions. Its answer is **conformed** — dates and amounts are re-parsed with the
+same normalisers, rows missing a date, amount or description are dropped — and it is only ever a proposal you accept.
+With the `ollama` provider the statement text stays on this machine; with the `anthropic` provider it is sent to the
+Claude API. The fallback is off unless the flag is set; `GET /health` reports `llm`.
 
 Each table is classified by its header vocabulary:
 - **Transactions:** a date, a description, and an amount or debit/credit columns. Running

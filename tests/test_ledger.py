@@ -84,10 +84,83 @@ def test_amounts_dates_and_headers_as_banks_write_them() -> None:
     assert parse_date('03/04/2026', 'dmy') == '2026-04-03' and parse_date('Sep 29, 2026') == '2026-09-29' and parse_date('20260930') == '2026-09-30'
     table = readers.read(CHASE, 'Chase1234_Activity.csv')['tables'][0]
     assert table.header[:4] == ['Details', 'Posting Date', 'Description', 'Amount'] and table.preamble == ['Account: Chase Total Checking ...1234']
-    with pytest.raises(ValueError, match='PDF statements are not supported'):
-        readers.read(b'%PDF-1.7 ...', 'statement.pdf')
     with pytest.raises(ValueError, match='could not tell what this table is'):
         detect.classify(readers.read(b'colour,size\nred,1\nblue,2\n', 'odd.csv')['tables'][0], 'odd.csv')
+
+
+def card_statement_pdf() -> bytes:
+    """A one-page, text-based credit-card statement: a date-led transaction line per row, like a bank's PDF export."""
+    pytest.importorskip('reportlab')  # only to build the fixture; pdfplumber reads it
+    from reportlab.pdfgen import canvas
+    out = io.BytesIO()
+    pdf = canvas.Canvas(out)
+    pdf.setFont('Helvetica', 10)
+    lines = ['Capital One Statement', 'Visa Signature card ending in 8638', 'Payment Due Date 11/11/2026', 'New Balance: $11.35', '',
+             'Transactions', '10/10 INTERNET PAYMENT - THANKYOU - $221.52', '10/17 CARBON COUNTY PA PARKING JIM THORPE PA $25.00',
+             '10/24 TST*ZEPPELIN HALL JERSEY CITY NJ $69.01', '11/05 MTA*NYCT PAYGO NEW YORK NY $3.00',
+             'TOTAL FEES FOR THIS PERIOD $0.00']
+    y = 800
+    for line in lines:
+        pdf.drawString(40, y, line)
+        y -= 18
+    pdf.showPage()
+    pdf.save()
+    return out.getvalue()
+
+
+def test_pdf_transaction_lines_are_read() -> None:
+    # transaction_rows is pure: a date at the start and an amount at the end; the year comes from the statement.
+    rows = readers.transaction_rows('Statement period 10/10/2026 - 11/11/2026\n10/17 COFFEE SHOP NY $4.50\nTOTAL $4.50\n')
+    assert rows == [['10/17/2026', 'COFFEE SHOP NY', '$4.50']], 'totals without a leading date are skipped'
+    pytest.importorskip('pdfplumber')
+    with pytest.raises(ValueError, match='not a readable PDF'):
+        readers.read(b'%PDF-1.7 not really a pdf', 'statement.pdf')
+    content = readers.read(card_statement_pdf(), 'Statement_8638.pdf')
+    assert 'INTERNET PAYMENT' in content['text'], 'the full text is returned for the model fallback'
+    parsed = detect.classify(content['tables'][0], 'Statement_8638.pdf')
+    assert (parsed.kind, parsed.account.kind, parsed.account.last4) == ('transactions', 'credit_card', '8638')
+    # Card convention: the payment is money in (positive), purchases and fees are outflows (negative).
+    assert [(row['date'], str(row['amount'])) for row in parsed.transactions] == [
+        ('2026-10-10', '221.52'), ('2026-10-17', '-25.00'), ('2026-10-24', '-69.01'), ('2026-11-05', '-3.00')]
+
+
+def test_local_model_fallback_reads_and_conforms_a_statement() -> None:
+    from quanterm.ledger import interpret
+    reply = '''Here you go:
+```json
+{"account": {"kind": "credit_card", "institution": "Capital One", "last4": "8638", "currency": "USD", "balance": 11.35, "balance_date": "2026-11-11"},
+ "transactions": [{"date": "2026-10-17", "description": "Carbon County Parking", "amount": -25.00},
+                  {"date": "bad", "description": "dropped: no date", "amount": -5},
+                  {"date": "2026-10-10", "description": "Internet payment", "amount": 221.52}]}
+```'''
+    parsed = interpret.interpret_statement('statement text', lambda prompt: reply, filename='statement.pdf', currency='USD')[0]
+    assert (parsed.kind, parsed.account.kind, parsed.account.last4) == ('transactions', 'credit_card', '8638')
+    assert parsed.account.balance == Decimal('11.35') and parsed.account.balance_date == '2026-11-11'
+    assert [(r['date'], str(r['amount']), r['description']) for r in parsed.transactions] == [
+        ('2026-10-17', '-25.0', 'Carbon County Parking'), ('2026-10-10', '221.52', 'Internet payment')], 'the undated row is dropped; signs are kept as the model gave them'
+    assert parsed.notes and 'local language model' in parsed.notes[0]
+    assert interpret.interpret_statement('text', lambda prompt: '{"account": null, "transactions": []}', filename='s.pdf') == []
+    with pytest.raises(ValueError, match='did not return readable data'):
+        interpret.interpret_statement('text', lambda prompt: 'sorry, I cannot help', filename='s.pdf')
+
+
+def test_ingest_falls_back_to_the_local_model_when_rules_find_nothing(setup) -> None:
+    pytest.importorskip('pdfplumber')
+    pytest.importorskip('reportlab')
+    from reportlab.pdfgen import canvas
+    service, balance, sheet_id = setup
+    out = io.BytesIO()  # a PDF of prose only — no date-led lines for the rules to catch
+    pdf = canvas.Canvas(out)
+    pdf.drawString(40, 800, 'Monthly account statement. See the enclosed pages for your activity.')
+    pdf.showPage(); pdf.save()
+    prose = out.getvalue()
+    with pytest.raises(ValueError, match='no transactions recognised'):
+        service.ingest(sheet_id, 'prose.pdf', prose)  # no interpreter configured
+    reply = '{"account": {"kind": "checking", "institution": "Ally", "currency": "USD"}, "transactions": [{"date": "2026-10-05", "description": "ACME PAYROLL", "amount": 4200.00}]}'
+    with_llm = LedgerService(service.store, interpreter=lambda prompt: reply)
+    result = with_llm.ingest(sheet_id, 'prose.pdf', prose, currency='USD')
+    assert result['proposals'], 'the model-inferred transaction produced a proposal'
+    assert with_llm.store.transactions(sheet_id, search='payroll')[0]['amount'] == '4200'
 
 
 def test_detection_of_accounts_signs_holdings_and_pnl() -> None:

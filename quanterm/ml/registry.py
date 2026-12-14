@@ -13,6 +13,7 @@ from typing import Any, Dict, Optional
 from uuid import uuid4
 
 from quanterm.storage.research import _now, _pack, _unpack
+from quanterm.auth.context import owner
 
 _ID_CHARS = set('0123456789abcdef')
 
@@ -64,21 +65,23 @@ class ModelStore:
         self.store = store
         with store.connect() as db:
             db.execute('CREATE TABLE IF NOT EXISTS models (id TEXT PRIMARY KEY, name TEXT NOT NULL, symbol TEXT NOT NULL, task TEXT NOT NULL, created_at TEXT NOT NULL, body BLOB NOT NULL)')
+            from quanterm.auth import ownership
+            ownership.ensure(store, db, 'models')
 
     def register(self, record: Dict[str, Any]) -> Dict[str, Any]:
         with self.store.connect() as db:
-            db.execute('INSERT INTO models VALUES (?,?,?,?,?,?)', (record['id'], record['name'], record['symbol'], record['task'], record['created_at'], _pack(record)))
+            db.execute('INSERT INTO models (id, name, symbol, task, created_at, body, owner_id) VALUES (?,?,?,?,?,?,?)', (record['id'], record['name'], record['symbol'], record['task'], record['created_at'], _pack(record), owner()))
         return record
 
     def list(self) -> list[Dict[str, Any]]:
         with self.store.connect() as db:
-            rows = [_unpack(row[0]) for row in db.execute('SELECT body FROM models ORDER BY created_at DESC LIMIT 200')]
+            rows = [_unpack(row[0]) for row in db.execute('SELECT body FROM models WHERE owner_id=? ORDER BY created_at DESC LIMIT 200', (owner(),))]
         keys = ('id', 'name', 'symbol', 'task', 'created_at', 'model', 'label', 'summary')
         return [{key: row.get(key) for key in keys} for row in rows]
 
     def get(self, key: str) -> Dict[str, Any]:
         with self.store.connect() as db:
-            row = db.execute('SELECT body FROM models WHERE id=?', (key,)).fetchone()
+            row = db.execute('SELECT body FROM models WHERE id=? AND owner_id=?', (key, owner())).fetchone()
         if row is None:
             raise KeyError(key)
         return _unpack(row[0])
@@ -86,7 +89,7 @@ class ModelStore:
     def delete(self, key: str) -> Dict[str, Any]:
         self.get(key)
         with self.store.connect() as db:
-            db.execute('DELETE FROM models WHERE id=?', (key,))
+            db.execute('DELETE FROM models WHERE id=? AND owner_id=?', (key, owner()))
         path = _path(key)
         if path.exists():
             path.unlink()

@@ -85,8 +85,10 @@ def add_output(outputs: List[Dict[str, Any]], message: Dict[str, Any]) -> Option
 
 
 class JupyterClient:
-    def __init__(self, url: str, token: str = '', *, timeout: float = 20, opener: Optional[Callable[..., Any]] = None, connect: Optional[Callable[..., Any]] = None) -> None:
+    def __init__(self, url: str, token: str = '', *, timeout: float = 20, opener: Optional[Callable[..., Any]] = None, connect: Optional[Callable[..., Any]] = None,
+                 folder: str = '') -> None:
         self.url = normalize_url(url)
+        self.folder = folder.strip('/')  # a per-user folder on a shared server: files and the kernel's working directory live under it
         self.token = token or ''
         self.timeout = timeout
         self._open = opener or urllib.request.urlopen
@@ -130,8 +132,10 @@ class JupyterClient:
         return self.request('GET', 'api/kernelspecs')
 
     def start_kernel(self, name: Optional[str] = None) -> Dict[str, Any]:
-        # path '' starts the kernel in the server's root directory (without it, in the server process's own cwd).
-        return self.request('POST', 'api/kernels', {'path': '', **({'name': name} if name else {})}, timeout=60)
+        # path starts the kernel in that folder of the server's root ('' = the root; without it, the server process's own cwd).
+        if self.folder:
+            self._directory(self.folder)
+        return self.request('POST', 'api/kernels', {'path': self.folder, **({'name': name} if name else {})}, timeout=60)
 
     def kernel(self, kernel_id: str) -> Optional[Dict[str, Any]]:
         try:
@@ -161,7 +165,11 @@ class JupyterClient:
             except KeyError:
                 self.request('PUT', f'api/contents/{urllib.parse.quote(folder)}', {'type': 'directory'})
 
+    def _in(self, path: str) -> str:
+        return f'{self.folder}/{path}'.strip('/') if self.folder else path
+
     def put_file(self, path: str, data: bytes) -> Dict[str, Any]:
+        path = self._in(path)
         folder = path.rsplit('/', 1)[0] if '/' in path else ''
         if folder:
             self._directory(folder)
@@ -169,6 +177,7 @@ class JupyterClient:
                             {'type': 'file', 'format': 'base64', 'content': base64.b64encode(data).decode()}, timeout=300)
 
     def get_file(self, path: str) -> bytes:
+        path = self._in(path)
         meta = self.request('GET', f'api/contents/{urllib.parse.quote(path)}?content=0')
         if meta.get('type') != 'file':
             raise ValueError(f'{path} is a {meta.get("type")}, not a file')
@@ -178,6 +187,7 @@ class JupyterClient:
         return base64.b64decode(found['content'])
 
     def listing(self, path: str = '') -> List[Dict[str, Any]]:
+        path = self._in(path)
         found = self.request('GET', f'api/contents/{urllib.parse.quote(path)}?content=1')
         return [{'name': item['name'], 'path': item['path'], 'type': item['type'], 'size': item.get('size'), 'last_modified': item.get('last_modified')}
                 for item in found.get('content') or []]

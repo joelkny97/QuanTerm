@@ -132,9 +132,10 @@ def stocktwits(symbol: str, *, opener: Optional[Opener] = None) -> List[Dict[str
 
 
 def _uw(path: str, params: Dict[str, Any], opener: Optional[Opener]) -> Any:
-    token = os.environ.get('UW_API_TOKEN')
+    from quanterm.datasources.settings import credential
+    token = credential('UW_API_TOKEN')
     if not token:
-        raise LookupError('set UW_API_TOKEN to use Unusual Whales')
+        raise LookupError('add an Unusual Whales token in Settings → Data sources')
     return json.loads(_get(f'https://api.unusualwhales.com{path}?{urllib.parse.urlencode(params)}', opener, headers={'Authorization': f'Bearer {token}', 'Accept': 'application/json'}))
 
 
@@ -172,9 +173,14 @@ SOURCES: Dict[str, Dict[str, Any]] = {
 }
 
 
+
+def _credential(name: str) -> Optional[str]:
+    from quanterm.datasources.settings import credential
+    return credential(name)
+
 def catalog() -> List[Dict[str, Any]]:
     return [{'key': key, 'label': spec['label'], 'kind': spec['kind'], 'requires': spec['requires'],
-             'configured': not spec['requires'] or bool(os.environ.get(spec['requires']))} for key, spec in SOURCES.items()]
+             'configured': not spec['requires'] or bool(_credential(spec['requires']))} for key, spec in SOURCES.items()]
 
 
 MARKET_FEEDS = {

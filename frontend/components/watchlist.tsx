@@ -5,8 +5,8 @@ import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { api } from '../lib/api';
 import { useLiveTicks } from '../lib/market-socket';
 import { errorMessage, price, signedPercent, tone } from '../lib/format';
-import type { DataSource } from '../lib/types';
 import { Panel } from './ui/panel';
+import { SourceSelect } from './source-select';
 
 interface Ticker { symbol: string; source: string }
 interface Quote extends Ticker { price?: number; change_percent?: number | null; timestamp?: string; status: string; error?: string; currency?: string }
@@ -22,9 +22,8 @@ function updated(quote?: Quote) {
 export function Watchlist({ onSelect }: { onSelect?: (symbol: string) => void }) {
   const [tickers, setTickers] = useState<Ticker[]>([]);
   const [quotes, setQuotes] = useState<Quote[]>([]);
-  const [sources, setSources] = useState<DataSource[]>([]);
   const [symbol, setSymbol] = useState('');
-  const [source, setSource] = useState('yahoo_quotes');
+  const [source, setSource] = useState('');  // the default quote source from Settings → Data sources
   const [error, setError] = useState('');
   const [refreshing, setRefreshing] = useState(false);
   const [revision, setRevision] = useState(0);
@@ -35,9 +34,9 @@ export function Watchlist({ onSelect }: { onSelect?: (symbol: string) => void })
     async function load() {
       setRefreshing(true);
       try {
-        const [watch, feeds] = await Promise.all([api<{ tickers: Ticker[] }>('v1/watchlist', { signal: controller.signal }), api<{ sources: DataSource[] }>('v1/sources', { signal: controller.signal })]);
+        const watch = await api<{ tickers: Ticker[] }>('v1/watchlist', { signal: controller.signal });
         if (controller.signal.aborted) return;
-        setTickers(watch.tickers); setSources(feeds.sources);
+        setTickers(watch.tickers);
         const result = await api<{ quotes: Quote[] }>('v1/data/quotes', { method: 'POST', body: '{}', signal: controller.signal });
         if (!controller.signal.aborted) { setQuotes(result.quotes); setError(''); }
       } catch (error) {
@@ -83,8 +82,8 @@ export function Watchlist({ onSelect }: { onSelect?: (symbol: string) => void })
     <details className="watch-settings"><summary>Manage saved tickers</summary>
       <form onSubmit={add}>
         <label>Symbol<input aria-label="Watchlist symbol" value={symbol} required maxLength={20} onChange={e => setSymbol(e.target.value.toUpperCase())} placeholder="AMZN" /></label>
-        <label>Feed<select value={source} onChange={e => setSource(e.target.value)}>{sources.filter(value => value.kind === 'quotes').map(value => <option key={value.id} value={value.id} disabled={!value.configured}>{value.label}{!value.configured ? ' · configure API key' : ''}</option>)}</select></label>
-        <button className="primary" type="submit">Save ticker</button>
+        <SourceSelect kinds={['quotes']} label="Feed" value={source} onChange={setSource} />
+        <button className="primary" type="submit" disabled={!source}>Save ticker</button>
       </form>
     </details>
     {error && <p className="retention negative" role="alert">{error} Displayed prices may be stale.</p>}

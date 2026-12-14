@@ -1,14 +1,22 @@
 """Ledger microservice: ingests transaction exports, bank and card statements, P&L reports and holdings for a balance sheet.
 
 Runs as its own process (``python -m services.ledger``, port 5004 by default, bound to localhost) with
-its own database (``QUANTERM_LEDGER_DB_PATH``). It parses files with deterministic rules only: no
-language model or outside service sees them, and uploaded files are discarded after parsing. Accepted
-proposals are written through the Balance Sheet API (``QUANTERM_API_URL``).
+its own database (``QUANTERM_LEDGER_DB_PATH``). It parses files with deterministic rules; uploaded files
+are discarded after parsing. With ``QUANTERM_LEDGER_LLM=1`` a language model reads PDF statements the
+rules cannot (a local Ollama model keeps them on this machine; the ``anthropic`` provider sends the text
+to the Claude API) — off by default, and even then the model only proposes. Accepted proposals are
+written through the Balance Sheet API (``QUANTERM_API_URL``).
+
+Every request about a sheet is authorized by the Balance Sheet API with the caller's own token: only the sheet's
+owner (with the portfolio.manage permission) gets past ``authorize``; results are cached for a minute.
 """
 from __future__ import annotations
 
+import hashlib
+import os
 import re
-from typing import Any, Optional
+import time
+from typing import Any, Callable, Dict, Optional, Tuple
 
 from flask import Flask, Response, jsonify, request
 
@@ -19,6 +27,32 @@ ID = re.compile(r'^[a-f0-9]{24,32}$')
 MAX_FILES = 20
 
 
+def _llm_enabled() -> bool:
+    """Whether the optional local-model fallback for PDFs the rules cannot parse is turned on (``QUANTERM_LEDGER_LLM``)."""
+    return (os.environ.get('QUANTERM_LEDGER_LLM') or '').strip().lower() in ('1', 'true', 'yes', 'on')
+
+
+def _build_interpreter() -> Optional[Callable[[str], str]]:
+    """The configured chat model as a prompt→text callable, or None when the fallback is off.
+
+    Uses ``quanterm.llm.config`` — a local Ollama model when the assistant is set to the ``ollama`` provider, which
+    keeps statements on this machine. With the ``anthropic`` provider the statement text is sent to the Claude API.
+    """
+    if not _llm_enabled():
+        return None
+    from quanterm.llm.config import LlmConfig, chat_model
+    chat = chat_model(LlmConfig.from_env(), temperature=0)
+
+    def ask(prompt: str) -> str:
+        message = chat.invoke(prompt)
+        content = getattr(message, 'content', message)
+        if isinstance(content, list):  # some providers return a list of content blocks
+            return ''.join(part.get('text', '') if isinstance(part, dict) else str(part) for part in content)
+        return str(content or '')
+
+    return ask
+
+
 def create_ledger_app(service: Optional[LedgerService] = None, balance: Any = None) -> Flask:
     app = Flask(__name__)
     app.json.sort_keys = False
@@ -27,7 +61,7 @@ def create_ledger_app(service: Optional[LedgerService] = None, balance: Any = No
 
     def ledger() -> LedgerService:
         if state['service'] is None:
-            state['service'] = LedgerService()
+            state['service'] = LedgerService(interpreter=_build_interpreter())
         return state['service']
 
     def sheets():
@@ -35,6 +69,28 @@ def create_ledger_app(service: Optional[LedgerService] = None, balance: Any = No
             from .balance_client import HttpBalanceClient
             state['balance'] = HttpBalanceClient()
         return state['balance']
+
+    allowed: Dict[Tuple[str, str], float] = {}  # (token digest, sheet id) → when the API last confirmed ownership
+
+    @app.before_request
+    def authorize():
+        """Requests about a sheet need the caller to own it, as the Balance Sheet API sees them."""
+        found = re.match(r'^/v1/ledger/sheets/([^/]+)', request.path)
+        if not found:
+            return None
+        from .balance_client import Denied
+        caller = hashlib.sha256(request.headers.get('Authorization', '').encode()).hexdigest()
+        cache_key = (caller, found.group(1))
+        if cache_key in allowed and time.monotonic() - allowed[cache_key] < 60:
+            return None
+        try:
+            sheet(found.group(1))
+        except Denied as exc:
+            return jsonify(error=str(exc)), exc.status
+        allowed[cache_key] = time.monotonic()
+        if len(allowed) > 5000:
+            allowed.clear()
+        return None
 
     @app.errorhandler(ValueError)
     def invalid(exc):
@@ -72,13 +128,13 @@ def create_ledger_app(service: Optional[LedgerService] = None, balance: Any = No
 
     @app.get('/health')
     def health() -> Response:
-        return jsonify(status='ok', service='ledger', llm=False)
+        return jsonify(status='ok', service='ledger', llm=_llm_enabled())
 
     @app.get('/v1/ledger/catalog')
     def catalog() -> Response:
         return jsonify(categories=categorize.catalog(), formats=['CSV / TSV transaction or statement exports', 'Excel (.xlsx) workbooks, every sheet',
-                                                                  'OFX / QFX (bank, credit card and investment statements)'],
-                       extensions=list(readers.EXTENSIONS), max_bytes=readers.MAX_BYTES, max_files=MAX_FILES)
+                                                                  'PDF statements (text-based, not scanned)', 'OFX / QFX (bank, credit card and investment statements)'],
+                       extensions=list(readers.EXTENSIONS), max_bytes=readers.MAX_BYTES, max_files=MAX_FILES, llm=_llm_enabled())
 
     @app.route('/v1/ledger/sheets/<sheet_id>/documents', methods=['GET', 'POST'])
     def documents(sheet_id: str) -> Response:

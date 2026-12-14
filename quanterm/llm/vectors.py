@@ -72,7 +72,11 @@ class VectorIndex:
         matrix = np.vstack([np.frombuffer(bytes(row['vec']), dtype=np.float32) for row in rows])
         query = np.asarray(list(query_vec), dtype=np.float32)
         norms = np.linalg.norm(matrix, axis=1) * (np.linalg.norm(query) or 1.0)
-        scores = np.where(norms > 0, matrix @ query / np.where(norms > 0, norms, 1.0), 0.0)
+        # NumPy 2.0 on macOS (Accelerate BLAS) raises spurious divide/overflow/invalid flags from matmul even on clean
+        # unit vectors; the products are correct. Silence them, and zero any truly non-finite score so it never ranks.
+        with np.errstate(divide='ignore', over='ignore', invalid='ignore'):
+            scores = np.where(norms > 0, matrix @ query / np.where(norms > 0, norms, 1.0), 0.0)
+        scores = np.nan_to_num(scores, nan=0.0, posinf=0.0, neginf=0.0)
         top = np.argsort(-scores)[:k]
         out = []
         for i in top:

@@ -12,6 +12,7 @@ import json
 from typing import Any, Callable, Dict
 
 from quanterm.storage.research import _now
+from quanterm.auth.context import owner
 
 from . import forecasts, projections, scenarios
 
@@ -110,18 +111,20 @@ class ForecastIndex:
         self.store = store
         with store.connect() as db:
             db.execute('CREATE TABLE IF NOT EXISTS forecast_runs (id TEXT PRIMARY KEY, type TEXT NOT NULL, subject TEXT NOT NULL, created_at TEXT NOT NULL, headline TEXT NOT NULL)')
+            from quanterm.auth import ownership
+            ownership.ensure(store, db, 'forecast_runs')
 
     def add(self, key: str, result: Dict[str, Any]) -> None:
         with self.store.connect() as db:
-            db.execute('INSERT INTO forecast_runs VALUES (?,?,?,?,?) ON CONFLICT(id) DO NOTHING', (key, result['type'], str(result.get('subject', ''))[:120], result['created_at'], json.dumps(headline(result))))
+            db.execute('INSERT INTO forecast_runs (id, type, subject, created_at, headline, owner_id) VALUES (?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING', (key, result['type'], str(result.get('subject', ''))[:120], result['created_at'], json.dumps(headline(result)), owner()))
 
     def list(self, limit: int = 100) -> list[Dict[str, Any]]:
         with self.store.connect() as db:
-            rows = [dict(row) for row in db.execute('SELECT id,type,subject,created_at,headline FROM forecast_runs ORDER BY created_at DESC LIMIT ?', (limit,))]
+            rows = [dict(row) for row in db.execute('SELECT id,type,subject,created_at,headline FROM forecast_runs WHERE owner_id=? ORDER BY created_at DESC LIMIT ?', (owner(), limit))]
         for row in rows:
             row['headline'] = json.loads(row['headline'])
         return rows
 
     def delete(self, key: str) -> None:
         with self.store.connect() as db:
-            db.execute('DELETE FROM forecast_runs WHERE id=?', (key,))
+            db.execute('DELETE FROM forecast_runs WHERE id=? AND owner_id=?', (key, owner()))

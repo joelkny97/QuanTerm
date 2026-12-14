@@ -13,6 +13,7 @@ from uuid import uuid4
 from .sockets import WebSocketApiDataFeed, YahooPricingDecoder
 from .workspace import ticker
 from .chart_history import merge_candles, WINDOWS
+from quanterm.auth.context import LOCAL_USER, owner
 
 
 class TickCandles:
@@ -101,7 +102,7 @@ class LiveSessions:
             if sum(s['active'] for s in self.sessions.values()) >= 4:
                 raise ValueError('four live sessions are already active; stop one first')
             key = uuid4().hex
-            self.sessions[key] = {'id': key, 'items': items, 'active': True, 'heartbeat': monotonic(), 'interval': seconds, 'lookback':lookback}
+            self.sessions[key] = {'id': key, 'items': items, 'active': True, 'heartbeat': monotonic(), 'interval': seconds, 'lookback':lookback, 'owner_id': owner()}
             while len(self.sessions) > 32:
                 old = next(k for k, s in self.sessions.items() if not s['active'])
                 del self.sessions[old]
@@ -111,7 +112,7 @@ class LiveSessions:
     def snapshot(self, key):
         with self.lock:
             session = self.sessions.get(key)
-            if session is None:
+            if session is None or session.get('owner_id', LOCAL_USER) != owner():  # another user's session is not found
                 raise KeyError(key)
             session['heartbeat'] = monotonic()
             streams = []
@@ -139,7 +140,7 @@ class LiveSessions:
 
     def stop(self, key):
         with self.lock:
-            if key not in self.sessions:
+            if key not in self.sessions or self.sessions[key].get('owner_id', LOCAL_USER) != owner():
                 raise KeyError(key)
             self.sessions[key]['active'] = False
         self._checkpoint(key)

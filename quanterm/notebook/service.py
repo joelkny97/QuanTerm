@@ -23,6 +23,7 @@ from typing import Any, Callable, Dict, List, Optional
 from uuid import uuid4
 
 from quanterm.storage.research import _now, _pack, _unpack
+from quanterm.auth.context import carry, owner
 
 from . import secrets
 from .jupyter import JupyterClient, JupyterError, normalize_url
@@ -132,6 +133,9 @@ class NotebookService:
         with store.connect() as db:
             db.execute('CREATE TABLE IF NOT EXISTS notebook_runtimes (id TEXT PRIMARY KEY, kind TEXT NOT NULL, name TEXT NOT NULL, created_at TEXT NOT NULL, body BLOB NOT NULL)')
             db.execute('CREATE TABLE IF NOT EXISTS notebooks (id TEXT PRIMARY KEY, name TEXT NOT NULL, updated_at TEXT NOT NULL, body BLOB NOT NULL)')
+            from quanterm.auth import ownership
+            ownership.ensure(store, db, 'notebook_runtimes')
+            ownership.ensure(store, db, 'notebooks')
 
     # Runtimes ---------------------------------------------------------------------------------------
     def catalog(self) -> Dict[str, Any]:
@@ -139,8 +143,8 @@ class NotebookService:
 
     def _public(self, runtime: Dict[str, Any]) -> Dict[str, Any]:
         out = {key: value for key, value in runtime.items() if key != 'secret'}
-        out['connected'] = runtime['id'] in self._kernels
-        out['environment'] = self._environments.get(runtime['id'])
+        out['connected'] = self._slot(runtime['id']) in self._kernels
+        out['environment'] = self._environments.get(self._slot(runtime['id']))
         return out
 
     def _local_record(self) -> Dict[str, Any]:
@@ -150,14 +154,14 @@ class NotebookService:
         if key == 'local':
             return self._local_record()
         with self.store.connect() as db:
-            row = db.execute('SELECT body FROM notebook_runtimes WHERE id=?', (key,)).fetchone()
+            row = db.execute('SELECT body FROM notebook_runtimes WHERE id=? AND owner_id=?', (key, owner())).fetchone()
         if row is None:
             raise KeyError(key)
         return _unpack(row[0])
 
     def runtimes(self) -> List[Dict[str, Any]]:
         with self.store.connect() as db:
-            rows = [_unpack(row[0]) for row in db.execute('SELECT body FROM notebook_runtimes ORDER BY created_at')]
+            rows = [_unpack(row[0]) for row in db.execute('SELECT body FROM notebook_runtimes WHERE owner_id=? ORDER BY created_at', (owner(),))]
         return [self._public(item) for item in [self._local_record(), *rows]]
 
     def add_runtime(self, payload: Any) -> Dict[str, Any]:
@@ -180,7 +184,7 @@ class NotebookService:
         server = self.client(runtime).info()  # refuse to save a URL/token pair that does not work
         runtime['server_version'] = server.get('version')
         with self.store.connect() as db:
-            db.execute('INSERT INTO notebook_runtimes VALUES (?,?,?,?,?)', (runtime['id'], kind, name, runtime['created_at'], _pack(runtime)))
+            db.execute('INSERT INTO notebook_runtimes (id, kind, name, created_at, body, owner_id) VALUES (?,?,?,?,?,?)', (runtime['id'], kind, name, runtime['created_at'], _pack(runtime), owner()))
         return self._public(runtime)
 
     def update_runtime(self, key: str, payload: Any) -> Dict[str, Any]:
@@ -196,10 +200,10 @@ class NotebookService:
         if payload.get('name'):
             runtime['name'] = str(payload['name']).strip()[:60]
         runtime['server_version'] = self.client(runtime).info().get('version')
-        self._kernels.pop(key, None)
-        self._environments.pop(key, None)
+        self._kernels.pop(self._slot(key), None)
+        self._environments.pop(self._slot(key), None)
         with self.store.connect() as db:
-            db.execute('UPDATE notebook_runtimes SET name=?, body=? WHERE id=?', (runtime['name'], _pack(runtime), key))
+            db.execute('UPDATE notebook_runtimes SET name=?, body=? WHERE id=? AND owner_id=?', (runtime['name'], _pack(runtime), key, owner()))
         return self._public(runtime)
 
     def delete_runtime(self, key: str) -> Dict[str, Any]:
@@ -211,7 +215,7 @@ class NotebookService:
         except (JupyterError, ValueError):
             pass
         with self.store.connect() as db:
-            db.execute('DELETE FROM notebook_runtimes WHERE id=?', (runtime['id'],))
+            db.execute('DELETE FROM notebook_runtimes WHERE id=? AND owner_id=?', (runtime['id'], owner()))
         return {'deleted': key}
 
     def client(self, runtime: Dict[str, Any]) -> JupyterClient:
@@ -219,10 +223,16 @@ class NotebookService:
             return self._clients(runtime)
         if runtime['kind'] == 'local':
             url, token = self.local.address()
-            return JupyterClient(url, token)
+            return JupyterClient(url, token, folder=f'users/{owner()}')  # the local server is shared: each user works in their own folder
         return JupyterClient(runtime['url'], secrets.unseal(runtime.get('secret')))
 
+    @staticmethod
+    def _slot(key: str) -> str:
+        """Kernel registry key: the local runtime is one server shared by every user, so each user gets their own kernel."""
+        return f'{owner()}:{key}' if key == 'local' else key
+
     def _lock_for(self, key: str) -> threading.Lock:
+        key = self._slot(key)
         with self._lock:
             return self._locks.setdefault(key, threading.Lock())
 
@@ -230,11 +240,11 @@ class NotebookService:
         """The runtime's kernel, started (or restarted after the remote end lost it) when needed."""
         runtime = self._runtime(key)
         client = self.client(runtime)
-        kernel_id = self._kernels.get(key)
+        kernel_id = self._kernels.get(self._slot(key))
         if kernel_id and client.kernel(kernel_id):
             return kernel_id
         kernel_id = client.start_kernel()['id']
-        self._kernels[key] = kernel_id
+        self._kernels[self._slot(key)] = kernel_id
         return kernel_id
 
     def connect(self, key: str) -> Dict[str, Any]:
@@ -246,30 +256,30 @@ class NotebookService:
                                           'import json, quanterm_kit\nprint(json.dumps(quanterm_kit.environment()))', timeout=60)
         text = ''.join(output.get('text', '') for output in probe['outputs'] if output.get('output_type') == 'stream')
         try:
-            self._environments[key] = json.loads(text.strip().splitlines()[-1])
+            self._environments[self._slot(key)] = json.loads(text.strip().splitlines()[-1])
         except (ValueError, IndexError):
-            self._environments[key] = {'note': 'could not read the runtime environment'}
+            self._environments[self._slot(key)] = {'note': 'could not read the runtime environment'}
         return self._public(runtime)
 
     def disconnect(self, key: str) -> Dict[str, Any]:
         runtime = self._runtime(key)
-        kernel_id = self._kernels.pop(key, None)
-        self._environments.pop(key, None)
+        kernel_id = self._kernels.pop(self._slot(key), None)
+        self._environments.pop(self._slot(key), None)
         if kernel_id:
             self.client(runtime).shutdown(kernel_id)
         return self._public(runtime)
 
     def interrupt(self, key: str) -> Dict[str, Any]:
-        kernel_id = self._kernels.get(key)
+        kernel_id = self._kernels.get(self._slot(key))
         if kernel_id:
             self.client(self._runtime(key)).interrupt(kernel_id)
         for task in self.tasks.values():
-            if task.get('runtime_id') == key and task['status'] in ('queued', 'running'):
+            if task.get('runtime_id') == key and task.get('owner_id') == owner() and task['status'] in ('queued', 'running'):
                 task['stop'] = True
         return {'interrupted': bool(kernel_id)}
 
     def restart(self, key: str) -> Dict[str, Any]:
-        kernel_id = self._kernels.get(key)
+        kernel_id = self._kernels.get(self._slot(key))
         if not kernel_id:
             return self.connect(key)
         self.client(self._runtime(key)).restart(kernel_id)
@@ -290,12 +300,12 @@ class NotebookService:
     # Notebooks --------------------------------------------------------------------------------------
     def notebooks(self) -> List[Dict[str, Any]]:
         with self.store.connect() as db:
-            rows = [_unpack(row[0]) for row in db.execute('SELECT body FROM notebooks ORDER BY updated_at DESC LIMIT 200')]
+            rows = [_unpack(row[0]) for row in db.execute('SELECT body FROM notebooks WHERE owner_id=? ORDER BY updated_at DESC LIMIT 200', (owner(),))]
         return [{'id': item['id'], 'name': item['name'], 'runtime_id': item.get('runtime_id', 'local'), 'updated_at': item['updated_at'], 'cells': len(item['cells'])} for item in rows]
 
     def notebook(self, key: str) -> Dict[str, Any]:
         with self.store.connect() as db:
-            row = db.execute('SELECT body FROM notebooks WHERE id=?', (key,)).fetchone()
+            row = db.execute('SELECT body FROM notebooks WHERE id=? AND owner_id=?', (key, owner())).fetchone()
         if row is None:
             raise KeyError(key)
         return _unpack(row[0])
@@ -307,9 +317,9 @@ class NotebookService:
             raise ValueError('the notebook is too large to save; clear some outputs')
         with self.store.connect() as db:
             if insert:
-                db.execute('INSERT INTO notebooks VALUES (?,?,?,?)', (notebook['id'], notebook['name'], notebook['updated_at'], packed))
+                db.execute('INSERT INTO notebooks (id, name, updated_at, body, owner_id) VALUES (?,?,?,?,?)', (notebook['id'], notebook['name'], notebook['updated_at'], packed, owner()))
             else:
-                db.execute('UPDATE notebooks SET name=?, updated_at=?, body=? WHERE id=?', (notebook['name'], notebook['updated_at'], packed, notebook['id']))
+                db.execute('UPDATE notebooks SET name=?, updated_at=?, body=? WHERE id=? AND owner_id=?', (notebook['name'], notebook['updated_at'], packed, notebook['id'], owner()))
         return notebook
 
     def create(self, payload: Any) -> Dict[str, Any]:
@@ -352,12 +362,13 @@ class NotebookService:
     def delete(self, key: str) -> Dict[str, Any]:
         self.notebook(key)
         with self.store.connect() as db:
-            db.execute('DELETE FROM notebooks WHERE id=?', (key,))
+            db.execute('DELETE FROM notebooks WHERE id=? AND owner_id=?', (key, owner()))
         return {'deleted': key}
 
     # Background tasks: cell runs, training-set uploads, model imports ------------------------------
     def _task(self, kind: str, runtime_id: str, **fields: Any) -> Dict[str, Any]:
-        task = {'id': uuid4().hex, 'kind': kind, 'runtime_id': runtime_id, 'status': 'queued', 'created_at': _now(), 'finished_at': None, 'error': None, 'stop': False, **fields}
+        task = {'id': uuid4().hex, 'kind': kind, 'runtime_id': runtime_id, 'status': 'queued', 'created_at': _now(), 'finished_at': None, 'error': None, 'stop': False,
+                'owner_id': owner(), **fields}
         with self._lock:
             self.tasks[task['id']] = task
             for old in sorted(self.tasks.values(), key=lambda item: item['created_at'])[:-200]:
@@ -366,7 +377,10 @@ class NotebookService:
         return task
 
     def task(self, key: str) -> Dict[str, Any]:
-        return {k: v for k, v in self.tasks[key].items() if k != 'stop'}
+        task = self.tasks[key]
+        if task.get('owner_id') != owner():
+            raise KeyError(key)
+        return {k: v for k, v in task.items() if k not in ('stop', 'owner_id')}
 
     def _finish(self, task: Dict[str, Any], status: str, error: Optional[str] = None) -> None:
         task['status'], task['finished_at'] = status, _now()
@@ -385,7 +399,7 @@ class NotebookService:
             raise ValueError('save the notebook before running new cells')
         runtime = notebook.get('runtime_id', 'local')
         task = self._task('run', runtime, notebook_id=key, cells=[{'id': cell['id'], 'status': 'queued', 'outputs': [], 'execution_count': None} for cell in plan])
-        self._pool.submit(self._run, task, runtime, plan)
+        self._pool.submit(carry(self._run), task, runtime, plan)
         return self.task(task['id'])
 
     def _run(self, task: Dict[str, Any], runtime_id: str, plan: List[Dict[str, Any]]) -> None:
@@ -414,7 +428,7 @@ class NotebookService:
                 self._finish(task, 'failed' if failed else 'succeeded')
             except Exception as exc:  # network, protocol and runtime errors all end the run with a message
                 if isinstance(exc, JupyterError):
-                    self._kernels.pop(runtime_id, None)
+                    self._kernels.pop(self._slot(runtime_id), None)
                 for cell in task['cells']:
                     if cell['status'] in ('queued', 'running'):
                         cell['status'] = 'skipped'
@@ -441,7 +455,7 @@ class NotebookService:
         request = ml_train.validate_request(payload)
         name = _slug(str(payload.get('set') or request['name']))
         task = self._task('training_set', runtime_id, set=name, rows=None, path=f'{KIT_DIR}/{name}')
-        self._pool.submit(self._send, task, runtime_id, request, name)
+        self._pool.submit(carry(self._send), task, runtime_id, request, name)
         return self.task(task['id'])
 
     def _send(self, task: Dict[str, Any], runtime_id: str, request: Dict[str, Any], name: str) -> None:
@@ -474,7 +488,7 @@ class NotebookService:
             raise ValueError('choose the training set the model was saved into')
         self._runtime(runtime_id)
         task = self._task('import_model', runtime_id, set=name, model_id=None)
-        self._pool.submit(self._import, task, runtime_id, name)
+        self._pool.submit(carry(self._import), task, runtime_id, name)
         return self.task(task['id'])
 
     def _import(self, task: Dict[str, Any], runtime_id: str, name: str) -> None:

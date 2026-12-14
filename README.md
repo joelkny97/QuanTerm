@@ -146,8 +146,9 @@ monitoring, multiple quote feeds, options chains, tick capture, backtests, Highc
 charts and saved books/reports. Start Flask on port 5001 and run `npm ci` followed
 by `npm run dev` inside `frontend` to open port 3000.
 
-Sources are configured in `configs/api_sources.yaml`. Alpha Vantage uses the
-server-side `ALPHAVANTAGE_API_KEY` environment variable. The API automatically
+Data sources (Yahoo Finance, Alpha Vantage, Polygon.io, Tiingo, Twelve Data, Finnhub, EODHD, Cboe, FRED,
+SEC EDGAR, Unusual Whales) are configured in one place, **Settings → Data sources**: keys, which providers
+are on and the default source per kind (see [docs/data-sources.md](docs/data-sources.md)). The API automatically
 creates a compressed-payload SQLite store at `artifacts/quanterm.sqlite3` for
 watchlists, quotes, datasets, reports, simulated execution books and portfolios.
 Core quant functionality remains in the independent Python packages.
