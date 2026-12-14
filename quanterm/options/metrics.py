@@ -12,7 +12,7 @@ Metrics (volatilities as decimals, exposures in dollars):
 - ``delta_exposure``: Σ delta × OI × multiplier × S, the open-interest-weighted dealer delta
   notional under the same convention (put delta is already negative).
 
-Dealer-positioning layer (for gamma-regime strategies; see docs/options-gamma-strategy):
+Dealer-positioning layer (for gamma-regime strategies; see docs/options-and-greeks.md):
 - ``dealer_gamma_exposure``: ``gamma_exposure`` recomputed with an explicit, switchable sign
   convention (default ``long_calls_short_puts``, equal to ``gamma_exposure``). Positive means
   dealers are net long gamma, so hedging dampens moves (mean-reverting, "calm"); negative means

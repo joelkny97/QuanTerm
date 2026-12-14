@@ -38,6 +38,10 @@ From each chain snapshot, `chain_metrics` computes:
 | `put_call_volume`, `put_call_oi` | Put/call ratios on volume and open interest |
 | `gamma_exposure` | Σ gamma × OI × 100 × S² × 1%, calls minus puts (dealer convention) |
 | `delta_exposure` | Open-interest-weighted delta notional |
+| `dealer_gamma_exposure` | `gamma_exposure` under an explicit, switchable sign convention (see below) |
+| `dealer_gamma_norm` | Dealer gamma ÷ gross gamma, in −1..1 — the net gamma tilt, comparable across names and time |
+| `gamma_flip` | Spot level where net dealer gamma crosses zero (the long-/short-gamma boundary) |
+| `spot_vs_flip` | `(S − gamma_flip) / S`; positive = above the flip, in the long-gamma regime |
 | `realized_vol_20`, `iv_rv_spread` | 20-session realized volatility and ATM IV 30 minus it |
 
 Live check: the computed `atm_iv_30` matches Cboe's published IV30 (SPX 14.22% vs 14.23%).
@@ -54,6 +58,48 @@ history itself:
 - **SDK:** `self.ctx.options(symbol, index)`.
 - **API:** `GET /v1/options/<symbol>/metrics` returns the latest values plus the capture history.
 - **Options page:** KPI tiles and a history table.
+
+## Dealer positioning and the gamma regime
+
+`gamma_exposure` (`calls +, puts −`, scaled by OI, the multiplier and S²) is the standard
+SpotGamma/SqueezeMetrics **dealer** gamma exposure. The dealer-positioning metrics make its
+sign convention explicit and add a regime read:
+
+- **Convention.** `chain_metrics(..., convention=...)` selects the per-right sign. The default
+  `long_calls_short_puts` matches `gamma_exposure`; `short_calls_long_puts` is its mirror. Under
+  the default, **positive `dealer_gamma_exposure` means dealers are net long gamma**: their
+  hedging sells rallies and buys dips, so moves are *dampened* (mean-reverting, "calm").
+  **Negative means dealers are net short gamma**: hedging buys rallies and sells dips, so moves
+  are *amplified* — the "market-maker momentum"/squeeze regime.
+- **`gamma_flip`.** Net dealer gamma is recomputed with Black–Scholes across a grid of
+  hypothetical spot levels (±15%, 41 steps by default) and the zero-crossing nearest spot is the
+  flip. Above it the book is long gamma; below it, short gamma. `spot_vs_flip` normalizes the
+  distance. A perfectly balanced book has no flip (`None`).
+- **`dealer_gamma_norm`.** Raw dollar GEX is not comparable across names; dividing by gross gamma
+  gives a bounded tilt (−1..1) suitable for ranking or z-scoring.
+
+### Gamma-regime mean reversion (avoiding market-maker momentum)
+
+These metrics drive a rules-builder (`pipeline`) strategy that fades pullbacks **only** when
+dealers are long gamma, and stands aside in the short-gamma momentum regime:
+
+```json
+{"blocks": [
+  {"id": "gex",     "op": "options_metric", "params": {"metric": "dealer_gamma_norm"}},
+  {"id": "flip",    "op": "options_metric", "params": {"metric": "spot_vs_flip"}},
+  {"id": "calm",    "op": "gt", "input": "gex",  "params": {"value": 0.0}},
+  {"id": "above",   "op": "gt", "input": "flip", "params": {"value": 0.0}},
+  {"id": "regime",  "op": "all", "params": {"inputs": ["calm", "above"]}},
+  {"id": "z",       "op": "zscore", "input": "close", "params": {"window": 20}},
+  {"id": "dip",     "op": "lt", "input": "z", "params": {"value": -1.0}},
+  {"id": "entry",   "op": "all", "params": {"inputs": ["regime", "dip"]}},
+  {"id": "rebound", "op": "gt", "input": "z", "params": {"value": 0.0}}
+],
+ "signal": {"entry": "entry", "exit": "rebound", "mode": "event"}}
+```
+
+Because option history only starts when capture starts, backtest samples are short — validate
+the mechanism on liquid underlyings (`_SPX`, `QQQ`) and run it forward on paper in parallel.
 
 ## Portfolio greeks (Portfolio › Greeks)
 
