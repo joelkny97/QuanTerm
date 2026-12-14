@@ -7,7 +7,7 @@ from datetime import date, timedelta
 import pytest
 
 from quanterm.options.greeks import bsm, implied_vol
-from quanterm.options.metrics import chain_metrics
+from quanterm.options.metrics import DEALER_CONVENTIONS, _net_dealer_gamma, chain_metrics
 
 TODAY = date(2026, 1, 2)
 
@@ -53,6 +53,34 @@ def test_flat_surface_metrics() -> None:
     assert metrics['skew_25d'] == pytest.approx(0, abs=1e-12)
     assert metrics['put_call_volume'] == pytest.approx(0.5) and metrics['put_call_oi'] == pytest.approx(1.0)
     assert metrics['gamma_exposure'] == pytest.approx(0, abs=1e-6), 'equal call and put open interest cancel under the sign convention'
+
+
+def test_dealer_gamma_matches_legacy_and_flips_with_convention() -> None:
+    rows = chain(100, {30: 0.2, 90: 0.2})
+    metrics = chain_metrics(rows, 100, today=TODAY)
+    # Default convention equals the legacy field; balanced OI nets to zero gamma tilt and no flip.
+    assert metrics['dealer_gamma_exposure'] == pytest.approx(metrics['gamma_exposure'])
+    assert metrics['dealer_gamma_norm'] == pytest.approx(0.0, abs=1e-9)
+    assert metrics['gamma_flip'] is None and metrics['spot_vs_flip'] is None
+    mirror = chain_metrics(rows, 100, today=TODAY, convention='short_calls_long_puts')
+    assert mirror['dealer_gamma_exposure'] == pytest.approx(-metrics['dealer_gamma_exposure'])
+
+
+def test_gamma_flip_found_when_calls_and_puts_dominate_opposite_wings() -> None:
+    expiry = (TODAY + timedelta(days=30)).isoformat()
+    rows = []
+    for strike in range(70, 131, 5):
+        for right in ('call', 'put'):
+            # Puts stacked below spot, calls above: dealers short gamma below the flip, long above it.
+            oi = (300.0 if right == 'put' else 20.0) if strike < 100 else (300.0 if right == 'call' else 20.0)
+            rows.append({'expiration': expiry, 'option_type': right, 'strike': float(strike), 'iv': 0.25, 'open_interest': oi, 'volume': 1.0})
+    metrics = chain_metrics(rows, 100, today=TODAY)
+    assert metrics['gamma_flip'] is not None and 85 < metrics['gamma_flip'] < 115, 'flip sits inside the scanned band'
+    assert -1.0 <= metrics['dealer_gamma_norm'] <= 1.0
+    assert metrics['spot_vs_flip'] == pytest.approx((100 - metrics['gamma_flip']) / 100)
+    # Below the flip dealers are net short gamma (the regime to avoid); above it, net long.
+    assert _net_dealer_gamma(rows, metrics['gamma_flip'] - 5, TODAY, 0.04, DEALER_CONVENTIONS['long_calls_short_puts']) < 0
+    assert _net_dealer_gamma(rows, metrics['gamma_flip'] + 5, TODAY, 0.04, DEALER_CONVENTIONS['long_calls_short_puts']) > 0
 
 
 def test_term_structure_skew_and_interpolation() -> None:

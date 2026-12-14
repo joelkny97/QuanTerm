@@ -30,6 +30,7 @@ export function LedgerPanel({ sheetId, code, onApplied }: { sheetId: string; cod
   const [down, setDown] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [rule, setRule] = useState({ pattern: '', category: 'groceries' });
+  const [modelReads, setModelReads] = useState(false);  // the optional local-model fallback for hard PDFs
 
   const labels = useMemo(() => Object.fromEntries(categories.map(c => [c.key, c.label])), [categories]);
   const accounts = useMemo(() => Object.fromEntries((summary?.accounts ?? []).map(a => [a.id, a.name])), [summary]);
@@ -52,7 +53,7 @@ export function LedgerPanel({ sheetId, code, onApplied }: { sheetId: string; cod
     }
   }, [sheetId]);
 
-  useEffect(() => { ledger<{ categories: Category[] }>('/api/ledger/v1/ledger/catalog').then(found => setCategories(found.categories)).catch(() => setDown(true)); }, []);
+  useEffect(() => { ledger<{ categories: Category[]; llm?: boolean }>('/api/ledger/v1/ledger/catalog').then(found => { setCategories(found.categories); setModelReads(!!found.llm); }).catch(() => setDown(true)); }, []);
   useEffect(() => { void load(); }, [load]);
   useEffect(() => { if (!down) void loadTransactions().catch(() => undefined); }, [loadTransactions, down, documents]);
 
@@ -97,13 +98,13 @@ export function LedgerPanel({ sheetId, code, onApplied }: { sheetId: string; cod
 
   return <div className="ledger">
     {error && <ErrorBanner title="Import problem" onDismiss={() => setError('')}>{error}</ErrorBanner>}
-    <Panel title="Import statements and exports" subtitle="Bank and credit card statements, transaction exports, P&L reports and brokerage positions: CSV, Excel (.xlsx) or OFX/QFX">
+    <Panel title="Import statements and exports" subtitle="Bank and credit card statements, transaction exports, P&L reports and brokerage positions: CSV, Excel (.xlsx), PDF or OFX/QFX">
       <label className={`dropzone ${dragging ? 'over' : ''}`} onDragOver={(event: DragEvent) => { event.preventDefault(); setDragging(true); }} onDragLeave={() => setDragging(false)}
         onDrop={(event: DragEvent) => { event.preventDefault(); setDragging(false); upload(event.dataTransfer.files); }}>
-        <input type="file" multiple accept=".csv,.tsv,.txt,.xlsx,.xlsm,.ofx,.qfx" aria-label="Statement files" disabled={!!busy}
+        <input type="file" multiple accept=".csv,.tsv,.txt,.xlsx,.xlsm,.pdf,.ofx,.qfx" aria-label="Statement files" disabled={!!busy}
           onChange={(event: ChangeEvent<HTMLInputElement>) => { if (event.target.files) upload(event.target.files); event.target.value = ''; }} />
         <strong>{busy.startsWith('Reading') ? busy : 'Drop files here or choose files'}</strong>
-        <small>Read on this machine by rules, never by an AI model. Files are discarded after reading; only the transactions and figures are kept.</small>
+        <small>Read on this machine by rules{modelReads ? ', with a local model as a fallback for PDFs the rules cannot read' : ', never by an AI model'}. Files are discarded after reading; only the transactions and figures are kept.</small>
       </label>
       {uploads.length > 0 && <ul className="upload-results" role="status">{uploads.map(result => <li key={result.filename} className={result.ok ? 'ok' : 'bad'}>
         <strong>{result.filename}</strong>

@@ -10,7 +10,7 @@ import hashlib
 from decimal import Decimal
 from typing import Any, Dict, List, Optional, Protocol
 
-from . import categorize, detect, infer, readers
+from . import categorize, detect, infer, interpret, readers
 from .normalize import plain
 from .store import LedgerStore, now
 
@@ -57,17 +57,17 @@ def from_statement(statement: readers.Statement, filename: str) -> List[detect.P
 
 
 class LedgerService:
-    def __init__(self, store: Optional[LedgerStore] = None) -> None:
+    def __init__(self, store: Optional[LedgerStore] = None, *, interpreter: Optional[interpret.Model] = None) -> None:
         self.store = store or LedgerStore()
+        # Optional last-resort reader for PDFs the rules cannot parse: a callable prompt → text (a local model).
+        self.interpreter = interpreter
 
     # Ingestion -----------------------------------------------------------------------------------
     def ingest(self, sheet_id: str, filename: str, data: bytes, *, currency: str = 'USD') -> Dict[str, Any]:
         """Parse one file, store its transactions and propose balance-sheet changes. The file itself is not kept."""
         filename = (filename or 'upload').replace('\\', '/').split('/')[-1][:120]
-        if filename.lower().endswith('.pdf') or data[:5] == b'%PDF-':
-            raise ValueError(f'{filename}: PDF statements are not supported. Download the statement as CSV, Excel or OFX/QFX from your bank instead')
         if not filename.lower().endswith(readers.EXTENSIONS):
-            raise ValueError(f'{filename}: use CSV, TSV, Excel (.xlsx) or OFX/QFX')
+            raise ValueError(f'{filename}: use CSV, TSV, Excel (.xlsx), PDF or OFX/QFX')
         sha = hashlib.sha256(data).hexdigest()
         earlier = self.store.find_document(sheet_id, sha)
         if earlier:
@@ -82,7 +82,13 @@ class LedgerService:
                 parsed.append(detect.classify(table, filename))
             except ValueError as exc:
                 errors.append(str(exc))
+        if not parsed and content.get('text') and self.interpreter is not None:
+            # The rules recognised nothing in the PDF's text; let the local model infer the transactions.
+            parsed += interpret.interpret_statement(content['text'], self.interpreter, filename=filename, currency=currency)
         if not parsed:
+            if content.get('text') is not None and self.interpreter is None:
+                raise ValueError(errors[0] if errors else f'{filename}: no transactions recognised. Start the ledger service with '
+                                 'QUANTERM_LEDGER_LLM=1 to let a local model read statements the rules cannot, or export the statement as CSV, Excel or OFX/QFX.')
             raise ValueError(errors[0] if errors else f'{filename}: nothing to import')
         document = self.store.add_document(sheet_id, filename, sha, {'parts': [], 'errors': errors})
         rules = self.store.rules(sheet_id)
