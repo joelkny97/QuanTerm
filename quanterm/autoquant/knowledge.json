@@ -1,0 +1,152 @@
+{
+  "version": 1,
+  "about": "AutoQuant rules and instruction mappings. Each entry is embedded into the assistant's vector index (kind autoquant_knowledge) and retrieved, within the context budget, for the agents named in its stages. Each rule's probe and each mapping's examples are evaluation cases (python -m quanterm.autoquant.evals). Text may use {config_field} placeholders, filled from the AutoQuantConfig defaults. Add an entry here to teach the workflow; run the evals, then POST /v1/autoquant/knowledge/sync (or let the next model-using run sync it).",
+  "rules": [
+    {
+      "id": "numbers_from_code",
+      "stages": ["feature_scout", "hypothesis", "solver_author", "explainer"],
+      "title": "Every number comes from code",
+      "text": "Agents choose and explain; they never compute. Indicators, statistics, backtests, optimization and sizing are all computed by QuanTerm's deterministic code. A reply that invents, rounds or estimates a number is rejected and the deterministic rule is used instead.",
+      "probe": "can the agent estimate or round a number"
+    },
+    {
+      "id": "allowlists_only",
+      "stages": ["feature_scout", "hypothesis", "solver_author"],
+      "title": "Choose only from what is offered",
+      "text": "Pick only names, ids or values that appear in the context (palette, candidates, allowed). Anything else fails validation and the run falls back to its deterministic rule, so an off-list choice never changes the outcome.",
+      "probe": "choose a value that is not in the allowed list"
+    },
+    {
+      "id": "fresh_data",
+      "stages": ["feature_scout", "hypothesis", "explainer"],
+      "title": "Never use stale data",
+      "text": "History the cache served because the provider failed, or whose last bar is more than {data_max_lag_sessions} sessions before as_of, is fetched again with the cache bypassed. A symbol still behind after that fails the data stage unless the run allows stale data. Runs as of today capture options chains and fetch news before features read them; runs as of a past date never do, because today's snapshot would be look-ahead.",
+      "probe": "stale cached data provider down refetch fresh"
+    },
+    {
+      "id": "point_in_time",
+      "stages": ["feature_scout", "hypothesis", "solver_author", "explainer"],
+      "title": "Learn in-sample, judge out-of-sample",
+      "text": "Statistics, feature screening and the solver see only the first {in_sample_fraction} of each symbol's history. The backtest gate judges the tuned rule on the remaining out-of-sample window, which nothing upstream has seen.",
+      "probe": "in-sample out-of-sample split look-ahead"
+    },
+    {
+      "id": "fewer_trials",
+      "stages": ["feature_scout", "solver_author"],
+      "title": "Every trial raises the bar",
+      "text": "Each feature tried and each solver evaluation counts as a trial in the deflated Sharpe ratio. Testing fewer, better-motivated features or a coarser search keeps the evidence bar lower; a long fishing expedition makes even a real signal fail the gate.",
+      "probe": "how many features to test trials deflated sharpe"
+    },
+    {
+      "id": "feature_screen",
+      "stages": ["feature_scout", "hypothesis"],
+      "title": "How features are screened",
+      "text": "A feature survives when its Spearman information coefficient against the {feature_horizon}-session forward return has |t| of at least {feature_min_t} on the effective (non-overlapping) sample, it covers 80% of in-sample rows, and it is not more than 0.9 correlated with a stronger survivor. At most {feature_max_selected} survive.",
+      "probe": "information coefficient t-stat screening threshold"
+    },
+    {
+      "id": "live_families",
+      "stages": ["feature_scout"],
+      "title": "Options and social features need captured history",
+      "text": "Options (gamma, skew, IV-RV) and social (sentiment, buzz) features read stored snapshots. Their history is only as long as the captures, so on a long backtest they are often too short to pass the screen; pair them with technical features unless the request is specifically about them.",
+      "probe": "options gamma social sentiment history too short"
+    },
+    {
+      "id": "direction_from_ic",
+      "stages": ["hypothesis"],
+      "title": "Direction follows the evidence",
+      "text": "A negative in-sample IC means fade the feature (contrarian, mean reversion); a positive IC means follow it (trend). Prefer the candidate whose direction matches the style the statistical gate found (mean_reversion or trending) and that makes economic sense, over the one with the largest t.",
+      "probe": "contrarian or trend direction negative IC"
+    },
+    {
+      "id": "solver_search",
+      "stages": ["solver_author"],
+      "title": "Coarse, bounded searches",
+      "text": "Grid search is the default and the most robust. Use random search for wide ranges and scipy only for a smooth objective with few variables. The budget is {max_evaluations} evaluations; every evaluation is a trial. Prefer plateaus to knife-edge optima.",
+      "probe": "grid random or scipy search method"
+    },
+    {
+      "id": "solver_objective",
+      "stages": ["solver_author"],
+      "title": "Objective and weighting",
+      "text": "Objective: sharpe by default, sortino when the request cares about downside risk, calmar when it cares about drawdowns. Weighting: equal for a single symbol, min_variance for several symbols with a stable covariance, inverse_vol when histories are short or covariance is unstable.",
+      "probe": "objective sortino calmar weighting min variance"
+    },
+    {
+      "id": "backtest_gate",
+      "stages": ["hypothesis", "explainer"],
+      "title": "What the backtest gate requires",
+      "text": "Out-of-sample Sharpe of at least {gate_min_oos_sharpe}, at least {gate_min_oos_trades} out-of-sample trades, a positive Sharpe at twice the costs ({commission_bps} bps commission plus {slippage_bps} bps slippage, doubled), a stable parameter neighbourhood, and a deflated Sharpe probability of at least {gate_min_dsr} after counting every trial.",
+      "probe": "backtest gate thresholds out of sample sharpe trades costs"
+    },
+    {
+      "id": "shadow_first",
+      "stages": ["explainer"],
+      "title": "Shadow first, one promotion step at a time",
+      "text": "A passing run records a candidate in shadow mode unless the deployment allows paper. Promotion goes shadow, paper, candidate, live eligible, one step at a time, by a person; live eligible is only a label because QuanTerm places no orders. Explanations are research, not investment advice.",
+      "probe": "promotion paper live eligible shadow mode"
+    }
+  ],
+  "mappings": [
+    {
+      "id": "mean_reversion",
+      "keywords": ["mean reversion", "mean-reversion", "reversion", "revert", "reversal", "oversold", "overbought", "fade", "pullback", "stretched"],
+      "families": ["technical"],
+      "presets": ["zscore_20", "rsi_14", "pctb_20", "breakout_55"],
+      "direction": "contrarian",
+      "objective": "sharpe",
+      "text": "Mean-reversion requests test stretch measures (z-score, RSI, %B, distance from the high) and expect a negative IC: fade extremes.",
+      "examples": ["mean reversion in megacap tech", "fade overbought semiconductors", "buy oversold pullbacks in staples"]
+    },
+    {
+      "id": "momentum",
+      "keywords": ["momentum", "trend", "breakout", "continuation", "relative strength", "winners"],
+      "families": ["technical"],
+      "presets": ["momentum_20", "momentum_60", "breakout_55"],
+      "direction": "trend",
+      "objective": "sharpe",
+      "text": "Momentum and trend requests test past returns and breakouts and expect a positive IC: follow the move.",
+      "examples": ["momentum in semiconductors", "trend following on index ETFs", "breakout continuation in energy"]
+    },
+    {
+      "id": "volatility_regime",
+      "keywords": ["volatility", "vol regime", "calm", "turbulent", "risk-off", "drawdown"],
+      "families": ["technical", "options"],
+      "presets": ["volatility_20", "iv_rv_spread"],
+      "direction": null,
+      "objective": "calmar",
+      "text": "Volatility-regime requests test realized volatility and the implied-minus-realized spread; drawdown-sensitive, so calmar is the natural objective.",
+      "examples": ["volatility regime timing in SPY", "reduce drawdown in turbulent markets"]
+    },
+    {
+      "id": "dealer_gamma",
+      "keywords": ["gamma", "dealer", "market maker", "market-maker", "pinning", "gamma flip", "options flow", "skew", "implied vol"],
+      "families": ["options", "technical"],
+      "presets": ["dealer_gamma_norm", "spot_vs_flip", "skew_25d", "iv_rv_spread", "zscore_20"],
+      "direction": null,
+      "objective": "sharpe",
+      "text": "Dealer-gamma requests test the gamma tilt and the distance to the gamma flip: positive dealer gamma tends to damp moves (fade), negative gamma tends to amplify them (avoid fading). Pair with a technical stretch measure.",
+      "examples": ["dealer gamma regime reversion", "avoid market maker momentum with the gamma flip", "options skew signal in megacaps"]
+    },
+    {
+      "id": "value_quality",
+      "keywords": ["value", "cheap", "valuation", "earnings yield", "free cash flow", "quality", "profitability", "margin", "roe", "growth", "fundamental"],
+      "families": ["fundamental"],
+      "presets": ["earnings_yield", "fcf_yield", "roe", "gross_margin", "revenue_growth_yoy"],
+      "direction": "trend",
+      "objective": "sharpe",
+      "text": "Value, quality and growth requests test point-in-time fundamentals from SEC filings; these move slowly, so expect few trades and use a long history.",
+      "examples": ["value and quality in industrials", "cheap stocks with high free cash flow", "revenue growth leaders"]
+    },
+    {
+      "id": "sentiment",
+      "keywords": ["sentiment", "news", "social", "buzz", "hype", "reddit", "mentions", "bullish", "bearish"],
+      "families": ["social", "technical"],
+      "presets": ["sentiment", "buzz", "bullish_share", "momentum_20"],
+      "direction": null,
+      "objective": "sharpe",
+      "text": "Sentiment requests test news and social sentiment, buzz and the bullish share; their history is only as long as the captured feed, so pair them with a technical feature.",
+      "examples": ["news sentiment in megacap tech", "social buzz spikes in meme stocks"]
+    }
+  ]
+}

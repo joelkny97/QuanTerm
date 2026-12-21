@@ -103,6 +103,8 @@ def create_app(job_service: Optional[JobQueue] = None, market_data: Optional[Yah
     app.register_blueprint(source_routes(database))
     app.register_blueprint(notebook_routes(database))
     app.register_blueprint(connector_routes(database))
+    from services.autoquant import autoquant_routes
+    app.register_blueprint(autoquant_routes(database))
     app.extensions["research_jobs"] = jobs
     app.register_blueprint(object_routes(database, jobs, app.extensions["paper_jobs"]))
     data_service = market_data

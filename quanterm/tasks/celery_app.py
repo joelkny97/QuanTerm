@@ -1,6 +1,7 @@
 """Celery application for QuanTerm workers.
 
 Run a worker:   celery -A quanterm.tasks.celery_app worker -Q backtest,research,data -c 2
+AutoQuant runs: celery -A quanterm.tasks.celery_app worker -Q autoquant -c 1 -n autoquant@%h
 Run the beat:   celery -A quanterm.tasks.celery_app beat
 """
 from __future__ import annotations
@@ -16,7 +17,7 @@ from .worker import execute, worker_store
 
 load_dotenv()  # repo-root .env for local dev; Docker sets credentials via compose.yaml instead
 
-QUEUES = ('backtest', 'research', 'data', 'ml')
+QUEUES = ('backtest', 'research', 'data', 'ml', 'autoquant')
 
 
 def broker_url() -> str:
@@ -41,7 +42,11 @@ def create_celery(broker: Optional[str] = None) -> Celery:
                        # (cached history, one signal per session) and keeps latency low after each close.
                        'evaluate-live-signals': {'task': 'quanterm.evaluate_signals', 'schedule': float(os.environ.get('QUANTERM_SIGNAL_EVERY', 300))},
                        'capture-options-metrics': {'task': 'quanterm.capture_options', 'schedule': 1800.0},
-                       'capture-news': {'task': 'quanterm.capture_news', 'schedule': 1800.0}},
+                       'capture-news': {'task': 'quanterm.capture_news', 'schedule': 1800.0},
+                       # Runs on the autoquant queue: only that worker mounts the AutoQuant artifact volume.
+                       'prune-autoquant-artifacts': {'task': 'quanterm.prune_autoquant', 'schedule': 24 * 3600, 'options': {'queue': 'autoquant'}},
+                       # Submits due AutoQuant sweeps as their owners (quota and cancel keys apply); the runs go to the autoquant queue.
+                       'autoquant-sweeps': {'task': 'quanterm.autoquant_sweeps', 'schedule': float(os.environ.get('QUANTERM_AUTOQUANT_SWEEP_EVERY', 900))}},
     )
     publisher = EventPublisher(url)
 
@@ -68,6 +73,21 @@ def create_celery(broker: Optional[str] = None) -> Celery:
         from quanterm.news.service import NewsService
         from quanterm.tasks.worker import worker_store
         return NewsService(worker_store()).capture_due()
+
+    @app.task(name='quanterm.prune_autoquant')
+    def prune_autoquant() -> int:
+        from quanterm.autoquant.artifacts import prune
+        return prune(keep_days=float(os.environ.get('QUANTERM_AUTOQUANT_KEEP_DAYS', 30)))
+
+    @app.task(name='quanterm.autoquant_sweeps')
+    def autoquant_sweeps() -> int:
+        from quanterm.autoquant.control import submit_run
+        from quanterm.autoquant.schedules import SweepStore
+        from quanterm.tasks.worker import worker_store
+        from services.api.jobs import CeleryJobs
+        store = worker_store()
+        queue = CeleryJobs(store, 'autoquant', celery=app)
+        return len(SweepStore(store).run_due(lambda body: submit_run(queue, store, body)))
 
     @app.task(name='quanterm.prune_jobs')
     def prune_jobs() -> int:

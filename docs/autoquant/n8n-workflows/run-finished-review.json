@@ -1,0 +1,80 @@
+{
+  "name": "AutoQuant · run finished → review",
+  "nodes": [
+    {
+      "parameters": { "httpMethod": "POST", "path": "autoquant-run-finished", "responseMode": "onReceived", "options": { "rawBody": true } },
+      "id": "6c1e8d66-2b02-4e7d-8a00-000000000001",
+      "name": "AutoQuant webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [0, 0],
+      "webhookId": "autoquant-run-finished"
+    },
+    {
+      "parameters": {
+        "action": "hmac",
+        "type": "SHA256",
+        "binaryData": false,
+        "value": "={{ JSON.stringify($json.body) }}",
+        "dataPropertyName": "expected_signature",
+        "secret": "={{ $env.QUANTERM_AUTOQUANT_WEBHOOK_SECRET }}"
+      },
+      "id": "6c1e8d66-2b02-4e7d-8a00-000000000002",
+      "name": "Compute signature",
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 1,
+      "position": [240, 0]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "typeValidation": "strict" },
+          "conditions": [
+            { "leftValue": "={{ 'sha256=' + $json.expected_signature }}", "rightValue": "={{ $json.headers['x-autoquant-signature'] }}", "operator": { "type": "string", "operation": "equals" } },
+            { "leftValue": "={{ $json.body.status }}", "rightValue": "passed", "operator": { "type": "string", "operation": "equals" } }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "6c1e8d66-2b02-4e7d-8a00-000000000003",
+      "name": "Signed and passed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [480, 0]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": { "__rl": true, "value": "#quant-research", "mode": "name" },
+        "text": "={{ '*AutoQuant candidate ready for review*\\n' + $json.body.request + '\\nFeature: ' + $json.body.candidate.feature + ' · out-of-sample Sharpe ' + $json.body.candidate.oos_sharpe.toFixed(2) + ' · deflated Sharpe ' + $json.body.candidate.deflated_sharpe.toFixed(3) + '\\nCandidate ' + $json.body.candidate.id + ' is in *' + $json.body.candidate.mode + '* mode. Promote it with the approval form.' }}",
+        "otherOptions": {}
+      },
+      "id": "6c1e8d66-2b02-4e7d-8a00-000000000004",
+      "name": "Tell the research channel",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [720, -80],
+      "credentials": { "slackApi": { "id": "REPLACE_ME", "name": "Slack" } }
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": { "__rl": true, "value": "#quant-research-alerts", "mode": "name" },
+        "text": "={{ 'AutoQuant run ' + $json.body.run_id + ': ' + $json.body.status + ' — ' + $json.body.summary }}",
+        "otherOptions": {}
+      },
+      "id": "6c1e8d66-2b02-4e7d-8a00-000000000005",
+      "name": "Log rejections and errors",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [720, 100],
+      "credentials": { "slackApi": { "id": "REPLACE_ME", "name": "Slack" } }
+    }
+  ],
+  "connections": {
+    "AutoQuant webhook": { "main": [ [ { "node": "Compute signature", "type": "main", "index": 0 } ] ] },
+    "Compute signature": { "main": [ [ { "node": "Signed and passed?", "type": "main", "index": 0 } ] ] },
+    "Signed and passed?": { "main": [ [ { "node": "Tell the research channel", "type": "main", "index": 0 } ], [ { "node": "Log rejections and errors", "type": "main", "index": 0 } ] ] }
+  },
+  "settings": { "executionOrder": "v1" }
+}

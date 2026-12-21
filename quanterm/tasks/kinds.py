@@ -152,8 +152,18 @@ LLM_INGEST = JobKind(name='llm_ingest', queue='data', encode=lambda rows, reques
                      run=_llm_ingest_run, complete=lambda store, key, result: _results(store).save(key, 'llm_ingest', result),
                      load=lambda store, key: _results(store).get(key))
 
+def _autoquant_run(params: Dict[str, Any], progress: Progress, store: Any = None) -> Dict[str, Any]:
+    from quanterm.autoquant.service import AutoQuantService
+    return AutoQuantService().run(params, progress, store)
+
+
+AUTOQUANT = JobKind(name='autoquant', queue='autoquant', encode=lambda rows, request: {'request': request},
+                    describe=lambda request: {'symbol': ','.join(request['universe'])[:60] or 'universe', 'strategy': f"autoquant:{request['request']}"[:80]},
+                    run=_autoquant_run, complete=lambda store, key, result: _results(store).save(key, 'autoquant', result),
+                    load=lambda store, key: _results(store).get(key))
+
 KINDS: Dict[str, JobKind] = {kind.name: kind for kind in (RESEARCH, PAPER, _lab('research_eval'), _lab('research_stats'), _lab('research_custom'), ML_TRAIN, FORECAST, PORTFOLIO,
-                                                          UNIVERSE_BUILD, LLM_INGEST)}
+                                                          UNIVERSE_BUILD, LLM_INGEST, AUTOQUANT)}
 
 SAFE_ERRORS = (ValueError, KeyError, TypeError, OverflowError)
 

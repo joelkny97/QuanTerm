@@ -1,0 +1,37 @@
+{
+  "name": "AutoQuant · nightly research sweep",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": { "interval": [ { "field": "cronExpression", "expression": "30 22 * * 1-5" } ] }
+      },
+      "id": "5b0d7c55-1a01-4d6c-9f00-000000000001",
+      "name": "After the close (Mon–Fri 22:30 UTC)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [0, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.QUANTERM_API_URL }}/v1/autoquant/runs",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\n  \"request\": \"Mean reversion in mega-cap tech after the close\",\n  \"universe\": [\"AAPL\", \"MSFT\", \"NVDA\", \"GOOGL\", \"AMZN\"],\n  \"config\": { \"feature_universes\": [\"technical\", \"options\"], \"feature_min_t\": 1.5, \"mode\": \"shadow\" }\n}",
+        "options": { "timeout": 15000 }
+      },
+      "id": "5b0d7c55-1a01-4d6c-9f00-000000000002",
+      "name": "Submit AutoQuant run",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [260, 0],
+      "credentials": { "httpHeaderAuth": { "id": "REPLACE_ME", "name": "QuanTerm session (Authorization: Bearer …)" } }
+    }
+  ],
+  "connections": {
+    "After the close (Mon–Fri 22:30 UTC)": { "main": [ [ { "node": "Submit AutoQuant run", "type": "main", "index": 0 } ] ] }
+  },
+  "settings": { "executionOrder": "v1" }
+}

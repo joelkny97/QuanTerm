@@ -226,6 +226,10 @@ class NotebookService:
             return JupyterClient(url, token, folder=f'users/{owner()}')  # the local server is shared: each user works in their own folder
         return JupyterClient(runtime['url'], secrets.unseal(runtime.get('secret')))
 
+    def client_for(self, key: str) -> JupyterClient:
+        """A client for one of the current user's runtimes by id ('local' or a saved runtime); KeyError if not theirs."""
+        return self.client(self._runtime(key))
+
     @staticmethod
     def _slot(key: str) -> str:
         """Kernel registry key: the local runtime is one server shared by every user, so each user gets their own kernel."""

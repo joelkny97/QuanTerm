@@ -55,6 +55,20 @@ class VectorIndex:
                 return int(db.execute('SELECT COUNT(*) FROM llm_embeddings').fetchone()[0])
             return int(db.execute('SELECT COUNT(*) FROM llm_embeddings WHERE model=?', (self.model,)).fetchone()[0])
 
+    def ids(self, kind: str) -> List[str]:
+        """Ids stored for this model under one kind (no vectors are read)."""
+        with self.store.connect() as db:
+            return [row[0] for row in db.execute('SELECT id FROM llm_embeddings WHERE model=? AND kind=?', (self.model, kind)).fetchall()]
+
+    def delete(self, ids: Iterable[str]) -> int:
+        """Remove rows by id for this model; returns rows removed."""
+        removed = 0
+        with self.store.connect() as db:
+            for key in ids:
+                cursor = db.execute('DELETE FROM llm_embeddings WHERE id=? AND model=?', (key, self.model))
+                removed += max(0, cursor.rowcount or 0)
+        return removed
+
     def _load(self, kind: Optional[str]) -> List[Dict[str, Any]]:
         query = 'SELECT id, kind, ref, text, vec, meta FROM llm_embeddings WHERE model=? AND dim=?'
         params: List[Any] = [self.model, self.dim]

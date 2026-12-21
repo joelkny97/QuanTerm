@@ -106,6 +106,14 @@ services:
     volumes: [model-artifacts:/app/artifacts/models]
     depends_on: *api-deps
     restart: unless-stopped
+  worker-autoquant:
+    # AutoQuant research-automation runs (docs/autoquant/). One run at a time: runs are long and few.
+    build: *api-build
+    environment: *api-env
+    command: ["celery", "-A", "quanterm.tasks.celery_app", "worker", "-Q", "autoquant", "-c", "1", "--loglevel", "INFO", "-n", "autoquant@%h"]
+    volumes: [autoquant-artifacts:/app/artifacts/autoquant]  # run artifacts (data by handle); pruned daily
+    depends_on: *api-deps
+    restart: unless-stopped
   beat:
     build: *api-build
     environment: *api-env
@@ -329,6 +337,7 @@ volumes:
   postgres-data:
   neo4j-data:
   model-artifacts:
+  autoquant-artifacts:
   langfuse-postgres:
   langfuse-clickhouse:
   langfuse-clickhouse-logs:

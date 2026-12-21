@@ -1,0 +1,48 @@
+{
+  "name": "AutoQuant · human approval form (promote one step)",
+  "nodes": [
+    {
+      "parameters": {
+        "formTitle": "Promote an AutoQuant candidate",
+        "formDescription": "One step at a time: shadow → paper → candidate → live_eligible. QuanTerm records you as the approver. Candidate and live-eligible need a written justification (20+ characters).",
+        "formFields": {
+          "values": [
+            { "fieldLabel": "Candidate id", "requiredField": true },
+            { "fieldLabel": "Promote to", "fieldType": "dropdown", "fieldOptions": { "values": [ { "option": "paper" }, { "option": "candidate" }, { "option": "live_eligible" }, { "option": "retired" } ] }, "requiredField": true },
+            { "fieldLabel": "Justification", "fieldType": "textarea" },
+            { "fieldLabel": "I reviewed the run record and approve this step", "fieldType": "dropdown", "fieldOptions": { "values": [ { "option": "yes" } ] }, "requiredField": true }
+          ]
+        },
+        "options": {}
+      },
+      "id": "7d2f9e77-3c03-4f8e-9b00-000000000001",
+      "name": "Approval form",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.2,
+      "position": [0, 0],
+      "webhookId": "autoquant-approval-form"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.QUANTERM_API_URL + '/v1/autoquant/candidates/' + $json['Candidate id'] + '/promote' }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ to: $json['Promote to'], note: $json['Justification'] || '', confirm: $json['I reviewed the run record and approve this step'] === 'yes' }) }}",
+        "options": { "timeout": 30000 }
+      },
+      "id": "7d2f9e77-3c03-4f8e-9b00-000000000002",
+      "name": "Promote in QuanTerm",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [260, 0],
+      "credentials": { "httpHeaderAuth": { "id": "REPLACE_ME", "name": "QuanTerm session (Authorization: Bearer …)" } }
+    }
+  ],
+  "connections": {
+    "Approval form": { "main": [ [ { "node": "Promote in QuanTerm", "type": "main", "index": 0 } ] ] }
+  },
+  "settings": { "executionOrder": "v1" }
+}
