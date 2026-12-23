@@ -39,6 +39,7 @@ test('portfolio backtest submits the universe and shows weights, attribution and
   await page.getByRole('button', { name: 'Arm live' }).click();
   await expect(page.getByText(/armed · latest: rebalance/)).toBeVisible();
   expect(armed).toMatchObject({ portfolio: { universe: ['AAA', 'BBB', 'CCC'], rebalance: 'weekly' } });
+  await expect(page.getByRole('link', { name: 'Optimize on frontier →' })).toHaveAttribute('href', /^\/research\?mode=portfolio&symbols=AAA%2CBBB%2CCCC&start=\d{4}-\d{2}-\d{2}&end=\d{4}-\d{2}-\d{2}&weights=AAA%3A0\.6%2CBBB%3A0\.4$/);
   await page.getByText('Assumptions & data').click();
   await expect(page.getByText(/survivorship bias/)).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

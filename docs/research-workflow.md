@@ -146,9 +146,52 @@ rebalance and P&L by name (which reconciles exactly to the equity change).
 **Survivorship bias:** a universe of today's winners makes every strategy look good. Prefer a
 universe you could have chosen at the start date (e.g. an index's members as of then).
 
+## 7c. Optimize the mix (Research › Portfolio)
+
+Once you have a universe, the **Portfolio** mode of the Research lab runs the **frontier optimizer**
+on the lab's instruments (up to 30, one market). A finished portfolio backtest links straight to it with
+**Optimize on frontier →**, which carries over the universe, the dates and the backtest's latest weights
+(plotted as **Your portfolio**).
+
+- **Random portfolios**: thousands of random fully invested weightings (Dirichlet draws when long-only,
+  projected onto your min/max weight bounds) plotted by volatility and expected return and coloured by
+  Sharpe ratio. The classic Monte Carlo picture of what mixes are possible.
+- **Efficient frontier**: the minimum variance for each target return, solved exactly (SLSQP), from the
+  minimum-variance portfolio up to the highest return the bounds allow, plus the **maximum-Sharpe**
+  (tangency) portfolio and the capital market line through the risk-free rate. The optimizer's Sharpe is
+  never below the best random draw's; the gap shows how much random search misses.
+- **Robust estimates**: expected returns are James-Stein shrunk toward their average and the covariance is
+  Ledoit-Wolf shrunk (switch to the historical mean or sample covariance to see how much the textbook inputs
+  move the answer). Expected returns are the least reliable input; a note says when the sample cannot tell
+  the assets' returns apart.
+- **Holdout**: estimates use the first 75% of the common sessions (adjustable); the minimum-variance,
+  maximum-Sharpe, equal-weight, best-random and your own portfolio are then scored on the held-out rest.
+  If equal weight beats the maximum-Sharpe mix there, the estimated returns did not persist, which is
+  common. Holdout weights are constant-mix without costs; use the portfolio backtest for schedules and fees.
+- **Fresh data**: history that is stale (provider down) or behind today is fetched again with the cache
+  bypassed; still behind fails unless `allow_stale_data`.
+
+API: `POST /v1/research/frontier` (`{instruments, start, end, simulations, max_weight, allow_short,
+risk_free, holdout_fraction, returns, covariance, current_weights}`) returns a job polled at
+`/v1/research/jobs/<id>`; `GET /v1/research/frontier/catalog` lists the limits.
+
 ## 8. Stress it (Forecast, `FC`)
 
-- **Projection**: block-bootstrap Monte Carlo of a saved backtest's returns. Read the 5th-percentile path and the probability of breaching your drawdown limit, not the median.
+- **Projection**: Monte Carlo of a saved backtest's returns (block bootstrap, i.i.d. bootstrap, Student-t or GBM). Read the 5th-percentile path and the probability of breaching your drawdown limit, not the median.
+- **Price forecast › Monte Carlo models**: pick a *Monte Carlo* entry in the Price forecast **Model**
+  dropdown to simulate price paths for one instrument instead of a point forecast. Drift and volatility are estimated from
+  daily log returns over a lookback (default three years): volatility as the historical or EWMA (λ 0.94)
+  standard deviation; expected return as the historical mean (`μ = mean·252 + σ²/2`), the same shrunk toward
+  zero by its t-statistic, the risk-free rate, or zero. The drift's standard error is `σ/√years`, so the
+  page flags drifts that are not significant (most are). Models: **geometric Brownian motion** (the default,
+  checked against its lognormal closed form), GBM with **Student-t** shocks (fat tails), **Merton jump
+  diffusion** (jumps found beyond four robust standard deviations), **GARCH(1,1)** (volatility clusters
+  and reverts from today's level) and a **block bootstrap** of real returns. Every model is calibrated to
+  the same expected price, so they differ in risk shape. Output: a fan chart with sample paths, the
+  probability of a gain and of reaching price targets, VaR/CVaR, drawdowns, a model comparison and
+  **calibration at past origins** (re-estimated with only the data available then): if the 80% band held
+  the realized price far less than 80% of the time, the model understates risk. Stale or lagging history
+  is refetched before simulating.
 - **Replay**: rerun the strategy through the COVID crash or the 2022 rate shock.
 - **Shock**: apply beta-scaled market moves to the current portfolio.
 

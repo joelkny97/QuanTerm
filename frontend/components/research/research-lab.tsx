@@ -6,7 +6,7 @@ import { api, pause } from '../../lib/api';
 import { DATASET_KEY, type Dataset } from '../../lib/dataset';
 import { errorMessage } from '../../lib/format';
 import { isSymbol } from '../../lib/nav';
-import { TEMPLATES, type Catalog, type EvaluateResult, type Instrument, type Pipeline, type Session, type StatsResult } from '../../lib/research';
+import { FRONTIER_LIMIT, LAB_LIMIT, parseWeights, TEMPLATES, type Catalog, type EvaluateResult, type Instrument, type Pipeline, type Session, type StatsResult } from '../../lib/research';
 import type { Job } from '../../lib/types';
 import { EmptyState, ErrorBanner } from '../ui/feedback';
 import { JobProgress } from '../ui/job-progress';
@@ -14,13 +14,14 @@ import { Panel } from '../ui/panel';
 import { ButtonTabs } from '../ui/tabs';
 import { PipelineEditor } from './pipeline-editor';
 import { CustomLab } from './custom-lab';
+import { FrontierLab } from './frontier-lab';
 import { MlLab } from './ml-lab';
 import { EvaluateResults, StatsResults } from './results';
 
-type Mode = 'rules' | 'stats' | 'ml' | 'custom';
+type Mode = 'rules' | 'stats' | 'ml' | 'custom' | 'portfolio';
 type ResearchJob = Job & { result?: EvaluateResult | StatsResult | null };
 type DatasetSummary = { id: string; symbol: string; source: string; row_count: number; created_at: string };
-const MODES = [['rules', 'Rules builder'], ['stats', 'Statistics'], ['ml', 'ML model'], ['custom', 'Custom code']] as const;
+const MODES = [['rules', 'Rules builder'], ['stats', 'Statistics'], ['ml', 'ML model'], ['custom', 'Custom code'], ['portfolio', 'Portfolio']] as const;
 const TRANSFORMS = [['log_price', 'Log price'], ['price', 'Price'], ['returns', 'Returns']] as const;
 
 /** Calendar date in the viewer's time zone (UTC dates can run a day ahead of exchanges). */
@@ -31,6 +32,7 @@ export function ResearchLab() {
   const params = useSearchParams();
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [mode, setMode] = useState<Mode>('rules');
+  const [initialWeights, setInitialWeights] = useState<Record<string, number> | undefined>(undefined);
   const [instruments, setInstruments] = useState<Instrument[]>([{ symbol: 'SPY' }]);
   const [draft, setDraft] = useState('');
   const [start, setStart] = useState(() => isoDate(new Date(Date.now() - 3 * 365 * 864e5)));
@@ -49,10 +51,20 @@ export function ResearchLab() {
   const [notice, setNotice] = useState('');
   const abort = useRef<AbortController | null>(null);
   const busy = job?.status === 'queued' || job?.status === 'running';
-  const symbols = instruments.map(item => item.symbol);
+  const limit = mode === 'portfolio' ? FRONTIER_LIMIT : LAB_LIMIT;
+  /** Other modes take the first eight instruments; the frontier optimizer takes up to thirty. */
+  const active = mode === 'portfolio' ? instruments : instruments.slice(0, LAB_LIMIT);
+  const symbols = active.map(item => item.symbol);
 
   useEffect(() => {
-    const requested = (params.get('symbols') ?? '').split(',').map(value => value.trim().toUpperCase()).filter(isSymbol).slice(0, 8);
+    const portfolio = params.get('mode') === 'portfolio';
+    if (portfolio) {
+      setMode('portfolio');
+      setInitialWeights(parseWeights(params.get('weights')));
+      if (/^\d{4}-\d{2}-\d{2}$/.test(params.get('start') ?? '')) setStart(params.get('start') as string);
+      if (/^\d{4}-\d{2}-\d{2}$/.test(params.get('end') ?? '')) setEnd(params.get('end') as string);
+    }
+    const requested = (params.get('symbols') ?? '').split(',').map(value => value.trim().toUpperCase()).filter(isSymbol).slice(0, portfolio ? FRONTIER_LIMIT : LAB_LIMIT);
     const datasetIds = (params.get('datasets') ?? '').split(',');
     if (requested.length) setInstruments(requested.map((symbol, index) => /^[a-f0-9]{32}$/.test(datasetIds[index] ?? '') ? { symbol, dataset_id: datasetIds[index] } : { symbol }));
     Promise.all([api<Catalog>('v1/research/blocks'), api<{ datasets: DatasetSummary[] }>('v1/datasets'), api<{ sessions: Session[] }>('v1/research/sessions')])
@@ -67,7 +79,7 @@ export function ResearchLab() {
     event.preventDefault();
     const symbol = draft.trim().toUpperCase();
     if (!isSymbol(symbol)) { setError('Enter a valid symbol, e.g. SPY, ^GSPC, EURUSD=X, BTC-USD.'); return; }
-    if (symbols.includes(symbol) || instruments.length >= 8) { setError('Use up to eight distinct instruments.'); return; }
+    if (instruments.some(item => item.symbol === symbol) || instruments.length >= limit) { setError(limit === LAB_LIMIT ? 'Use up to eight distinct instruments.' : `Use up to ${limit} distinct instruments.`); return; }
     setInstruments([...instruments, { symbol }]); setDraft(''); setError('');
   }
 
@@ -76,8 +88,8 @@ export function ResearchLab() {
     const controller = new AbortController(); abort.current = controller;
     setError(''); setNotice(''); setResult(null);
     const body = mode === 'rules'
-      ? { instruments, start, end, pipeline }
-      : { instruments, start, end, test, params: { ...(['stationarity', 'cointegration', 'autocorrelation'].includes(test) ? { transform: test === 'autocorrelation' && transform === 'log_price' ? 'returns' : transform } : {}), ...(test === 'autocorrelation' ? { nlags } : {}) } };
+      ? { instruments: active, start, end, pipeline }
+      : { instruments: active, start, end, test, params: { ...(['stationarity', 'cointegration', 'autocorrelation'].includes(test) ? { transform: test === 'autocorrelation' && transform === 'log_price' ? 'returns' : transform } : {}), ...(test === 'autocorrelation' ? { nlags } : {}) } };
     try {
       const submitted = await api<ResearchJob>(`v1/research/${mode === 'rules' ? 'evaluate' : 'stats'}`, { method: 'POST', body: JSON.stringify(body), signal: controller.signal });
       setJob(submitted);
@@ -114,7 +126,7 @@ export function ResearchLab() {
     try {
       const saved = await api<Session>(`v1/research/sessions/${id}`);
       setSession({ id: saved.id, name: saved.name }); setSessionName(saved.name);
-      setMode(saved.mode === 'stats' || saved.mode === 'ml' || saved.mode === 'custom' ? saved.mode : 'rules');
+      setMode(saved.mode === 'stats' || saved.mode === 'ml' || saved.mode === 'custom' || saved.mode === 'portfolio' ? saved.mode : 'rules');
       const s = saved.state;
       if (s.instruments?.length) setInstruments(s.instruments);
       if (s.start) setStart(s.start);
@@ -149,10 +161,10 @@ export function ResearchLab() {
 
   return <div className="research-layout lab">
     <aside>
-      <Panel title="Instruments" subtitle="Up to eight; first instrument is primary">
+      <Panel title="Instruments" subtitle={mode === 'portfolio' ? `Up to ${FRONTIER_LIMIT}; the portfolio to optimize` : 'Up to eight; first instrument is primary'}>
         <div className="form-body">
           <ul className="chip-list">{instruments.map((item, index) => <li key={item.symbol} className="chip">
-            <b>{item.symbol}</b>{index === 0 && <span className="muted">primary</span>}
+            <b>{item.symbol}</b>{index === 0 && mode !== 'portfolio' && <span className="muted">primary</span>}{index >= LAB_LIMIT && mode !== 'portfolio' && <span className="muted">portfolio only</span>}
             <select aria-label={`${item.symbol} data`} value={item.dataset_id ?? ''} onChange={event => setInstruments(instruments.map(other => other.symbol === item.symbol ? { symbol: item.symbol, ...(event.target.value ? { dataset_id: event.target.value } : {}) } : other))}>
               <option value="">Fetch daily history</option>
               {datasets.filter(d => d.symbol === item.symbol).map(d => <option key={d.id} value={d.id}>Saved · {d.row_count} bars · {d.id.slice(0, 6)}</option>)}
@@ -180,7 +192,9 @@ export function ResearchLab() {
       <ButtonTabs label="Research mode" items={MODES} active={mode} onSelect={value => { setMode(value); setResult(null); setJob(null); }} disabled={busy} />
       {error && <ErrorBanner onDismiss={() => setError('')}>{error}</ErrorBanner>}
       {notice && <p className="fineprint" role="status">{notice}</p>}
-      {mode === 'ml' ? <MlLab catalog={catalog} instruments={instruments} start={start} end={end} /> : mode === 'custom' ? <CustomLab instruments={instruments} start={start} end={end} /> : <>
+      {mode !== 'portfolio' && instruments.length > LAB_LIMIT && <p className="fineprint" role="status">This mode uses the first {LAB_LIMIT} instruments; the others are for the Portfolio mode.</p>}
+      {mode === 'portfolio' ? <FrontierLab instruments={instruments} start={start} end={end} initialWeights={initialWeights} />
+        : mode === 'ml' ? <MlLab catalog={catalog} instruments={active} start={start} end={end} /> : mode === 'custom' ? <CustomLab instruments={active} start={start} end={end} /> : <>
       {mode === 'rules' ? <Panel title="Pipeline" subtitle="Blocks run top to bottom on completed daily bars"
         actions={<label className="template-picker">Template<select aria-label="Pipeline template" value="" onChange={event => { const template = TEMPLATES[Number(event.target.value)]; if (template) { setPipeline(template.pipeline(symbols[1])); setResult(null); } }}>
           <option value="">Start from…</option>{TEMPLATES.map((template, index) => <option key={template.name} value={index}>{template.name}</option>)}

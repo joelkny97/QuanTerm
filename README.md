@@ -10,6 +10,7 @@ How history is fetched, cached, quality-checked and adjusted for splits and divi
 Point-in-time company fundamentals, valuation ratios, earnings and corporate events: [company data](docs/company-data.md).
 Option chains, implied-volatility metrics and greeks for stocks, portfolios and strategies: [options and greeks](docs/options-and-greeks.md).
 News and social feeds with sentiment, tickers and price-action parsing: [news and social](docs/news-and-social.md).
+Portfolio frontier optimizer (random portfolios by Sharpe, efficient frontier, holdout) and Monte Carlo price paths (GBM, fat tails, jumps, GARCH, bootstrap) with calibration: [optimize the mix](docs/research-workflow.md#7c-optimize-the-mix-research--portfolio) and [stress it](docs/research-workflow.md#8-stress-it-forecast-fc).
 An agent that answers markets and research questions by calling QuanTerm's own functions, with every metric computed in code: [assistant](docs/assistant.md).
 
 Full environment setup, actual Yahoo data, multi-year backtests, and portfolio/order

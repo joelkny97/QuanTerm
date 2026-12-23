@@ -16,42 +16,17 @@ Fundamentals need nothing here: the SEC client caches filings for at most a day.
 """
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Dict, Iterable, Mapping, Optional
 
-import pandas as pd
+from quanterm.feeds.freshness import check_history, history_refetch, lag_sessions
+
+__all__ = ['LIVE_FAMILIES', 'check_history', 'default_refresher', 'history_refetch', 'is_live', 'lag_sessions', 'refresh_live']
 
 Refetch = Callable[[str, str, str], Mapping[str, Any]]
 Refresher = Callable[[str, str], Dict[str, Any]]  # (symbol, family) -> status
 
 LIVE_FAMILIES = ('options', 'social')
-
-
-def lag_sessions(last: date, as_of: date) -> int:
-    """Business sessions between the last bar and ``as_of`` (0 when the last bar is on ``as_of`` or the latest weekday before it)."""
-    if last >= as_of:
-        return 0
-    return max(0, len(pd.bdate_range(last, as_of)) - 1)
-
-
-def check_history(dataset: Mapping[str, Any], last: Optional[date], as_of: date, max_lag: int) -> Dict[str, Any]:
-    """Freshness of one pulled dataset: provenance plus whether it must be fetched again."""
-    lag = lag_sessions(last, as_of) if last else None
-    stale = bool(dataset.get('stale'))
-    reasons = []
-    if stale:
-        reasons.append('the provider was unavailable and the cache answered')
-    if lag is not None and lag > max_lag:
-        reasons.append(f'the last bar is {lag} sessions before as_of (limit {max_lag})')
-    return {'source': dataset.get('source'), 'provider': dataset.get('provider'), 'fetched_at': dataset.get('fetched_at'),
-            'cached': bool(dataset.get('cached')), 'stale': stale, 'last_bar': last.isoformat() if last else None,
-            'lag_sessions': lag, 'needs_refresh': bool(reasons), 'reasons': reasons}
-
-
-def history_refetch(symbol: str, start: str, end: str) -> Mapping[str, Any]:
-    """The same history, fetched from the provider with the cache bypassed (the cache is rewritten with the result)."""
-    from quanterm.feeds.history import HistoryService
-    return HistoryService().fetch(symbol, start, end, refresh=True)
 
 
 def is_live(as_of: str, *, now: Optional[datetime] = None, tolerance: timedelta = timedelta(days=1)) -> bool:

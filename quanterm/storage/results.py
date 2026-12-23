@@ -7,7 +7,7 @@ from uuid import uuid4
 from .research import _now, _pack, _unpack
 from quanterm.auth.context import owner
 
-MODES = ('rules', 'stats', 'ml', 'custom')
+MODES = ('rules', 'stats', 'ml', 'custom', 'portfolio')
 
 
 class ResultStore:

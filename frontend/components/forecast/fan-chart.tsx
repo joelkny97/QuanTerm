@@ -8,10 +8,10 @@ import { useChartColors } from '../../lib/chart-theme';
 
 type Values = (number | null)[];
 
-/** History line, median path and nested uncertainty bands (outer then inner). */
-export function FanChart({ title, labels, history, median, bands, unit = 'price' }: {
+/** History line, median path and nested uncertainty bands (outer then inner); optionally a mean path and a few sample paths. */
+export function FanChart({ title, labels, history, median, bands, unit = 'price', mean, paths }: {
   title: string; labels: string[]; history?: Values; median: Values;
-  bands: { label: string; low: Values; high: Values; opacity: number }[]; unit?: 'price' | 'multiple';
+  bands: { label: string; low: Values; high: Values; opacity: number }[]; unit?: 'price' | 'multiple'; mean?: Values; paths?: Values[];
 }) {
   const colors = useChartColors();
   const options = useMemo<ChartOptions>(() => {
@@ -34,9 +34,12 @@ export function FanChart({ title, labels, history, median, bands, unit = 'price'
         ...(history ? [{ type: 'line' as const, name: 'History', color: colors.series2, data: [...history, ...Array(median.length).fill(null)] }] : []),
         ...bands.map(band => ({ type: 'arearange' as const, name: band.label, color: alpha(band.opacity), fillColor: alpha(band.opacity), lineWidth: 0,
           data: pad(band.low.map((low, i) => (low === null || band.high[i] === null ? null : [low, band.high[i] as number]))) as [number, number][] })),
+        ...(paths ?? []).map((path, index) => ({ type: 'line' as const, name: 'Sample paths', color: `${colors.muted}66`, lineWidth: 0.6, enableMouseTracking: false,
+          ...(index ? { linkedTo: ':previous', showInLegend: false } : {}), data: pad(path) })),
         { type: 'line', name: 'Median', color: colors.series1, lineWidth: 2, data: pad(median) },
+        ...(mean ? [{ type: 'line' as const, name: 'Mean', color: colors.series3, lineWidth: 1.5, dashStyle: 'ShortDash' as const, data: pad(mean) }] : []),
       ],
     };
-  }, [title, labels, history, median, bands, unit, colors]);
+  }, [title, labels, history, median, bands, unit, mean, paths, colors]);
   return <div className="research-chart" role="figure" aria-label={title}><Chart options={options} containerProps={{ className: 'research-chart-container' }} /></div>;
 }

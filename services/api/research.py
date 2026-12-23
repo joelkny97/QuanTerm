@@ -18,7 +18,7 @@ TESTS = [
 
 def research_routes(store):
     api = Blueprint('research', __name__)
-    queues = {'research_eval': make_jobs(store, 'research_eval'), 'research_stats': make_jobs(store, 'research_stats'), 'ml_train': make_jobs(store, 'ml_train'), 'forecast': make_jobs(store, 'forecast'), 'research_custom': make_jobs(store, 'research_custom'), 'portfolio': make_jobs(store, 'portfolio')}
+    queues = {'research_eval': make_jobs(store, 'research_eval'), 'research_stats': make_jobs(store, 'research_stats'), 'ml_train': make_jobs(store, 'ml_train'), 'forecast': make_jobs(store, 'forecast'), 'research_custom': make_jobs(store, 'research_custom'), 'portfolio': make_jobs(store, 'portfolio'), 'research_frontier': make_jobs(store, 'research_frontier')}
     sessions, strategies = SessionStore(store), StrategyStore(store)
 
     @api.record_once
@@ -55,6 +55,18 @@ def research_routes(store):
     def portfolio_submit():
         from quanterm.portfolio.backtest import validate as validate_portfolio
         return jsonify(queues['portfolio'].submit([], validate_portfolio(body()))), 202
+
+    @api.get('/v1/research/frontier/catalog')
+    def frontier_catalog():
+        from quanterm.portfolio import frontier as frontier_tools
+        return jsonify(max_universe=frontier_tools.MAX_UNIVERSE, returns=list(frontier_tools.RETURN_ESTIMATORS),
+                       covariance=list(frontier_tools.COVARIANCE_ESTIMATORS), min_sessions=frontier_tools.MIN_SESSIONS,
+                       simulations={'default': 5000, 'min': 100, 'max': 20000})
+
+    @api.post('/v1/research/frontier')
+    def frontier_submit():
+        from quanterm.portfolio.frontier import validate as validate_frontier
+        return jsonify(queues['research_frontier'].submit([], validate_frontier(body()))), 202
 
     @api.get('/v1/research/blocks')
     def catalog():
@@ -149,6 +161,9 @@ def research_routes(store):
     @api.get('/v1/forecasts/catalog')
     def forecast_catalog():
         return jsonify(types=list(forecast_tools.TYPES), projection_methods=list(forecast_tools.projections.METHODS),
+                       simulation={'models': [{'key': k, 'label': v} for k, v in forecast_tools.simulations.MODELS.items()],
+                                   'drifts': [{'key': k, 'label': v} for k, v in forecast_tools.simulations.DRIFTS.items()],
+                                   'volatilities': [{'key': k, 'label': v} for k, v in forecast_tools.simulations.VOLATILITIES.items()]},
                        models=[{'key': k, 'label': v['label'], 'params': [{'name': n, 'default': d, 'min': lo, 'max': hi} for n, (d, lo, hi) in v['params'].items()]} for k, v in forecast_tools.forecasts.MODELS.items()],
                        episodes=[{'key': k, **v} for k, v in scenarios.EPISODES.items()], asset_classes=list(scenarios.ASSET_CLASSES))
 

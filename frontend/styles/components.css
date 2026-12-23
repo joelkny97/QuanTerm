@@ -733,3 +733,15 @@ ul.chips { list-style: none; margin: 0; padding: 0; }
 .answer-table th { font-family: var(--font-ui); }
 .answer-table td:nth-child(3) { color: var(--ink-2); }
 .variant-tag { margin: 0 4px; padding: 0 5px; border: 1px dashed var(--line-strong); border-radius: 3px; font: 600 9.5px var(--font-mono); text-transform: none; letter-spacing: 0; }
+
+/* Frontier optimizer (Research → Portfolio) */
+.frontier-chart .research-chart-container { height: 420px; }
+.frontier-form .check { flex-direction: row; align-items: center; gap: 6px; align-self: center; }
+.frontier-form .frontier-current { grid-column: 1 / -1; }
+.frontier-table th span { text-transform: none; color: var(--muted); font-weight: normal; }
+.frontier-table td small.frontier-risk { display: block; color: var(--muted); font-size: 10px; }
+.frontier-notes { margin: 0; padding: 8px 14px 8px 28px; border: 1px solid var(--line); border-left: 3px solid var(--warn, var(--line-strong)); border-radius: 4px; color: var(--ink-2); font-size: 12px; }
+.frontier-notes li + li { margin-top: 2px; }
+@media (max-width: 720px) { .frontier-chart .research-chart-container { height: 320px; } }
+.frontier-footnote { padding: 8px 14px 12px; margin: 0; }
+.frontier-table tr.selected td { background: var(--surface-2); }
