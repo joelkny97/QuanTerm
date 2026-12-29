@@ -3,6 +3,7 @@
 Request types:
   projection – Monte Carlo of a saved backtest, paper backtest or ML model's out-of-sample returns
   forecast   – price forecast with intervals for one instrument
+  simulation – Monte Carlo price paths (GBM and alternatives) from estimated drift and volatility
   replay     – historical crisis windows through a strategy
   shock      – instantaneous shocks to the paper portfolio
 """
@@ -14,9 +15,9 @@ from typing import Any, Callable, Dict
 from quanterm.storage.research import _now
 from quanterm.auth.context import owner
 
-from . import forecasts, projections, scenarios
+from . import forecasts, projections, scenarios, simulations
 
-TYPES = ('projection', 'forecast', 'replay', 'shock')
+TYPES = ('projection', 'forecast', 'simulation', 'replay', 'shock')
 SOURCES = ('report', 'paper', 'model')
 
 
@@ -29,10 +30,11 @@ def validate(payload: Any) -> Dict[str, Any]:
         if source.get('kind') not in SOURCES or not isinstance(source.get('id'), str) or len(source['id']) != 32:
             raise ValueError('choose a saved backtest, paper backtest or ML model to project')
         return {'type': kind, 'source': {'kind': source['kind'], 'id': source['id']}, 'settings': projections.validate(payload.get('settings') or {})}
-    if kind == 'forecast':
+    if kind in ('forecast', 'simulation'):
         from quanterm.research.frame import parse_instruments
         instrument = parse_instruments([payload.get('instrument')])[0]
-        return {'type': kind, 'instrument': instrument, 'start': payload.get('start'), 'end': payload.get('end'), 'settings': forecasts.validate(payload.get('settings') or {})}
+        settings = (forecasts if kind == 'forecast' else simulations).validate(payload.get('settings') or {})
+        return {'type': kind, 'instrument': instrument, 'start': payload.get('start'), 'end': payload.get('end'), 'settings': settings}
     if kind == 'replay':
         return {'type': kind, **scenarios.validate_replay(payload)}
     return {'type': kind, 'settings': scenarios.validate_shock(payload.get('settings') or {})}
@@ -56,18 +58,29 @@ def _source_returns(source: Dict[str, str], store: Any):
 def run(request: Dict[str, Any], *, store: Any, fetch: Callable | None = None, progress: Callable[[float, str], None] = lambda *_: None,
         config_builder: Callable | None = None) -> Dict[str, Any]:
     from quanterm.research.lab import _saving, default_fetch
-    fetch = fetch or default_fetch
     kind = request['type']
+    freshness: Dict[str, Any] = {}
+    if fetch is None and kind in ('forecast', 'simulation'):
+        # Price models run on current data: stale or lagging history is fetched again with the cache bypassed.
+        from quanterm.feeds.freshness import fetch_fresh, history_refetch
+
+        def fetch(symbol: str, start: str, end: str) -> Dict[str, Any]:
+            dataset = fetch_fresh(default_fetch, history_refetch, symbol, start, end)
+            freshness[symbol] = dataset.pop('freshness')
+            return dataset
+    fetch = fetch or default_fetch
     if kind == 'projection':
         progress(0.2, 'loading returns')
         returns, subject, periods = _source_returns(request['source'], store)
         progress(0.4, 'simulating')
         result = {'subject': subject, **projections.project(returns, request['settings'], periods_per_year=periods)}
-    elif kind == 'forecast':
+    elif kind in ('forecast', 'simulation'):
         from quanterm.research.frame import load_panel
         panel, sources = load_panel([request['instrument']], store=store, fetch=_saving(fetch, store), start=request['start'], end=request['end'], progress=progress)
         symbol = request['instrument']['symbol']
-        result = {'subject': symbol, 'source': sources[symbol], **forecasts.forecast(panel[symbol]['close'], request['settings'], progress)}
+        model = forecasts.forecast if kind == 'forecast' else simulations.run
+        source = {**sources[symbol], **({'freshness': freshness[symbol]} if symbol in freshness else {})}
+        result = {'subject': symbol, 'source': source, **model(panel[symbol]['close'], request['settings'], progress)}
     elif kind == 'replay':
         builder = config_builder or _default_config
         result = {'subject': request['symbol'], **scenarios.replay(request, config_builder=builder, fetch=fetch, progress=progress)}
@@ -95,6 +108,8 @@ def headline(result: Dict[str, Any]) -> Dict[str, Any]:
     kind = result['type']
     if kind == 'projection':
         return {'median': result['final']['median'], 'p_loss': result['final']['p_loss'], 'var95': result['final']['var95'], 'horizon': result['horizon']}
+    if kind == 'simulation':
+        return {'median': result['terminal']['median'], 'p_up': result['terminal']['p_up'], 'horizon': result['horizon'], 'model': result['model']}
     if kind == 'forecast':
         return {'expected_return': result['expected_return'], 'horizon': result['horizon'], 'model': result['model'],
                 'relative_mae': (result.get('accuracy') or {}).get('relative_mae')}

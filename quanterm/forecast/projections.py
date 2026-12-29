@@ -1,7 +1,8 @@
 """Monte Carlo projections of a strategy's future returns from its realized daily returns.
 
 Methods: i.i.d. bootstrap, stationary-block bootstrap (keeps volatility clustering
-and autocorrelation over the block length) and a fitted Student-t. Projections
+and autocorrelation over the block length), a fitted Student-t and geometric Brownian
+motion (lognormal growth with the sample's log drift and volatility). Projections
 assume the future resembles the sample; they are not predictions.
 """
 from __future__ import annotations
@@ -13,7 +14,7 @@ import numpy as np
 
 from quanterm.research.diagnostics import clean
 
-METHODS = ('bootstrap', 'block_bootstrap', 'student_t')
+METHODS = ('bootstrap', 'block_bootstrap', 'student_t', 'gbm')
 PERCENTILES = (5, 25, 50, 75, 95)
 MAX_CELLS = 5_000_000  # paths × horizon
 
@@ -45,6 +46,9 @@ def simulate(returns: np.ndarray, spec: Dict[str, Any]) -> np.ndarray:
     n, paths, horizon = len(returns), spec['paths'], spec['horizon']
     if spec['method'] == 'bootstrap':
         return returns[rng.integers(0, n, size=(paths, horizon))]
+    if spec['method'] == 'gbm':
+        logs = np.log1p(np.clip(returns, -0.99, None))
+        return np.expm1(rng.normal(logs.mean(), logs.std(ddof=1), size=(paths, horizon)))
     if spec['method'] == 'student_t':
         from scipy import stats
         df, loc, scale = stats.t.fit(returns)
@@ -88,7 +92,7 @@ def project(returns: Any, spec: Dict[str, Any], *, start_equity: float = 1.0, pe
                      'histogram': {'counts': dd_counts.tolist(), 'edges': [clean(e) for e in dd_edges]}},
         'sample_paths': [[clean(v) for v in equity[i]] for i in range(min(20, spec['paths']))],
         'assumptions': ['Future daily returns are resampled from (or fitted to) the realized sample; regime changes, costs and capacity are not modeled.',
-                        'Block bootstrap keeps short-term dependence up to the mean block length; i.i.d. bootstrap and Student-t do not.'],
+                        'Block bootstrap keeps short-term dependence up to the mean block length; i.i.d. bootstrap, Student-t and GBM do not, and GBM has thin (normal) tails.'],
     }
 
 

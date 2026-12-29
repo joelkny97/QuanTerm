@@ -28,7 +28,7 @@ export interface EvaluateResult { kind: 'evaluate'; as_of: string; pipeline: Pip
 export interface StatsResult { kind: 'stats'; test: string; [key: string]: unknown }
 
 export interface SessionState { instruments: Instrument[]; start: string; end: string; pipeline: Pipeline; test?: string; params?: Record<string, unknown> }
-export interface Session { id: string; name: string; mode: 'rules' | 'stats' | 'ml' | 'custom'; updated_at: string; state: SessionState }
+export interface Session { id: string; name: string; mode: 'rules' | 'stats' | 'ml' | 'custom' | 'portfolio'; updated_at: string; state: SessionState }
 
 const ID = /^[a-z][a-z0-9_]{0,31}$/;
 export const isBlockId = (value: string) => ID.test(value);
@@ -96,3 +96,48 @@ export const TEMPLATES: { name: string; description: string; pipeline: (other?: 
       { id: 'stretched', op: 'lt', input: 'spread_z', params: { value: -2 } }, { id: 'normal', op: 'gt', input: 'spread_z', params: { value: 0 } }],
     signal: { entry: 'stretched', exit: 'normal', mode: 'event' }, score: 'spread_z' }) },
 ];
+
+// Frontier optimizer (Research → Portfolio) ---------------------------------------------------
+
+export interface FrontierHoldout { total_return: number; annual_return: number; volatility: number; sharpe: number | null; max_drawdown: number }
+export interface FrontierPortfolio {
+  label: string; expected_return: number | null; volatility: number | null; sharpe: number | null;
+  weights: Record<string, number>; risk_share: Record<string, number>; holdout: FrontierHoldout | null;
+}
+export type FrontierPortfolioKey = 'min_variance' | 'max_sharpe' | 'equal_weight' | 'best_random' | 'current';
+export interface FrontierPoint { expected_return: number | null; volatility: number | null; sharpe: number | null }
+export interface FrontierResult {
+  kind: 'frontier'; universe: string[];
+  window: { estimation: [string, string]; sessions: number; holdout: [string, string] | null; holdout_sessions: number };
+  settings: { returns: string; covariance: string; allow_short: boolean; min_weight: number; max_weight: number; risk_free: number; points: number; holdout_fraction: number; simulations: number; seed: number };
+  estimates: { mean_shrinkage: number | null; covariance_shrinkage: number | null; correlation: number[][] };
+  assets: (FrontierPoint & { symbol: string })[];
+  random: { count: number; plotted: number; seed: number; volatility: number[]; expected_return: number[]; sharpe: (number | null)[]; sharpe_range: [number | null, number | null] };
+  frontier: FrontierPoint[];
+  portfolios: Partial<Record<FrontierPortfolioKey, FrontierPortfolio>> & Record<'min_variance' | 'max_sharpe' | 'equal_weight' | 'best_random', FrontierPortfolio>;
+  capital_market_line: { risk_free: number; slope: number | null };
+  provenance: { symbol: string; bars: number; first: string; last: string; source: string; dataset_id?: string | null; stale: boolean; refreshed: boolean; lag_sessions: number | null }[];
+  notes: string[];
+}
+export interface FrontierCatalog { max_universe: number; returns: string[]; covariance: string[]; min_sessions: number; simulations: { default: number; min: number; max: number } }
+
+/** Most instruments the research lab takes: the frontier optimizer allows more than the other modes. */
+export const LAB_LIMIT = 8;
+export const FRONTIER_LIMIT = 30;
+
+/** Research-lab URL that opens the frontier optimizer on a universe, optionally with current weights to compare. */
+export function frontierLink(universe: readonly string[], start?: string, end?: string, weights?: Record<string, number>): string {
+  const params = new URLSearchParams({ mode: 'portfolio', symbols: universe.slice(0, FRONTIER_LIMIT).join(',') });
+  if (start) params.set('start', start);
+  if (end) params.set('end', end);
+  const held = Object.entries(weights ?? {}).filter(([symbol, weight]) => universe.includes(symbol) && Number.isFinite(weight) && Math.abs(weight) > 1e-6);
+  if (held.length) params.set('weights', held.map(([symbol, weight]) => `${symbol}:${Number(weight.toFixed(6))}`).join(','));
+  return `/research?${params.toString()}`;
+}
+
+/** `AAPL:0.25,MSFT:0.75` → { AAPL: 0.25, MSFT: 0.75 }; malformed entries are dropped. */
+export function parseWeights(value: string | null): Record<string, number> | undefined {
+  const entries = (value ?? '').split(',').map(part => part.split(':')).filter(pair => pair.length === 2)
+    .map(([symbol, weight]) => [symbol.trim().toUpperCase(), Number(weight)] as const).filter(([symbol, weight]) => symbol && Number.isFinite(weight));
+  return entries.length ? Object.fromEntries(entries) : undefined;
+}

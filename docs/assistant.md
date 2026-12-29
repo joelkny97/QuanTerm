@@ -208,6 +208,38 @@ Guardrails act at five points.
 
 The model is called at temperature 0 with output capped at 900 tokens.
 
+## Agent mode: Assistant or AutoQuant
+
+The **Agent mode** dropdown at the top left of the Assistant page works like a model picker. It switches between two modes:
+
+| Mode | Kind | What it does |
+|---|---|---|
+| **Assistant** | Single agent | The conversation view described above |
+| **AutoQuant** | Workflow | The [AutoQuant](autoquant/README.md) research workflow as a full section |
+
+Conversations are kept while you are in AutoQuant. The browser remembers the last mode. `/assistant?mode=workflow` opens AutoQuant, and the older `?autoquant=1` link still works. A conversation link (`?thread=`) always opens the chat.
+
+The AutoQuant section has four parts:
+- **Status strip:** the server's mode cap, runs used today against the daily cap, runs in progress, history length and job backend.
+- **Runs sidebar:** your runs, newest first, each with its verdict or current stage. *+ New run* opens the form.
+- **Run tab:** the new-run form, which takes an idea, tickers, feature families, agents (rules only or the assistant's model) and mode, or the selected run. A run shows:
+  - its stages as a left-to-right chain: passed, running, stopped or skipped
+  - the candidate it produced
+  - every stage's one-line summary
+  - what each agent did against the model-call budget
+
+  *Cancel* stops an active run at the next stage boundary. *Run again* resubmits the run with the same settings. *Save as sweep* schedules it.
+- **Candidates tab:** the promotion ladder `shadow → paper → candidate → live eligible`, one step at a time.
+  - Paper asks for confirmation and is disabled unless `QUANTERM_AUTOQUANT_MODE=paper`.
+  - Candidate and live eligible ask for a written reason, which is stored in the approval record.
+  - *Retire* pauses the candidate's paper signals.
+- **Style preview:** as you type an idea, the form shows the instruction mapping it matches. If the mapping suggests feature families you haven't ticked, one click adds them.
+- **Knowledge tab:** the rules and instruction mappings the agents retrieve, how many are in the vector index, and a sync button.
+- **Run details** also show the run's matched style and whether rules were retrieved by vector search or keywords. Each agent's line lists the rules it received as context.
+- **Sweeps tab:** saved requests on a schedule. You can switch each one on or off, run it now (which opens the run it started) or delete it. A form creates new sweeps.
+
+The section uses the `/v1/autoquant` routes through the frontend proxy. If they don't answer, it shows "AutoQuant unavailable" instead of the panels.
+
 ## Referring to saved work
 
 Every saved item has a 32-character id. Refer to it as `<kind>:<id>`; a bare id also works and is looked up in each store.

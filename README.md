@@ -10,6 +10,8 @@ How history is fetched, cached, quality-checked and adjusted for splits and divi
 Point-in-time company fundamentals, valuation ratios, earnings and corporate events: [company data](docs/company-data.md).
 Option chains, implied-volatility metrics and greeks for stocks, portfolios and strategies: [options and greeks](docs/options-and-greeks.md).
 News and social feeds with sentiment, tickers and price-action parsing: [news and social](docs/news-and-social.md).
+Portfolio frontier optimizer (random portfolios by Sharpe, efficient frontier, holdout) and Monte Carlo price paths (GBM, fat tails, jumps, GARCH, bootstrap) with calibration: [optimize the mix](docs/research-workflow.md#7c-optimize-the-mix-research--portfolio) and [stress it](docs/research-workflow.md#8-stress-it-forecast-fc).
+An agent that answers markets and research questions by calling QuanTerm's own functions, with every metric computed in code: [assistant](docs/assistant.md).
 
 Full environment setup, actual Yahoo data, multi-year backtests, and portfolio/order
 book semantics are documented in [Setup and real-data backtesting](docs/setup-and-backtesting.md).
@@ -162,6 +164,37 @@ Reusable user-defined strategies: [central registry, builder, persistence and se
 
 Docker/PostgreSQL setup and CRUD management: [setup instructions](docs/docker-and-crud.md).
 
+## Agentic assistant
+
+The **Assistant** answers questions about markets, companies and your saved research by running the numbers,
+not by guessing them. Each message follows one fixed, code-controlled flow — the model never decides the next
+step:
+
+```
+route → plan → specialist analysts (in parallel) → merge → analyze (drafts) → answer → verify → finalize
+```
+
+The reasoning is tool-driven. Specialist analysts call an allowlist of deterministic QuanTerm functions to pull
+and compute the metrics an answer needs, and the results of those calls are the only inputs the model reasons over:
+
+- `get_price_history` — last close, returns over 1w/1m/3m/6m/YTD/1y, 52-week range, volatility, drawdown
+- `get_fundamentals` — reported SEC statement line items, newest period first
+- `get_valuation` — market cap, P/E, P/S, P/B, yields, margins, ROE, debt/equity, growth
+- `compare_stocks` — returns, volatility and key ratios for 2–6 tickers side by side
+- `get_events` — earnings dates, filings, dividends and splits
+- `get_news` — headlines and social posts with sentiment
+- `get_options_metrics` — implied volatility, skew, put/call ratios, gamma
+- `lookup_entity` — the entity-graph record: board, executive, ownership and supply-chain links
+- `calculate` — the only path for arithmetic (`+ - * / ** %`, `cagr`, `pct_change`, `sqrt`, `log`, …)
+
+Every calculation — a difference, a ratio, a growth rate, a CAGR — is evaluated by the `calculate` tool in code
+through a safe evaluator; the language model writes the prose but never does the math itself. Tool calls are
+checked against the allowlist, their arguments validated (tickers, dates, periods, metric names), and capped by a
+per-message budget. Health and comparison tables are assembled in code from these tool results, and a final pass
+verifies each figure in the answer against the value the tools returned before it is shown. The chat model runs
+locally with Ollama (CPU or Apple silicon) or as Claude through the Anthropic API. Full design and the per-intent
+routing table: [docs/assistant.md](docs/assistant.md) and [docs/assistant-architecture.md](docs/assistant-architecture.md).
+
 ## More capabilities
 
 - Entity universe and relationship graph — companies, funds, people, securities and filings, with leadership and supply-chain views: [universe](docs/universe.md).
@@ -169,6 +202,7 @@ Docker/PostgreSQL setup and CRUD management: [setup instructions](docs/docker-an
 - Ledger import — statements, P&L and positions categorised into transactions, cash flow and balance-sheet suggestions: [ledger](docs/ledger.md).
 - Bulk downloads — any feed for many symbols or an index/sector/industry/SIC list, as CSV or ZIP: [bulk data](docs/bulk-data.md).
 - ML notebooks — a Jupyter editor in the ML lab, with a local CPU server or a remote GPU runtime by URL: [notebooks](docs/notebooks.md).
+- AutoQuant — a background service that automates research → QC, statistical, feature and backtest gates → solver optimization → paper-signal candidates through a guarded LangGraph agent workflow (`/v1/autoquant`; shadow mode by default): [plan and status](docs/autoquant/README.md).
 
 ## License
 

@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import { api, pause } from '../lib/api';
 import { dateUTC, errorMessage, money, percent, tone } from '../lib/format';
+import { frontierLink } from '../lib/research';
 import { parseUniverse, type PortfolioCatalog, type PortfolioReport } from '../lib/portfolio-backtest';
 import type { Job } from '../lib/types';
 import { ExposureTiles } from './exposure-tiles';
@@ -107,7 +108,7 @@ export function PortfolioBacktestPage() {
     <div className="results-column">
       {error && <ErrorBanner title="Portfolio backtest failed" onDismiss={() => setError('')}>{error}</ErrorBanner>}
       <div className={`run-progress ${busy ? 'is-running' : ''}`} role="status" aria-live="polite">{busy && <span className="spinner" />}{status || (report ? `${report.manifest.sessions} sessions · ${report.manifest.strategy_label}` : 'Choose a universe and a strategy.')}</div>
-      {report && lastRequest && <div className="export-controls"><button className="secondary" onClick={() => void armLive()}>Arm live</button>{armed && <p className="fineprint" role="note">{armed}. <Link href="/signals">View live signals →</Link></p>}</div>}
+      {report && lastRequest && <div className="export-controls"><button className="secondary" onClick={() => void armLive()}>Arm live</button><Link className="text-link" href={frontierLink(lastRequest.universe as string[], start, end, report.latest_weights)} title="Random portfolios, the efficient frontier and the maximum-Sharpe mix of this universe, with these weights marked">Optimize on frontier →</Link>{armed && <p className="fineprint" role="note">{armed}. <Link href="/signals">View live signals →</Link></p>}</div>}
       {report ? <>
         <div className="metrics-grid">
           <KpiTile label="Total return" value={percent(report.metrics.total_return)} detail={`${report.manifest.benchmark} ${percent(report.benchmark_metrics.total_return)}`} tone={tone(report.metrics.total_return) || 'positive'} />

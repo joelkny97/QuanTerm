@@ -48,3 +48,33 @@ test('forecast lab projects a backtest, forecasts a dataset and shocks the portf
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
+
+test('Monte Carlo model in Price forecast estimates drift and volatility and simulates GBM paths with model comparison', async ({ page, request }) => {
+  const symbol = `MC${Date.now() % 100000}`;
+  const dataset = (await (await request.post('/api/v1/datasets', { data: { symbol, interval: '1d', rows: walk(symbol, 600) } })).json()).id;
+  await page.goto('/forecast');
+  await page.getByRole('button', { name: 'Price forecast' }).click();
+  await expect(page.getByRole('button', { name: 'Price simulation' })).toHaveCount(0);
+  await page.getByLabel('Forecast symbol').fill(symbol);
+  await page.getByLabel('Forecast data').selectOption(dataset);
+  await page.getByLabel('Forecast model').selectOption('mc:gbm');
+  await expect(page.getByLabel('Forecast horizon')).toHaveCount(0);
+  await page.getByLabel('Simulation horizon').fill('60');
+  await page.getByLabel('Simulation paths').fill('2000');
+  await page.getByLabel('Calibration origins').fill('4');
+  await page.getByRole('button', { name: 'Run' }).click();
+  await expect(page.getByText('Probability of a gain')).toBeVisible({ timeout: 60000 });
+  const chart = page.getByRole('figure', { name: `${symbol} Monte Carlo price paths` });
+  await expect(chart.locator('.highcharts-legend')).toContainText('Sample paths');
+  await expect(chart.locator('.highcharts-legend')).toContainText('Mean');
+  await expect(page.getByRole('heading', { name: 'GBM closed form vs simulation' })).toBeVisible();
+  await expect(page.getByText('Volatility σ (annual)')).toBeVisible();
+  const comparison = page.locator('.panel', { has: page.getByRole('heading', { name: 'Model comparison' }) });
+  for (const label of ['Geometric Brownian motion', 'Merton jump diffusion', 'GARCH(1,1) volatility clustering']) await expect(comparison.getByRole('cell', { name: new RegExp(`^${label.replace(/[()]/g, '\\$&')}`) })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Calibration at past origins' })).toBeVisible();
+  await page.getByLabel('Forecast model').selectOption('mc:garch');
+  await page.getByRole('button', { name: 'Run' }).click();
+  await expect(page.getByText('Persistence α+β')).toBeVisible({ timeout: 60000 });
+  await expect(page.getByRole('button', { name: new RegExp(`${symbol}.*simulation`) }).first()).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});

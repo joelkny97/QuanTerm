@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { isBlockId, nextId, referencesBefore, removeBlock, renameBlock, TEMPLATES, type Catalog, type Pipeline } from './research.ts';
+import { frontierLink, isBlockId, nextId, parseWeights, referencesBefore, removeBlock, renameBlock, TEMPLATES, type Catalog, type Pipeline } from './research.ts';
 
 const catalog = {
   fields: ['open', 'high', 'low', 'close', 'volume'], tests: [], max_blocks: 40,
@@ -34,4 +34,15 @@ test('generated ids are unique and valid', () => {
   assert.equal(nextId({ blocks: [{ id: 'sma', op: 'sma', params: {} }] }, 'sma'), 'sma_2');
   assert.ok(isBlockId('spread_z') && !isBlockId('Close') && !isBlockId('1x'));
   assert.equal(TEMPLATES[4].pipeline('QQQ').blocks[0].params.symbol, 'QQQ');
+});
+
+test('frontier links carry the universe, dates and current weights, and parse back', () => {
+  const link = frontierLink(['AAPL', 'MSFT', 'XOM'], '2023-01-01', '2025-12-31', { AAPL: 0.5, MSFT: 0.5000004, XOM: 0, GOOG: 0.2 });
+  const params = new URL(link, 'http://x').searchParams;
+  assert.equal(params.get('mode'), 'portfolio');
+  assert.equal(params.get('symbols'), 'AAPL,MSFT,XOM');
+  assert.equal(params.get('start'), '2023-01-01');
+  assert.deepEqual(parseWeights(params.get('weights')), { AAPL: 0.5, MSFT: 0.5 });
+  assert.equal(new URL(frontierLink(['A', 'B']), 'http://x').searchParams.get('weights'), null);
+  assert.equal(parseWeights('junk,,X:abc'), undefined);
 });

@@ -125,6 +125,16 @@ PORTFOLIO = JobKind(name='portfolio', queue='backtest', encode=lambda rows, requ
                     run=_portfolio_run, complete=lambda store, key, result: _results(store).save(key, 'portfolio', result),
                     load=lambda store, key: _results(store).get(key))
 
+def _frontier_run(params: Dict[str, Any], progress: Progress, store: Any = None) -> Dict[str, Any]:
+    from quanterm.portfolio.frontier import frontier
+    return frontier(params['request'], store=store, progress=progress)
+
+
+RESEARCH_FRONTIER = JobKind(name='research_frontier', queue='research', encode=lambda rows, request: {'request': request},
+                            describe=lambda request: {'symbol': ','.join(item['symbol'] for item in request['instruments'])[:60], 'strategy': 'frontier'},
+                            run=_frontier_run, complete=lambda store, key, result: _results(store).save(key, 'research_frontier', result),
+                            load=lambda store, key: _results(store).get(key))
+
 def _universe_run(params: Dict[str, Any], progress: Progress, store: Any = None) -> Dict[str, Any]:
     from quanterm.graph.store import GraphStore
     from quanterm.universe.builder import UniverseBuilder
@@ -152,8 +162,18 @@ LLM_INGEST = JobKind(name='llm_ingest', queue='data', encode=lambda rows, reques
                      run=_llm_ingest_run, complete=lambda store, key, result: _results(store).save(key, 'llm_ingest', result),
                      load=lambda store, key: _results(store).get(key))
 
-KINDS: Dict[str, JobKind] = {kind.name: kind for kind in (RESEARCH, PAPER, _lab('research_eval'), _lab('research_stats'), _lab('research_custom'), ML_TRAIN, FORECAST, PORTFOLIO,
-                                                          UNIVERSE_BUILD, LLM_INGEST)}
+def _autoquant_run(params: Dict[str, Any], progress: Progress, store: Any = None) -> Dict[str, Any]:
+    from quanterm.autoquant.service import AutoQuantService
+    return AutoQuantService().run(params, progress, store)
+
+
+AUTOQUANT = JobKind(name='autoquant', queue='autoquant', encode=lambda rows, request: {'request': request},
+                    describe=lambda request: {'symbol': ','.join(request['universe'])[:60] or 'universe', 'strategy': f"autoquant:{request['request']}"[:80]},
+                    run=_autoquant_run, complete=lambda store, key, result: _results(store).save(key, 'autoquant', result),
+                    load=lambda store, key: _results(store).get(key))
+
+KINDS: Dict[str, JobKind] = {kind.name: kind for kind in (RESEARCH, PAPER, _lab('research_eval'), _lab('research_stats'), _lab('research_custom'), ML_TRAIN, FORECAST, PORTFOLIO, RESEARCH_FRONTIER,
+                                                          UNIVERSE_BUILD, LLM_INGEST, AUTOQUANT)}
 
 SAFE_ERRORS = (ValueError, KeyError, TypeError, OverflowError)
 

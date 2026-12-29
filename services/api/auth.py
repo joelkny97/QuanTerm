@@ -57,7 +57,7 @@ RULES: List[Tuple[Tuple[str, ...], str, str]] = [
     (('POST',), r'/v1/data/(history|live|quotes|options|actions|stream|bulk)(/.*)?', 'data.fetch'),
     (('POST', 'PATCH', 'DELETE'), r'/v1/signals/armed(/.*)?', 'signals.arm'),
     (('POST',), r'/v1/live-sessions(/.*)?', 'signals.arm'),
-    (('POST',), r'/v1/(research/(evaluate|stats|portfolio)|ml/train|forecasts|events/study|risk/.*)', 'research.run'),
+    (('POST',), r'/v1/(research/(evaluate|stats|portfolio|frontier)|ml/train|forecasts|events/study|risk/.*)', 'research.run'),
     (('POST',), r'/v1/(backtests(/jobs)?|portfolio-books/[^/]+/backtests|portfolios|jobs/[^/]+/cancel|paper-jobs/[^/]+/cancel|research/jobs/[^/]+/cancel)', 'backtest.run'),
     (('GET', 'POST', 'PATCH', 'PUT', 'DELETE'), r'/v1/(balance-sheets|portfolio-books)(/.*)?', 'portfolio.manage'),
     (('GET', 'POST'), r'/v1/llm/.*', 'assistant.use'),

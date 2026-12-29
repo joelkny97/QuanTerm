@@ -7,13 +7,17 @@ import { SYMBOL_PATTERN } from '../lib/nav';
 import { parseRef, type Ask, type LlmStatus, type StreamEvent, type Thread, type ThreadDetail, type ThreadTurn } from '../lib/llm';
 import { streamTurn } from '../lib/llm-stream';
 import { AnalysisTurn, RefPicker, type AttachedRef } from './assistant-analysis';
+import { AgentModePicker, AGENT_MODES, type AgentMode } from './agent-mode-picker';
+import { AutoQuantSection } from './autoquant-panel';
 import { EmptyState, ErrorBanner } from './ui/feedback';
 import { Icon } from './shell/icons';
 
 const EXAMPLES = ["What's AAPL's P/E and net margin?", 'Why did NVDA move over the last month?', 'Compare MSFT, GOOGL and AMZN', 'Analyze the financials of $COST',
   'What is the CAGR from 120 to 310 over 6 years?'];
 
-const blankTurn = (id: string, question: string, refs: AttachedRef[]): ThreadTurn => ({
+const MODE_KEY = 'qt-assistant-mode';
+
+const blankTurn =(id: string, question: string, refs: AttachedRef[]): ThreadTurn => ({
   id, status: 'running', question, intent: null, mode: null, symbol: null, symbols: [], refs: refs.map(ref => ({ kind: ref.kind ?? 'result', id: ref.id, title: ref.title ?? '' })),
   trace: [], plan: [], notes: [], answer: null, issues: [], facts: {}, sources: [], errors: {}, guard: {}, error: null });
 
@@ -49,6 +53,7 @@ export function AssistantPage() {
   const [ingesting, setIngesting] = useState('');
   const [checking, setChecking] = useState(false);
   const [listOpen, setListOpen] = useState(false);
+  const [mode, setMode] = useState<AgentMode>('assistant');
   const endRef = useRef<HTMLDivElement>(null);
   const abort = useRef<AbortController | null>(null);
   const live = useRef('');
@@ -81,6 +86,10 @@ export function AssistantPage() {
     if (ref) setRefs([ref]);
     const thread = params.get('thread');
     if (thread && /^[a-f0-9]{32}$/.test(thread)) void openThread(thread);
+    // ?mode=workflow (or the older ?autoquant=1) opens the workflow; a conversation link opens the chat; otherwise the browser remembers.
+    let saved: string | null = null;
+    try { saved = localStorage.getItem(MODE_KEY); } catch { /* preference is optional */ }
+    if (params.get('mode') === 'workflow' || params.get('autoquant') === '1' || (!thread && params.get('mode') !== 'assistant' && saved === 'workflow')) setMode('workflow');
     return () => abort.current?.abort();
   }, [loadThreads, openThread]);
   useEffect(() => { endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }); }, [turns.length, busy]);
@@ -163,10 +172,18 @@ export function AssistantPage() {
   const doneIngesting = ingesting.includes('Embedded') || ingesting.includes('check');
   const waiting = turns.some(turn => turn.status === 'waiting');
   const title = threads.find(thread => thread.id === threadId)?.title;
+  const workflow = mode === 'workflow';
+  function switchMode(next: AgentMode) {
+    setMode(next); setListOpen(false);
+    try { localStorage.setItem(MODE_KEY, next); } catch { /* preference is optional */ }
+    try { window.history.replaceState(null, '', next === 'workflow' ? '?mode=workflow' : threadId ? `?thread=${threadId}` : window.location.pathname); } catch { /* cosmetic */ }
+  }
   return <div className="assistant-page">
     <div className="assistant-bar">
-      <div className="assistant-title"><h1>Assistant</h1><span>{title ?? 'Financial research over QuanTerm\'s data, with every figure checked'}</span></div>
-      <button type="button" className="secondary assistant-list-toggle" aria-expanded={listOpen} onClick={() => setListOpen(!listOpen)}>Conversations{threads.length ? ` (${threads.length})` : ''}</button>
+      <AgentModePicker mode={mode} onChange={switchMode} disabled={busy} />
+      <div className="assistant-title"><h1 className="visually-hidden">{workflow ? 'AutoQuant' : 'Assistant'}</h1>
+        <span>{workflow ? AGENT_MODES[1].description : title ?? 'Financial research over QuanTerm\'s data, with every figure checked'}</span></div>
+      {!workflow && <button type="button" className="secondary assistant-list-toggle" aria-expanded={listOpen} onClick={() => setListOpen(!listOpen)}>Conversations{threads.length ? ` (${threads.length})` : ''}</button>}
       <AssistantSettings status={status} checking={checking} onRecheck={loadStatus}>
         <div className="assistant-index">
           <div><span className="section-label">Search index</span>
@@ -181,7 +198,7 @@ export function AssistantPage() {
           calculator, never from the model; every figure in an answer is cited and checked, and unverified ones are removed. Not investment advice.</p>
       </AssistantSettings>
     </div>
-    <div className={`assistant-layout ${listOpen ? 'list-open' : ''}`}>
+    {workflow ? <AutoQuantSection /> : <div className={`assistant-layout ${listOpen ? 'list-open' : ''}`}>
       <ConversationList threads={threads} active={threadId} disabled={busy} onOpen={id => void openThread(id)} onRename={thread => void rename(thread)} onDelete={thread => void remove(thread)} />
       <div className="results-column">
         {error && <ErrorBanner title="Assistant" onDismiss={() => setError('')}>{error}</ErrorBanner>}
@@ -208,7 +225,7 @@ export function AssistantPage() {
           </div>
         </form>
       </div>
-    </div>
+    </div>}
   </div>;
 }
 
